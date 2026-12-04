@@ -25,9 +25,12 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 1,
+    version = 2,
     exportSchema = true,
-    entities = [ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class],
+    entities = [
+        ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
+        KeptReceiptRow::class,
+    ],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): ExpenseDao
@@ -36,7 +39,14 @@ abstract class AppDatabase : RoomDatabase() {
         const val NAME = "expenses.db"
 
         /** Add each Migration(n, n + 1) here. */
-        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>()
+        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>(
+            // 2: receipt photos the user keeps from the clean-up.
+            object : androidx.room.migration.Migration(1, 2) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `kept_receipts` (`stem` TEXT NOT NULL, PRIMARY KEY(`stem`))")
+                }
+            },
+        )
 
         fun open(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, NAME)
@@ -99,6 +109,10 @@ data class ReceiptItemRow(
 ) {
     fun toCore() = SplitItem(name = name, price = price, tax = Tax.of(tax), category = category, readName = readName)
 }
+
+/** A receipt photo the user keeps from the clean-up, by its file name's stem (:core's receiptStem). */
+@Entity(tableName = "kept_receipts")
+data class KeptReceiptRow(@PrimaryKey val stem: String)
 
 /** Small key/value facts about the database itself, e.g. when the old data was imported. */
 @Entity(tableName = "meta")
@@ -216,4 +230,21 @@ abstract class ExpenseDao {
 
     @Insert
     abstract suspend fun insertReceiptReads(rows: List<ReceiptReadRow>)
+
+    // --- receipt photos kept from the clean-up ---
+
+    @Query("SELECT stem FROM kept_receipts ORDER BY stem")
+    abstract fun observeKept(): Flow<List<String>>
+
+    @Query("SELECT stem FROM kept_receipts ORDER BY stem")
+    abstract suspend fun kept(): List<String>
+
+    @Upsert
+    abstract suspend fun keep(rows: List<KeptReceiptRow>)
+
+    @Query("DELETE FROM kept_receipts WHERE stem IN (:stems)")
+    abstract suspend fun unkeep(stems: List<String>)
+
+    @Query("DELETE FROM kept_receipts")
+    abstract suspend fun clearKept()
 }

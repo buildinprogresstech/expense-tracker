@@ -68,6 +68,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Tax region") { RegionEditor(app) }
             Section("Currency") { CurrencyEditor(app) }
             Section("Categories") { CategoryEditor(app) }
+            Section("Receipt photos") { PhotoSettings(app) }
             Section("Old n8n backend") { N8nEditor(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
@@ -277,6 +278,47 @@ fun CurrencyEditor(app: ExpenseApp) {
         }
     }
     Text("New expenses use it unless the receipt shows another currency. Expenses already saved keep theirs.", fontSize = 12.sp, color = Muted)
+    Status(status)
+}
+
+/**
+ * How long receipt photos stay in the gallery, the daily clean-up and a button to clean up now. Photos are never
+ * backed up; expenses and their line items stay when a photo goes.
+ */
+@Composable
+fun PhotoSettings(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    val photos by app.photos.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf<String?>(null) }
+    val cleanup = rememberCleanup(app) { status = it }
+    fun save(s: AppSettings) = scope.launch { status = runCatching { app.saveSettings(s) }.fold({ null }, { "⚠ ${it.message}" }) }
+
+    Text(
+        "Scanned receipts are saved in the phone's gallery (Pictures/Expenses, PDFs in Documents/Expenses). They aren't backed up." +
+            (photos?.let { " Now: ${photoSpace(it)}." } ?: ""),
+        fontSize = 12.sp, color = Muted,
+    )
+    Text("Keep photos for", fontSize = 14.sp)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(7, 14, 30, 60, 90, 0).forEach { d ->
+            androidx.compose.material3.FilterChip(
+                selected = settings.photoDays == d, onClick = { save(settings.copy(photoDays = d)) },
+                label = { Text(if (d == 0) "Always" else "$d days") },
+            )
+        }
+    }
+    if (settings.photoDays > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Clean up automatically", fontSize = 14.sp)
+                Text("Once a day, deletes photos older than ${settings.photoDays} days. Kept (📌) photos stay.", fontSize = 12.sp, color = Muted)
+            }
+            androidx.compose.material3.Switch(checked = settings.autoPhotoCleanup, onCheckedChange = { save(settings.copy(autoPhotoCleanup = it)) })
+        }
+        OutlinedButton(onClick = cleanup) { Text("Delete photos older than ${settings.photoDays} days now") }
+    }
+    Text("Expenses, splits and line items already read stay when a photo is deleted.", fontSize = 12.sp, color = Muted)
     Status(status)
 }
 

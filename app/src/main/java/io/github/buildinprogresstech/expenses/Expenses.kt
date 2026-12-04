@@ -56,6 +56,9 @@ data class Expense(
     /** Receipts (app or Drive) can be split item by item; refunds can't. */
     val splittable get() = hasReceipt && fileId.isNotBlank() && amount > 0
 
+    /** For :core's rules (sourceFile isn't shown, so it's left empty). */
+    fun toCore() = CoreExpense(fileId, date, merchant, category, amount, currency, payment, description, "", source, hasReceipt)
+
     companion object {
         fun of(e: CoreExpense) = Expense(
             e.date, e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description, e.fileId, e.source, e.hasReceipt,
@@ -123,6 +126,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
                 BackupReceipt(r.fileId, r.subtotal, r.tax, r.total, items[r.fileId].orEmpty().map { BackupItem.of(it.toCore()) })
             },
             meta = dao.allMeta().filter { isBackedUpMeta(it.key) }.associate { it.key to it.value },
+            keptReceipts = dao.kept(),
         )
     }
 
@@ -138,6 +142,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.clearBudgets()
             dao.clearReceiptReads()
             dao.clearMetaExceptBackup()
+            dao.clearKept()
             dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
             dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount) })
             dao.replaceCategories(b.categories)
@@ -146,7 +151,18 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
                 r.items.mapIndexed { i, it -> ReceiptItemRow(r.fileId, i, it.name, it.readName, it.price, it.tax, it.category) }
             })
             dao.setMetas(b.meta.filterKeys(::isBackedUpMeta).map { (k, v) -> MetaRow(k, v) })
+            dao.keep(b.keptReceipts.map { KeptReceiptRow(it) })
         }
+    }
+
+    /** Receipt photos kept from the clean-up, by stem. */
+    val kept: Flow<Set<String>> = dao.observeKept().map { it.toSet() }
+
+    suspend fun kept(): Set<String> = dao.kept().toSet()
+
+    /** Keeps (or stops keeping) receipt photos from the clean-up, by their file name's stem. */
+    suspend fun setKept(stems: Collection<String>, keep: Boolean) {
+        if (keep) dao.keep(stems.map { KeptReceiptRow(it) }) else dao.unkeep(stems.toList())
     }
 
     suspend fun meta(key: String): String? = dao.meta(key)

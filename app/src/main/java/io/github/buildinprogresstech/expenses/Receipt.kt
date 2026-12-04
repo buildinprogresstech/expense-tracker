@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -50,15 +53,41 @@ private sealed interface Loaded {
 }
 
 /**
- * The receipt behind an expense: the photo uploaded from this app (kept on the server) or the Drive file,
- * fetched through GET /webhook/expense-receipt and cached on the phone. Pinch to zoom; PDFs show every page.
+ * The receipt behind an expense: from the gallery for receipts read on this phone, or fetched from the old n8n
+ * backend for older ones. Pinch to zoom; PDFs show every page.
  */
 @Composable
 fun ReceiptScreen(app: ExpenseApp, expense: Expense, onBack: () -> Unit) {
+    val settings by app.settings.collectAsStateWithLifecycle()
+    val missing = if (expense.hasReceipt) {
+        "The receipt photo isn't on this phone. " + (if (settings.photoDays > 0) "Photos are deleted after ${settings.photoDays} days, " else "It may have been deleted, ") +
+            "or it was saved before the app was reinstalled (Receipts → Find older receipts). The expense and its split stay."
+    } else "No receipt file for this expense."
+    ReceiptViewer(
+        key = expense.fileId,
+        title = "${expense.merchant} · ${expense.amount.money()}",
+        subtitle = expense.date.toString(),
+        missing = missing,
+        load = { app.receiptFile(expense.fileId) },
+        onBack = onBack,
+    )
+}
+
+/** A receipt file full screen, with a header and optional [actions] along the bottom. */
+@Composable
+fun ReceiptViewer(
+    key: Any,
+    title: String,
+    subtitle: String,
+    missing: String,
+    load: suspend () -> Pair<File, String>?,
+    onBack: () -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
     var state by remember { mutableStateOf<Loaded>(Loaded.Loading) }
-    LaunchedEffect(expense.fileId) {
+    LaunchedEffect(key) {
         state = runCatching {
-            val (file, type) = app.receiptFile(expense.fileId) ?: return@runCatching Loaded.Error("No receipt file for this expense.")
+            val (file, type) = load() ?: return@runCatching Loaded.Error(missing)
             withContext(Dispatchers.IO) { Loaded.Pages(if (type == "application/pdf") pdfPages(file, 1600) else listOf(decodeLarge(file))) }
         }.getOrElse { Loaded.Error("Couldn't load the receipt: ${it.message}") }
     }
@@ -84,6 +113,7 @@ fun ReceiptScreen(app: ExpenseApp, expense: Expense, onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { Spacer(Modifier.padding(top = 70.dp)) }
                     items(s.pages) { p -> Image(p.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
+                    item { Spacer(Modifier.padding(top = 80.dp)) }
                 }
             }
         }
@@ -93,9 +123,16 @@ fun ReceiptScreen(app: ExpenseApp, expense: Expense, onBack: () -> Unit) {
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                Text("${expense.merchant} · ${expense.amount.money()}", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(expense.date.toString(), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                Text(subtitle, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, maxLines = 1)
             }
+        }
+        if (actions != null) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f)).navigationBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically, content = actions,
+            )
         }
     }
 }

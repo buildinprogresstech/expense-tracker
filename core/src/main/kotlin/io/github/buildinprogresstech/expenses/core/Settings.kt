@@ -99,6 +99,10 @@ data class AppSettings(
     val customFullRate: Double = 0.13,
     val customReducedRate: Double = 0.05,
     val currency: String = "CAD",
+    /** Receipt photos older than this are deleted by the clean-up; 0 = never. */
+    val photoDays: Int = DEFAULT_PHOTO_DAYS,
+    /** The clean-up runs by itself once a day (otherwise only from the button in Settings). */
+    val autoPhotoCleanup: Boolean = false,
 ) {
     val region: TaxRegion
         get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customFullRate, customReducedRate)
@@ -109,6 +113,8 @@ data class AppSettings(
         KEY_FULL to customFullRate.toString(),
         KEY_REDUCED to customReducedRate.toString(),
         KEY_CURRENCY to currency,
+        KEY_PHOTO_DAYS to photoDays.toString(),
+        KEY_AUTO_CLEANUP to autoPhotoCleanup.toString(),
     )
 
     companion object {
@@ -116,6 +122,8 @@ data class AppSettings(
         const val KEY_FULL = "setting.customFullRate"
         const val KEY_REDUCED = "setting.customReducedRate"
         const val KEY_CURRENCY = "setting.currency"
+        const val KEY_PHOTO_DAYS = "setting.photoDays"
+        const val KEY_AUTO_CLEANUP = "setting.autoPhotoCleanup"
     }
 }
 
@@ -125,7 +133,12 @@ fun settingsFromMeta(meta: Map<String, String>): AppSettings {
     fun rate(k: String, default: Double) = meta[k]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..MAX_RATE } ?: default
     val region = meta[AppSettings.KEY_REGION]?.takeIf { it == TaxRegions.CUSTOM || TaxRegions.byId(it) != null } ?: d.regionId
     val currency = meta[AppSettings.KEY_CURRENCY]?.takeIf { CURRENCY_CODE.matches(it) } ?: d.currency
-    return AppSettings(region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency)
+    val days = meta[AppSettings.KEY_PHOTO_DAYS]?.toIntOrNull()?.takeIf { it in 0..MAX_PHOTO_DAYS } ?: d.photoDays
+    val auto = meta[AppSettings.KEY_AUTO_CLEANUP]?.toBooleanStrictOrNull() ?: d.autoPhotoCleanup
+    return AppSettings(
+        region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency,
+        photoDays = days, autoPhotoCleanup = auto,
+    )
 }
 
 private const val MAX_RATE = 0.5
@@ -136,6 +149,7 @@ fun validateSettings(s: AppSettings): List<String> {
     val errors = mutableListOf<String>()
     if (!CURRENCY_CODE.matches(s.currency)) errors += "Currency must be a 3-letter code, like CAD or USD"
     if (s.regionId != TaxRegions.CUSTOM && TaxRegions.byId(s.regionId) == null) errors += "Unknown tax region"
+    if (s.photoDays !in 0..MAX_PHOTO_DAYS) errors += "Photos can be kept for at most $MAX_PHOTO_DAYS days"
     if (s.regionId == TaxRegions.CUSTOM) {
         if (s.customFullRate !in 0.0..MAX_RATE) errors += "The tax rate must be between 0 and 50 %"
         if (s.customReducedRate !in 0.0..MAX_RATE) errors += "The reduced rate must be between 0 and 50 %"

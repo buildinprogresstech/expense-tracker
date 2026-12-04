@@ -11,6 +11,7 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.parseLegacyData
+import io.github.buildinprogresstech.expenses.core.receiptStem
 import java.io.File
 import java.io.IOException
 
@@ -25,6 +26,17 @@ class ExpenseApp : Application() {
     lateinit var gemini: GeminiClient; private set
     lateinit var reader: ReceiptReader; private set
     lateinit var backups: BackupRunner; private set
+    /** Receipt photos and PDFs, in the phone's gallery. */
+    lateinit var store: GalleryStore; private set
+    lateinit var cleaner: PhotoCleaner; private set
+
+    /** The receipt files in the gallery; null until first listed. */
+    private val _photos = MutableStateFlow<List<ReceiptFile>?>(null)
+    val photos: StateFlow<List<ReceiptFile>?> = _photos
+
+    /** Receipt photos kept from the clean-up, by stem; follows the database. */
+    private val _kept = MutableStateFlow<Set<String>>(emptySet())
+    val kept: StateFlow<Set<String>> = _kept
 
     /** Where daily backups go; null until the user connects Google Drive. */
     @Volatile var backupTarget: BackupTarget? = null; private set
@@ -53,10 +65,26 @@ class ExpenseApp : Application() {
         scans = ScanLog(this)
         geminiKey = KeystoreSecret(this)
         gemini = GeminiClient({ geminiKey.get() })
-        reader = ReceiptReader(expenses, gemini, File(filesDir, "receipts"))
+        store = GalleryStore(this)
+        cleaner = PhotoCleaner(expenses, store)
+        reader = ReceiptReader(expenses, gemini, store)
         backups = BackupRunner(expenses, { backupTarget })
         scope.launch { expenses.data.collect { _data.value = it } }
-        scope.launch { expenses.settings.collect { _settings.value = it } }
+        scope.launch {
+            var auto: Boolean? = null
+            expenses.settings.collect {
+                _settings.value = it
+                if (it.autoPhotoCleanup != auto) {
+                    auto = it.autoPhotoCleanup
+                    if (it.autoPhotoCleanup) PhotoCleanupWorker.schedule(this@ExpenseApp) else PhotoCleanupWorker.cancel(this@ExpenseApp)
+                }
+            }
+        }
+        scope.launch { expenses.kept.collect { _kept.value = it } }
+        scope.launch(Dispatchers.IO) {
+            moveOldReceiptsToGallery()
+            refreshPhotos()
+        }
         scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
         scope.launch {
             _imported.value = withContext(Dispatchers.IO) { expenses.isImported() }
@@ -87,10 +115,44 @@ class ExpenseApp : Application() {
         summary
     }
 
+    /**
+     * Receipts read before photos went to the gallery were kept in files/receipts as "<stem>.jpg|pdf". Moves them
+     * to the gallery once (the clean-up counts their age from the move); a file is only removed after its gallery
+     * copy is written.
+     */
+    private suspend fun moveOldReceiptsToGallery() {
+        val old = File(filesDir, "receipts").listFiles().orEmpty().filter { it.extension == "jpg" || it.extension == "pdf" }
+        for (f in old) {
+            runCatching {
+                store.save(f.nameWithoutExtension, f, f.extension == "pdf", java.time.Instant.ofEpochMilli(f.lastModified()))
+                f.delete()
+            }
+        }
+    }
+
+    /** Lists the gallery's receipt files again. */
+    suspend fun refreshPhotos() {
+        _photos.value = withContext(Dispatchers.IO) { runCatching { store.list() }.getOrNull() ?: _photos.value.orEmpty() }
+    }
+
+    /** Runs the clean-up now; files Android must confirm come back in the result. */
+    suspend fun cleanUpPhotos(): CleanupResult = withContext(Dispatchers.IO) {
+        cleaner.clean().also { refreshPhotos() }
+    }
+
+    /** Deletes receipt files; returns the ones Android only deletes after the user confirms. */
+    suspend fun deletePhotos(files: List<ReceiptFile>): List<ReceiptFile> = withContext(Dispatchers.IO) {
+        files.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }.also { refreshPhotos() }
+    }
+
+    /** Keeps receipt files from the clean-up, or stops keeping them. */
+    suspend fun keepPhotos(stems: Collection<String>, keep: Boolean) = withContext(Dispatchers.IO) { expenses.setKept(stems, keep) }
+
     fun refreshQueueState() = _queueState.update { it.copy(pending = queue.pendingCount(), failed = queue.failedCount()) }
     fun setQueueError(message: String?) = _queueState.update { it.copy(lastError = message) }
-    fun onRead() = _queueState.update {
-        it.copy(pending = queue.pendingCount(), readThisSession = it.readThisSession + 1, lastError = null)
+    fun onRead() {
+        _queueState.update { it.copy(pending = queue.pendingCount(), readThisSession = it.readThisSession + 1, lastError = null) }
+        scope.launch { refreshPhotos() }
     }
 
     /** App-wide scope: work started from a screen keeps running if that screen goes away. */
@@ -162,7 +224,11 @@ class ExpenseApp : Application() {
 
     /** Deletes an expense (with its split rows and its receipt file). Returns a short summary; throws when it can't be deleted. */
     suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) {
-        expenses.delete(fileId).also { reader.deleteStoredFile(fileId) }
+        expenses.delete(fileId).also {
+            // Android may want a confirmation for a photo from before a reinstall; then it stays, unlinked.
+            runCatching { store.find(fileId)?.let { f -> store.delete(f) } }
+            refreshPhotos()
+        }
     }
 
     /**
@@ -172,7 +238,9 @@ class ExpenseApp : Application() {
     suspend fun receiptItems(fileId: String, refresh: Boolean = false): ReceiptItems = withContext(Dispatchers.IO) {
         val baseId = fileId.substringBefore('~')
         if (!refresh) expenses.receiptItems(baseId)?.let { return@withContext it }
-        val (file, _) = receiptFile(baseId) ?: throw IOException("This expense has no receipt file to read items from")
+        val (file, _) = receiptFile(baseId) ?: throw IOException(
+            "The receipt photo isn't on this phone (cleaned up, or saved before a reinstall), so its items can't be read",
+        )
         reader.readItems(baseId, file)
     }
 
@@ -182,14 +250,14 @@ class ExpenseApp : Application() {
     }
 
     /**
-     * The receipt file for an expense: kept on the phone for receipts read here; for older ones fetched from n8n
-     * (transitional) and cached in cacheDir/receipts. Null when the expense has no file.
+     * The receipt file for an expense: in the gallery for receipts read here (copied to the cache to show or read);
+     * for older ones fetched from n8n (transitional) and cached in cacheDir/receipts. Null when there's no file.
      */
     suspend fun receiptFile(rowFileId: String): Pair<File, String>? = withContext(Dispatchers.IO) {
         val fileId = rowFileId.substringBefore('~')   // a split row shows its receipt's file
-        reader.storedFile(fileId)?.let { return@withContext it to (if (it.extension == "pdf") "application/pdf" else "image/*") }
+        store.find(fileId)?.let { return@withContext localCopy(it) }
         val dir = File(cacheDir, "receipts").apply { mkdirs() }
-        val safe = ReceiptReader.safeName(fileId)
+        val safe = receiptStem(fileId)
         dir.listFiles { f -> f.nameWithoutExtension == safe }?.firstOrNull()?.let {
             return@withContext it to (if (it.extension == "pdf") "application/pdf" else "image/*")
         }
@@ -200,5 +268,16 @@ class ExpenseApp : Application() {
         val f = File(dir, "$safe." + if (pdf) "pdf" else "img")
         f.writeBytes(bytes)
         f to (if (pdf) "application/pdf" else "image/*")
+    }
+
+    /** A gallery file copied to the cache, to show it or send it to Gemini. */
+    suspend fun localCopy(file: ReceiptFile): Pair<File, String> = withContext(Dispatchers.IO) {
+        val dir = File(cacheDir, "view").apply { mkdirs() }
+        // Copies are short-lived: older ones go, the one being shown or read stays.
+        val old = System.currentTimeMillis() - 10 * 60 * 1000
+        dir.listFiles()?.filter { it.lastModified() < old }?.forEach { it.delete() }
+        val f = File(dir, "${System.nanoTime()}-${file.name}")
+        store.copy(file, f)
+        f to (if (file.pdf) PDF else "image/*")
     }
 }

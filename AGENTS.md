@@ -11,8 +11,13 @@ the user's Google Drive (restore on a new phone). Distributed as signed APKs on 
 **Current state:** expenses, budgets, categories and receipts' line items live in a Room database on the
 phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go through `:core` and are written
 in one transaction. Scanned receipts are read on the phone with the user's own Gemini key (`ReceiptReader.kt`,
-`ReadWorker` in `Queue.kt`): the fields when scanned, line items on request; the photo or PDF is kept in
-`files/receipts`. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
+`ReadWorker` in `Queue.kt`): the fields when scanned, line items on request; the photo or PDF is saved in
+the phone's gallery (`Pictures/Expenses`, PDFs in `Documents/Expenses`) as `receipt-<fileId>.jpg|pdf`. Receipt
+files are never backed up: `Photos.kt` has the `ReceiptStore` interface (`GalleryStore` on the phone,
+`FolderReceiptStore` in tests), the clean-up (`PhotoCleaner`, `PhotoCleanupWorker`: photos older than the
+`photoDays` setting, default 30, except kept ones; `core/ReceiptFiles.kt` decides which) and the Receipts screen
+is `ReceiptsUi.kt`. After a reinstall Android no longer counts old files as the app's: they're visible only with
+photo access or a picked folder, and deleting them needs Android's confirmation. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
 Tax region (Canadian provinces and territories, or custom rates), currency and categories are settings in
 the database (`AppSettings` and `TaxRegions` in `core/Settings.kt`); new installs get a first-run setup
 (`SettingsUi.kt`). Backups: `core/Backup.kt` is the file format (gzipped JSON with its own version; no Gemini
@@ -25,7 +30,8 @@ is sent to n8n. `:core` holds the rules, covered by tests.
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
-  (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
+  (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`),
+  receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
   parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the old backend's data format and import
   (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:

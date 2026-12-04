@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 1
+    private val latest = 2
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -45,6 +45,34 @@ class MigrationTest {
             assertEquals("bump latest here with each new database version", latest, db.openHelper.writableDatabase.version)
         } finally {
             db.close()
+        }
+    }
+
+    /** Version 1 to 2 adds kept_receipts; every row already there stays, and nothing starts out kept. */
+    @Test
+    fun version1To2KeepsEveryRow() {
+        helper.createDatabase(name, 1).use { db ->
+            db.execSQL("INSERT INTO expenses VALUES ('app-1','2026-11-20','Corner Grocer','Groceries',12.5,'CAD','Visa','','','app',1)")
+            db.execSQL("INSERT INTO expenses VALUES ('app-1~shopping','2026-11-20','Corner Grocer','Shopping',3.0,'CAD','Visa','','','app',1)")
+            db.execSQL("INSERT INTO categories VALUES ('Groceries', 0)")
+            db.execSQL("INSERT INTO meta VALUES ('setting.currency', 'CAD')")
+        }
+        helper.runMigrationsAndValidate(name, 2, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM expenses").use { it.moveToFirst(); assertEquals(2, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM kept_receipts").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                assertEquals(listOf("Groceries"), dao.categories())
+                assertEquals("CAD", dao.meta("setting.currency"))
+                dao.keep(listOf(KeptReceiptRow("app-1")))
+                assertEquals(listOf("app-1"), dao.kept())
+            }
+        } finally {
+            room.close()
         }
     }
 

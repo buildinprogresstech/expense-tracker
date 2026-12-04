@@ -27,6 +27,7 @@ class BackupTest {
             BackupReceipt("app-2"),
         ),
         meta = mapOf(AppSettings.KEY_REGION to "BC", "setup_done_at" to "2026-12-01T10:00:00Z"),
+        keptReceipts = listOf("app-1"),
     )
 
     private fun gz(text: String): ByteArray {
@@ -85,6 +86,7 @@ class BackupTest {
             createdAt = "yesterday",
             expenses = sample.expenses + sample.expenses[0].copy(date = "2026-13-01") + BackupExpense("", "2026-01-01", "M", "Other", Double.NaN, "CAD"),
             categories = sample.categories + "pets",
+            keptReceipts = listOf("app-1", "app-1"),
         )
         val problems = checkBackup(bad)
         assertTrue("no valid creation time" in problems, problems.toString())
@@ -92,6 +94,7 @@ class BackupTest {
         assertTrue("an expense has no id" in problems && " has no valid amount" in problems, problems.toString())
         assertTrue("expenses listed twice: app-1" in problems, problems.toString())
         assertTrue("categories listed twice: pets" in problems, problems.toString())
+        assertTrue("kept receipts listed twice: app-1" in problems, problems.toString())
         // NaN can't be written to JSON at all, so a file can only carry the other problems.
         val badFile = bad.copy(expenses = bad.expenses.dropLast(1))
         assertTrue(error(encodeBackup(badFile))!!.startsWith("The backup file is damaged: "))

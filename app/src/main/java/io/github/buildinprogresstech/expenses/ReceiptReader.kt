@@ -10,6 +10,7 @@ import io.github.buildinprogresstech.expenses.core.receiptFieldsRequest
 import io.github.buildinprogresstech.expenses.core.receiptItemsRequest
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -29,22 +30,16 @@ sealed interface ReadOutcome {
 
 /**
  * Reads receipts on the phone with the user's Gemini key: the fields of a new scan (stored as an expense, the file
- * kept in [receiptsDir]) and, on request, a receipt's line items. The checks are :core's (finishReceipt,
+ * saved in [store], the phone's gallery) and, on request, a receipt's line items. The checks are :core's (finishReceipt,
  * parseReceiptFields, parseReadItems).
  */
 class ReceiptReader(
     private val repo: ExpenseRepo,
     private val gemini: GeminiClient,
-    private val receiptsDir: File,
+    private val store: ReceiptStore,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
+    private val clock: () -> Instant = { Instant.now() },
 ) {
-    /** The kept receipt file of an expense (photo or PDF), or null when it isn't on the phone. */
-    fun storedFile(fileId: String): File? {
-        val safe = safeName(fileId.substringBefore(CoreExpense.SPLIT_SEPARATOR))
-        return listOf("jpg", "pdf").map { File(receiptsDir, "$safe.$it") }.firstOrNull { it.exists() }
-    }
-
-    fun deleteStoredFile(fileId: String) { storedFile(fileId)?.delete() }
 
     /**
      * Reads one queued receipt and stores it as expense "app-<clientId>". Safe to run again for the same receipt:
@@ -65,13 +60,9 @@ class ReceiptReader(
         return when (val out = finishReceipt(fileId, fields, capturedDay(meta.takenAt), sourceFile, repo.categoryList(), currency)) {
             ReceiptOutcome.Unreadable -> ReadOutcome.Unreadable
             is ReceiptOutcome.Logged -> {
-                receiptsDir.mkdirs()
-                val kept = File(receiptsDir, safeName(fileId) + if (pdf) ".pdf" else ".jpg")
-                if (!kept.exists()) {
-                    val tmp = File(kept.path + ".tmp")
-                    file.copyTo(tmp, overwrite = true)
-                    tmp.renameTo(kept)
-                }
+                // The file is saved before the row, so a logged receipt always has its photo; the queue keeps
+                // its own copy until this returns.
+                store.save(fileId, file, pdf, clock())
                 repo.addRead(out.expense)
                 ReadOutcome.Logged(repo.expense(fileId) ?: out.expense, out.dateNote)
             }
@@ -114,7 +105,5 @@ class ReceiptReader(
                 else -> "image/jpeg"
             }
         }
-
-        fun safeName(fileId: String) = fileId.replace(Regex("[^A-Za-z0-9_-]"), "_")
     }
 }

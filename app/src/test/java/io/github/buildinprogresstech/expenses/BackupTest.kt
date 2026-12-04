@@ -100,6 +100,7 @@ class BackupTest {
         repo.saveSplit("app-1", listOf(items[0], items[1].copy(category = "Pets"), items[2].copy(tax = Tax.NONE)))
         repo.save(SaveRequest(clientId = "client-0001", date = "2026-12-01", merchant = "Cafe", category = "Dining", amount = -4.0, currency = "USD"))
         repo.setMeta(BackupRunner.LAST_OK_AT, "2026-12-01T03:00:00Z")
+        repo.setKept(listOf("app-1", "drive-1"), keep = true)
     }
 
     @Test
@@ -118,6 +119,7 @@ class BackupTest {
         assertEquals(phone.receiptItems("app-1"), newPhone.receiptItems("app-1"))
         assertTrue(newPhone.isSetUp())
         assertTrue(newPhone.isImported())   // so the old n8n history isn't copied in again
+        assertEquals(setOf("app-1", "drive-1"), newPhone.kept())
     }
 
     @Test
@@ -140,7 +142,9 @@ class BackupTest {
         newPhone.addRead(CoreExpense("app-9", today, "Stray Shop", "Other", 1.0, source = "app", hasReceipt = true))
         newPhone.storeReadItems("app-9", listOf(SplitItem("Thing", 1.0, Tax.NONE, "Other")), null, null, null)
         newPhone.saveSettings(AppSettings(currency = "EUR"))
+        newPhone.setKept(listOf("app-9"), keep = true)
         newPhone.restore(b)
+        assertEquals(setOf("app-1", "drive-1"), newPhone.kept())
         assertNull(newPhone.expense("app-9"))
         assertNull(newPhone.receiptItems("app-9"))
         assertEquals("CAD", newPhone.settings().currency)

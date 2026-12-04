@@ -52,6 +52,7 @@ class ReceiptReaderTest {
     private lateinit var receipts: File
     private var key: String? = "test-key-123"
     private lateinit var reader: ReceiptReader
+    private lateinit var store: FolderReceiptStore
 
     private val photoBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
     private val meta = QueuedReceipt("c0ffee00-1111-2222-3333-444455556666", "2026-11-30T23:30:00-05:00")
@@ -64,7 +65,8 @@ class ReceiptReaderTest {
         receipts = tmp.newFolder("receipts")
         val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
         val gemini = GeminiClient({ key }, server.url("/").toString(), http)
-        reader = ReceiptReader(repo, gemini, receipts, { ZoneId.of("America/Toronto") })
+        store = FolderReceiptStore(receipts)
+        reader = ReceiptReader(repo, gemini, store, { ZoneId.of("America/Toronto") })
     }
 
     @After
@@ -111,7 +113,10 @@ class ReceiptReaderTest {
         assertEquals("app", row.source)
         assertTrue(row.hasReceipt)
         assertEquals("Expense app ${meta.clientId}.jpg", row.sourceFile)
-        assertTrue(photoBytes.contentEquals(reader.storedFile(row.fileId)!!.readBytes()))
+        // The photo is saved under the expense's name, where the gallery and the receipt screen find it.
+        val saved = store.find(row.fileId)!!
+        assertEquals("receipt-app-${meta.clientId}.jpg", saved.name)
+        assertTrue(photoBytes.contentEquals(File(receipts, saved.name).readBytes()))
 
         // The request: the fields model, the key in a header (never in the URL), the photo inline.
         val req = server.takeRequest()
@@ -172,7 +177,8 @@ class ReceiptReaderTest {
         server.enqueue(answer("""{"merchant":"","category":"Other","amount":0,"isReturn":false,"currency":"CAD"}"""))
         assertEquals(ReadOutcome.Unreadable, reader.read(meta, photo()))
         assertTrue(db.dao().expenses().isEmpty())
-        assertNull(reader.storedFile("app-${meta.clientId}"))
+        assertNull(store.find("app-${meta.clientId}"))
+        assertTrue(store.list().isEmpty())
     }
 
     @Test

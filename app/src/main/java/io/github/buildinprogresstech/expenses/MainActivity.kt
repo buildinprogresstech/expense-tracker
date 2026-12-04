@@ -141,6 +141,8 @@ private sealed interface Screen {
     data class All(val month: YearMonth?, val category: String?) : Screen
     data class Receipt(val expense: Expense) : Screen
     data object Settings : Screen
+    data object Receipts : Screen
+    data class GalleryFile(val file: ReceiptFile) : Screen
 }
 
 /** Dashboard first; the camera, the list and receipts open from it, and Back returns to where you came from. */
@@ -172,11 +174,14 @@ fun AppRoot(app: ExpenseApp) {
             onOpenList = { m, c -> push(Screen.All(m, c)) },
             onOpenExpense = openExpense,
             onSettings = { push(Screen.Settings) },
+            onReceipts = { push(Screen.Receipts) },
         )
         Screen.Camera -> CaptureScreen(app, onBack = { pop() })
         is Screen.All -> ExpenseListScreen(app, screen.month, screen.category, onBack = { pop() }, onOpenExpense = openExpense)
         is Screen.Receipt -> ReceiptScreen(app, screen.expense, onBack = { pop() })
         Screen.Settings -> SettingsScreen(app, onBack = { pop() })
+        Screen.Receipts -> ReceiptsScreen(app, onBack = { pop() }, onOpenFile = { push(Screen.GalleryFile(it)) })
+        is Screen.GalleryFile -> GalleryFileScreen(app, screen.file, onBack = { pop() }, onOpenExpense = openExpense)
     }
 
     detail?.let { e ->

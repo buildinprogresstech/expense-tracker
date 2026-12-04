@@ -110,6 +110,7 @@ fun DashboardScreen(
     onOpenList: (YearMonth?, String?) -> Unit,
     onOpenExpense: (Expense) -> Unit,
     onSettings: () -> Unit,
+    onReceipts: () -> Unit,
 ) {
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
@@ -149,6 +150,7 @@ fun DashboardScreen(
                 actions = {
                     TextButton(onClick = { onOpenList(null, null) }) { Text("🔍", fontSize = 18.sp) }
                     if (!imported) TextButton(onClick = refresh, enabled = !loading) { Text("↻", fontSize = 20.sp) }
+                    TextButton(onClick = onReceipts) { Text("🧾", fontSize = 18.sp) }
                     TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
                 },
             )

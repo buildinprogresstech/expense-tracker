@@ -40,15 +40,19 @@ class SettingsTest {
 
     @Test
     fun `settings survive the meta table`() {
-        val s = AppSettings(TaxRegions.CUSTOM, 0.2, 0.07, "EUR")
+        val s = AppSettings(TaxRegions.CUSTOM, 0.2, 0.07, "EUR", photoDays = 0, autoPhotoCleanup = true)
         assertEquals(s, settingsFromMeta(s.toMeta()))
+        assertEquals(AppSettings(photoDays = 90), settingsFromMeta(AppSettings(photoDays = 90).toMeta()))
         assertEquals(TaxRegions.custom(0.2, 0.07), s.region)
     }
 
     @Test
     fun `missing or broken settings fall back to the defaults`() {
         assertEquals(AppSettings(), settingsFromMeta(emptyMap()))
-        val broken = mapOf(AppSettings.KEY_REGION to "XX", AppSettings.KEY_CURRENCY to "dollars", AppSettings.KEY_FULL to "NaN")
+        val broken = mapOf(
+            AppSettings.KEY_REGION to "XX", AppSettings.KEY_CURRENCY to "dollars", AppSettings.KEY_FULL to "NaN",
+            AppSettings.KEY_PHOTO_DAYS to "-3", AppSettings.KEY_AUTO_CLEANUP to "yes",
+        )
         assertEquals(AppSettings(), settingsFromMeta(broken))
         assertEquals(TaxRegions.ONTARIO, AppSettings(regionId = "XX").region)
     }
@@ -60,6 +64,8 @@ class SettingsTest {
         assertEquals(listOf("Unknown tax region"), validateSettings(AppSettings(regionId = "XX")))
         assertEquals(listOf("The reduced rate can't be more than the full rate"), validateSettings(AppSettings(TaxRegions.CUSTOM, 0.05, 0.1)))
         assertEquals(listOf("The tax rate must be between 0 and 50 %"), validateSettings(AppSettings(TaxRegions.CUSTOM, 0.7, 0.0)))
+        assertEquals(listOf("Photos can be kept for at most 3650 days"), validateSettings(AppSettings(photoDays = 5000)))
+        assertEquals(emptyList(), validateSettings(AppSettings(photoDays = 0)))
     }
 
     // --- categories ---

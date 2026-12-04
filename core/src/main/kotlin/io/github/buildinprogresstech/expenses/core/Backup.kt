@@ -33,6 +33,8 @@ data class Backup(
     val receipts: List<BackupReceipt> = emptyList(),
     /** Settings and facts such as setup_done_at; see [isBackedUpMeta]. */
     val meta: Map<String, String> = emptyMap(),
+    /** Receipt photos the user chose to keep from the clean-up, by [receiptStem]. The photos themselves aren't here. */
+    val keptReceipts: List<String> = emptyList(),
 )
 
 @Serializable
@@ -152,6 +154,7 @@ fun checkBackup(b: Backup): List<String> {
     dup("budgets", b.budgets.map { it.category })
     dup("categories", b.categories.map { it.lowercase() })
     dup("receipts", b.receipts.map { it.fileId })
+    dup("kept receipts", b.keptReceipts)
     if (b.budgets.any { !it.amount.isFinite() }) errors += "a budget has no valid amount"
     if (b.receipts.any { r -> r.items.any { !it.price.isFinite() } }) errors += "an item has no valid price"
     return errors.distinct().take(10)
