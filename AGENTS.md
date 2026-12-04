@@ -84,6 +84,6 @@ when a committed schema file changes, which means the database changed without a
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
 5. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
    (tried on a real phone with a Google account: connect and first backup work)
-6. Release signing + tagged GitHub Release with the APK and its SHA-256
-   (written: `release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` env vars/secrets; to do: add the secrets, tag a first release, install it)
+6. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone)
 7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts
