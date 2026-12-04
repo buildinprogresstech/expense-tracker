@@ -1,5 +1,8 @@
 package io.github.buildinprogresstech.expenses
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +56,9 @@ import io.github.buildinprogresstech.expenses.core.TaxRegions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** All settings on one screen: Gemini key, tax region, currency, categories and the old n8n backend. */
 @Composable
@@ -68,6 +73,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Tax region") { RegionEditor(app) }
             Section("Currency") { CurrencyEditor(app) }
             Section("Categories") { CategoryEditor(app) }
+            Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Old n8n backend") { N8nEditor(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
@@ -93,6 +99,10 @@ fun SetupScreen(app: ExpenseApp) {
                         Text("Receipts are read by Google's Gemini with your own key, so you control the cost (the free tier is plenty for most people). " +
                             "Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
                         GeminiKeyEditor(app)
+                    }
+                    Section("New phone? Restore your backup") {
+                        Text("Connect Google Drive to bring back your expenses from the latest backup.", fontSize = 13.sp, color = Muted)
+                        BackupEditor(app)
                     }
                 }
                 1 -> {
@@ -391,4 +401,118 @@ private fun N8nEditor(app: ExpenseApp) {
         }
     }) { Text("Save and connect") }
     Status(status)
+}
+
+private val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm").withZone(ZoneId.systemDefault())
+
+/**
+ * Connect Google Drive (daily backup, the 7 newest kept), back up now, or restore the newest backup, which replaces
+ * everything on this phone after a confirmation.
+ */
+@Composable
+fun BackupEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    var connected by remember { mutableStateOf(app.driveConnected) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var restore by remember { mutableStateOf<Pair<String, io.github.buildinprogresstech.expenses.core.BackupSummary>?>(null) }
+
+    suspend fun refreshLast() {
+        val s = withContext(Dispatchers.IO) { app.backups.status() }
+        last = when {
+            s.lastError != null -> "⚠ Last backup failed: ${s.lastError}"
+            s.lastOkAt != null -> "Last backup: ${WHEN.format(s.lastOkAt)}"
+            else -> "No backup yet."
+        }
+    }
+
+    fun backUpNow() = scope.launch {
+        busy = true; status = "Backing up…"
+        status = runCatching { withContext(Dispatchers.IO) { app.backups.backUp() } }.fold(
+            { "✓ Backed up" }, { "✗ ${it.message ?: it.javaClass.simpleName}" },
+        )
+        refreshLast(); busy = false
+    }
+
+    fun connected() {
+        app.connectDrive(); connected = true
+        backUpNow()
+    }
+
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        runCatching { app.driveTokens.fromIntent(result.data) }
+            .onSuccess { if (it.accessToken != null) connected() else status = "✗ Google didn't give access" }
+            .onFailure { status = "✗ Not connected (${it.message ?: "cancelled"})" }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(connected) { if (connected) refreshLast() }
+
+    if (!connected) {
+        Text("Keeps a daily copy of your expenses, budgets and categories in a folder of your Google Drive. The app can only see that folder. Receipt photos aren't backed up.", fontSize = 13.sp, color = Muted)
+        Button(
+            enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo),
+            onClick = {
+                busy = true; status = "Opening Google sign-in…"
+                scope.launch {
+                    runCatching { app.driveTokens.authorize() }.fold(
+                        { r ->
+                            val pending = r.pendingIntent
+                            if (r.hasResolution() && pending != null) { status = null; consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
+                            else if (r.accessToken != null) connected()
+                            else status = "✗ Google didn't give access"
+                        },
+                        { status = "✗ ${it.message ?: "Couldn't start Google sign-in"}" },
+                    )
+                    busy = false
+                }
+            },
+        ) { Text("Connect Google Drive") }
+    } else {
+        Text("Connected. A backup is made daily on Wi-Fi or mobile data; the 7 newest are kept.", fontSize = 13.sp, color = Muted)
+        last?.let { Status(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { backUpNow() }) { Text("Back up now") }
+            OutlinedButton(enabled = !busy, onClick = {
+                busy = true; status = "Looking for a backup…"
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { app.backups.newest() } }.fold(
+                        { n -> if (n == null) status = "No backup found in Google Drive yet." else { status = null; restore = n } },
+                        { status = "✗ ${it.message ?: it.javaClass.simpleName}" },
+                    )
+                    busy = false
+                }
+            }) { Text("Restore…") }
+        }
+        TextButton(enabled = !busy, onClick = { app.disconnectDrive(); connected = false; status = "Disconnected. Existing backups stay in your Drive."; last = null }) {
+            Text("Disconnect", color = Red)
+        }
+    }
+    Status(status)
+
+    restore?.let { (name, s) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { restore = null },
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "Made ${WHEN.format(s.createdAt)}: ${s.expenses} expenses" +
+                        (if (s.oldest != null && s.newest != null) ", ${s.oldest} to ${s.newest}" else "") +
+                        ".\n\nThis replaces everything on this phone (expenses, budgets, categories and settings in the backup).",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    restore = null; busy = true; status = "Restoring…"
+                    scope.launch {
+                        status = runCatching { app.restoreBackup(name) }.fold(
+                            { "✓ Restored ${it.expenses} expenses" }, { "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
+                        )
+                        refreshLast(); busy = false
+                    }
+                }) { Text("Replace", color = Red) }
+            },
+            dismissButton = { TextButton(onClick = { restore = null }) { Text("Cancel") } },
+        )
+    }
 }

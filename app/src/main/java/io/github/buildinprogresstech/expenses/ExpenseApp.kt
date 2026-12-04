@@ -69,6 +69,7 @@ class ExpenseApp : Application() {
         cleaner = PhotoCleaner(expenses, store)
         reader = ReceiptReader(expenses, gemini, store)
         backups = BackupRunner(expenses, { backupTarget })
+        if (driveConnected) connectBackups(DriveBackupTarget(driveTokens))
         scope.launch { expenses.data.collect { _data.value = it } }
         scope.launch {
             var auto: Boolean? = null
@@ -106,6 +107,24 @@ class ExpenseApp : Application() {
     fun disconnectBackups() {
         backupTarget = null
         BackupWorker.cancel(this)
+    }
+
+    /** Google sign-in for Drive. */
+    val driveTokens: GoogleDriveTokens by lazy { GoogleDriveTokens(this) }
+    private val drivePrefs by lazy { getSharedPreferences("drive", MODE_PRIVATE) }
+
+    /** Whether the user connected Google Drive (remembered across restarts). */
+    val driveConnected: Boolean get() = drivePrefs.getBoolean("connected", false)
+
+    /** Called once the user has agreed on Google's screen: backups go to Drive from now on, daily. */
+    fun connectDrive() {
+        drivePrefs.edit().putBoolean("connected", true).apply()
+        connectBackups(DriveBackupTarget(driveTokens))
+    }
+
+    fun disconnectDrive() {
+        drivePrefs.edit().putBoolean("connected", false).apply()
+        disconnectBackups()
     }
 
     /** Replaces this phone's data with a backup; a restored backup also counts as set up when it was. */
