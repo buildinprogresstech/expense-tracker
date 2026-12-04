@@ -54,6 +54,9 @@ jobs:
       - name: Name the APK, checksum it, check it is signed
         env:
           VERSION_NAME: ${{ steps.v.outputs.name }}
+          # The release key's SHA-1 (public). It's what the Google OAuth client is registered with: a build signed
+          # with any other key would install but couldn't sign in to Drive.
+          EXPECTED_SHA1: 0d896ba9b9ddfc89ca7696bb48a39d7cfeadf09d
         run: |
           apk="expenses-$VERSION_NAME.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
@@ -61,7 +64,9 @@ jobs:
           cat "$apk.sha256"
           apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$apksigner" verify --print-certs "$apk" > signature.txt
-          grep -E "Signer #1 certificate (DN|SHA-256)" signature.txt
+          grep -E "certificate (DN|SHA-256 digest|SHA-1 digest)" signature.txt
+          grep -qiE "certificate SHA-1 digest: $EXPECTED_SHA1\$" signature.txt \
+            || { echo "The APK isn't signed with the expected release key" >&2; exit 1; }
           echo "APK=$apk" >> "$GITHUB_ENV"
 
       - name: Publish
