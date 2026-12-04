@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -90,5 +91,57 @@ class BackupEditorTest {
 
         compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
         eventually { compose.onNodeWithText("No backup found in Google Drive yet.").assertExists() }
+    }
+
+    private fun exp(id: String, shop: String) =
+        io.github.buildinprogresstech.expenses.core.Expense(id, java.time.LocalDate.of(2026, 11, 20), shop, "Other", 5.0, source = "app", hasReceipt = true)
+
+    @Test
+    fun replaceRestoresTheBackupAndDropsLaterExpenses() {
+        val target = FakeTarget()
+        val app = connectedApp(target)
+        kotlinx.coroutines.runBlocking {
+            app.expenses.addRead(exp("kept-1", "Backed Up Shop"))
+            app.backups.backUp()
+            app.expenses.addRead(exp("later-1", "Added After Backup"))
+        }
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertExists() }
+        compose.onNodeWithText("Replace").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✓ Restored 1 expenses").assertExists() }
+
+        val shops = kotlinx.coroutines.runBlocking { app.expenses.data.first() }.expenses.map { it.merchant }
+        assertEquals(listOf("Backed Up Shop"), shops)
+    }
+
+    @Test
+    fun cancelLeavesThePhoneAlone() {
+        val target = FakeTarget()
+        val app = connectedApp(target)
+        kotlinx.coroutines.runBlocking {
+            app.expenses.addRead(exp("kept-1", "Backed Up Shop"))
+            app.backups.backUp()
+            app.expenses.addRead(exp("later-1", "Added After Backup"))
+        }
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertExists() }
+        compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertDoesNotExist() }
+
+        assertEquals(2, kotlinx.coroutines.runBlocking { app.expenses.data.first() }.expenses.size)
+    }
+
+    @Test
+    fun disconnectForgetsDriveAndOffersToConnectAgain() {
+        val app = connectedApp(FakeTarget())
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Disconnect").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Connect Google Drive").assertExists() }
+        assertEquals(false, app.driveConnected)
     }
 }

@@ -86,4 +86,4 @@ when a committed schema file changes, which means the database changed without a
    (tried on a real phone with a Google account: connect and first backup work)
 6. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone)
-7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts
+7. Compose UI tests (Robolectric; setup screen and Backups section done, incl. restore and disconnect), Maestro flows on an emulator, Gemini evaluation on synthetic receipts
