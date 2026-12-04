@@ -169,7 +169,7 @@ fun DashboardScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (queue.pending > 0 || queue.failed > 0 || queue.lastError != null) {
-                item { StatusPill(queue, onRetry = { UploadWorker.enqueue(app) }) }
+                item { StatusPill(queue, onRetry = { ReadWorker.enqueue(app) }) }
             }
             refreshError?.let { e -> item { Text("Couldn't import the old data yet: $e", color = Red, fontSize = 13.sp) } }
             item { RecentScans(app, max = 4, onOpen = { s -> data.expenses.firstOrNull { it.fileId == s.fileId }?.let(onOpenExpense) }) }

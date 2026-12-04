@@ -82,4 +82,5 @@ dependencies {
     testImplementation("androidx.test.ext:junit-ktx:1.3.0")
     testImplementation("androidx.room:room-testing:$room")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }

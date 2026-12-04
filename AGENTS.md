@@ -8,18 +8,21 @@ An Android receipt and expense tracker (Kotlin + Jetpack Compose). The goal is a
 data in an on-device database, receipts read with the user's own Gemini API key, a daily backup file in
 the user's Google Drive (restore on a new phone). Distributed as signed APKs on GitHub Releases.
 
-**Current state (transitional):** expenses, budgets, categories and receipts' line items live in a Room
-database on the phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go through
-`:core` and are written in one transaction. On first run the old n8n backend's history is copied in once
-(`importLegacy`); n8n and its sheet are left as they are and never read for rows again. Until step 3, scanned
-receipts still upload to n8n (`Api.kt` / `Config.serverUrl`) and line items are read by n8n's Gemini, but rows
-n8n logs from new scans don't reach the app. `:core` holds the rules, covered by tests.
+**Current state:** expenses, budgets, categories and receipts' line items live in a Room database on the
+phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go through `:core` and are written
+in one transaction. Scanned receipts are read on the phone with the user's own Gemini key (`ReceiptReader.kt`,
+`ReadWorker` in `Queue.kt`): the fields when scanned, line items on request; the photo or PDF is kept in
+`files/receipts`. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
+Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
+before this app read them are still fetched from n8n to view or split (`Api.kt` / `Config.serverUrl`). Nothing
+is sent to n8n. `:core` holds the rules, covered by tests.
 
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
-  (`ExpenseRules.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini answer parsing
-  (`GeminiItems.kt`), the old backend's data format and import (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+  (`ExpenseRules.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
+  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the old backend's data format and import
+  (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it). It was renamed from `io.github.adwong36.expenses`
   when the repo moved to the buildinprogresstech account; installs of the old ID don't update to this one.
@@ -66,7 +69,7 @@ when a committed schema file changes, which means the database changed without a
 
 1. ~~Repo, `:core` with the ported rules and tests, CI~~
 2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
-3. Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests
+3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. Settings and first run: Gemini key, categories, tax region, currency
 5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
 6. Release signing + tagged GitHub Release with the APK and its SHA-256

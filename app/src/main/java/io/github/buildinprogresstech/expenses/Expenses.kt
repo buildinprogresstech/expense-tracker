@@ -75,6 +75,14 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     private suspend fun rows(): List<CoreExpense> = dao.expenses().map { it.toCore() }
     private suspend fun categories(): List<String> = dao.categories().ifEmpty { DEFAULT_CATEGORIES }
 
+    /** The user's categories, in order (the defaults until some are stored). */
+    suspend fun categoryList(): List<String> = categories()
+
+    suspend fun expense(fileId: String): CoreExpense? = dao.expense(fileId)?.toCore()
+
+    /** Adds a receipt just read. Returns false when a row with its fileId is already stored (it is left as it is). */
+    suspend fun addRead(e: CoreExpense): Boolean = dao.insertNew(listOf(ExpenseRow.of(e))).first() != -1L
+
     suspend fun isImported(): Boolean = dao.meta(META_IMPORTED) != null
 
     /**

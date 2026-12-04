@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         handleShare(intent)
     }
 
-    /** A photo or PDF shared from another app goes straight into the upload queue. */
+    /** A photo or PDF shared from another app goes straight into the queue to be read. */
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
@@ -127,14 +127,14 @@ suspend fun importUri(context: Context, app: ExpenseApp, uri: Uri): String = wit
     runCatching {
         val type = context.contentResolver.getType(uri) ?: "image/jpeg"
         val pdf = type == "application/pdf"
-        if (!pdf && !type.startsWith("image/")) return@runCatching "Only photos and PDFs can be uploaded"
+        if (!pdf && !type.startsWith("image/")) return@runCatching "Only photos and PDFs can be added"
         val tmp = File(context.cacheDir, "import-${System.currentTimeMillis()}." + if (pdf) "pdf" else "jpg")
         context.contentResolver.openInputStream(uri)!!.use { input -> tmp.outputStream().use { input.copyTo(it) } }
         if (pdf && tmp.length() > 15L * 1024 * 1024) { tmp.delete(); return@runCatching "That PDF is over 15 MB" }
         try {
             app.queueReceipt(tmp, if (pdf) "application/pdf" else "image/jpeg", OffsetDateTime.now().toString())
         } finally { tmp.delete() }
-        if (pdf) "PDF receipt queued for upload" else "Receipt queued for upload"
+        if (pdf) "PDF receipt added, reading it" else "Receipt added, reading it"
     }.getOrElse { "Couldn't add it: ${it.message}" }
 }
 
@@ -149,7 +149,7 @@ private sealed interface Screen {
 @Composable
 fun AppRoot(app: ExpenseApp) {
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Dashboard)) }
-    var showSettings by remember { mutableStateOf(app.config.load().apiKey.isBlank()) }
+    var showSettings by remember { mutableStateOf(app.geminiKey.get() == null) }
     var detail by remember { mutableStateOf<Expense?>(null) }
     var editing by remember { mutableStateOf<Expense?>(null) }
     var splitting by remember { mutableStateOf<Expense?>(null) }
@@ -159,7 +159,6 @@ fun AppRoot(app: ExpenseApp) {
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     BackHandler(enabled = stack.size > 1) { pop() }
-    ScanPoller(app)
 
     val openExpense: (Expense) -> Unit = { detail = it }
     when (val screen = stack.last()) {
@@ -245,7 +244,7 @@ fun CaptureScreen(app: ExpenseApp, onBack: () -> Unit) {
                         val saved = runCatching { app.queueReceipt(tmp, "image/jpeg", takenAt) }
                         withContext(Dispatchers.IO) { tmp.delete() }
                         busy = false
-                        message = saved.fold({ "Receipt saved, uploading" }, { "Couldn't save the photo: ${it.message}" })
+                        message = saved.fold({ "Receipt saved, reading it" }, { "Couldn't save the photo: ${it.message}" })
                     }
                 }
 
@@ -280,7 +279,7 @@ fun CaptureScreen(app: ExpenseApp, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
-            StatusPill(queue, onRetry = { UploadWorker.enqueue(context) })
+            StatusPill(queue, onRetry = { ReadWorker.enqueue(context) })
         }
 
         Column(
@@ -323,45 +322,58 @@ private fun RoundButton(icon: String, label: String, onClick: () -> Unit) {
 @Composable
 fun SettingsDialog(app: ExpenseApp, onDone: () -> Unit) {
     val start = remember { app.config.load() }
+    var gemini by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
     var url by remember { mutableStateOf(start.serverUrl) }
     var key by remember { mutableStateOf(start.apiKey) }
     var status by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    fun save() = app.config.update { it.copy(serverUrl = url.trim(), apiKey = key.trim()) }
+    fun save() {
+        app.geminiKey.set(gemini)
+        app.config.update { it.copy(serverUrl = url.trim(), apiKey = key.trim()) }
+    }
 
     AlertDialog(
         onDismissRequest = onDone,
         title = { Text("Settings") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(url, { url = it }, label = { Text("n8n address") }, singleLine = true)
-                OutlinedTextField(key, { key = it }, label = { Text("App key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                OutlinedTextField(gemini, { gemini = it }, label = { Text("Gemini API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 Text(
-                    if (key.isBlank()) "No key yet." else "Key set (${key.trim().length} characters)",
+                    if (gemini.isBlank()) "Receipts are read with your own key. Create one for free at aistudio.google.com/apikey."
+                    else "Key set (${gemini.trim().length} characters), kept encrypted on this phone.",
                     fontSize = 13.sp, color = Color.Gray,
                 )
+                Text("Old n8n backend (only to import its history)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+                OutlinedTextField(url, { url = it }, label = { Text("n8n address") }, singleLine = true)
+                OutlinedTextField(key, { key = it }, label = { Text("n8n app key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
                 status?.let { Text(it, fontSize = 14.sp) }
             }
         },
-        confirmButton = { TextButton(onClick = { save(); UploadWorker.enqueue(app); onDone() }) { Text("Save") } },
+        confirmButton = { TextButton(onClick = { save(); ReadWorker.enqueue(app); onDone() }) { Text("Save") } },
         dismissButton = {
             TextButton(enabled = !testing, onClick = {
                 save()
                 testing = true
                 status = "Testing…"
                 scope.launch {
-                    status = runCatching {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                            if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy()
+                    val lines = mutableListOf<String>()
+                    withContext(Dispatchers.IO) {
+                        if (gemini.isNotBlank()) {
+                            lines += runCatching { app.gemini.check(gemini) }
+                                .fold({ f -> if (f == null) "✓ Gemini key works" else "✗ ${f.message}" }, { "✗ Gemini: ${it.message}" })
+                        }
+                        if (url.isNotBlank() && key.isNotBlank()) {
+                            lines += runCatching { if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy() }
+                                .fold({ "✓ n8n connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ n8n: ${it.message}" })
                         }
                     }
-                        .fold({ "✓ Connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ ${it.message}" })
+                    status = lines.ifEmpty { listOf("Nothing to test yet") }.joinToString("\n")
                     testing = false
-                    UploadWorker.enqueue(app)
+                    ReadWorker.enqueue(app)
                 }
-            }) { Text("Test connection") }
+            }) { Text("Test") }
         },
     )
 }

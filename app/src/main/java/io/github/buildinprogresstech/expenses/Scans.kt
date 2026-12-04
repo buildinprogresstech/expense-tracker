@@ -9,18 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
- * Where each receipt is, from the shutter to the sheet:
- * WAITING (on the phone, no connection yet) → UPLOADING (with progress) → SENT (n8n has it; the Ingest reads it
- * within 5 min) → LOGGED (with what Gemini read) or UNREADABLE. FAILED = n8n rejected the upload itself (400).
+ * Where each receipt is, from the shutter to the expense list:
+ * WAITING (queued: no connection or key yet, or retrying) → READING (Gemini is reading it) → LOGGED (with what was
+ * read) or UNREADABLE (no merchant or amount found). FAILED = set aside (Gemini refused it or kept answering badly).
+ * UPLOADING and SENT are from the old n8n uploads; they're only kept so older scan lists still load.
  */
-enum class ScanState { WAITING, UPLOADING, SENT, LOGGED, UNREADABLE, FAILED }
+enum class ScanState { WAITING, UPLOADING, SENT, READING, LOGGED, UNREADABLE, FAILED }
 
 @Serializable
 data class Scan(
@@ -38,7 +35,7 @@ data class Scan(
     val fileId get() = "app-$clientId"
 }
 
-/** The last 30 receipts sent from this phone with small thumbnails, in files/scans.json and files/thumbs/. */
+/** The last 30 receipts scanned on this phone with small thumbnails, in files/scans.json and files/thumbs/. */
 class ScanLog(context: Context) {
     private val file = File(context.filesDir, "scans.json")
     private val thumbs = File(context.filesDir, "thumbs").apply { mkdirs() }
@@ -70,30 +67,6 @@ class ScanLog(context: Context) {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(json.encodeToString(ListSerializer(Scan.serializer()), keep))
         tmp.renameTo(file)
-    }
-
-    /** Applies the n8n queue status (expense-data?parts=uploads). Returns how many receipts just got logged. */
-    @Synchronized
-    fun applyStatus(responseText: String): Int {
-        val uploads = runCatching { json.parseToJsonElement(responseText).jsonObject["uploads"]!!.jsonArray }.getOrNull() ?: return 0
-        var logged = 0
-        for (u in uploads) {
-            val o = u.jsonObject
-            val id = o["clientId"]?.jsonPrimitive?.contentOrNull ?: continue
-            if (o["status"]?.jsonPrimitive?.contentOrNull != "done") continue
-            val note = o["note"]?.jsonPrimitive?.contentOrNull ?: ""
-            update(id) { s ->
-                if (!note.startsWith("logged")) {
-                    s.copy(state = ScanState.UNREADABLE, detail = "Gemini couldn't read it")
-                } else {
-                    logged++
-                    val p = note.split('|')   // logged|merchant|category|amount|date
-                    s.copy(state = ScanState.LOGGED, merchant = p.getOrElse(1) { "" }, category = p.getOrElse(2) { "" },
-                        amount = p.getOrElse(3) { "" }, date = p.getOrElse(4) { "" }, detail = "")
-                }
-            }
-        }
-        return logged
     }
 
     private fun makeThumb(src: File, pdf: Boolean, dst: File) {

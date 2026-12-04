@@ -15,6 +15,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.github.buildinprogresstech.expenses.core.GeminiFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -23,7 +24,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
-/** One receipt waiting to upload. clientId lets n8n answer a re-sent file as a duplicate instead of logging it twice. */
+/** One receipt waiting to be read. Its expense is "app-<clientId>", so reading it twice never logs it twice. */
 @Serializable
 data class QueuedReceipt(
     val clientId: String,
@@ -33,14 +34,15 @@ data class QueuedReceipt(
     val lastError: String? = null,
 )
 
-data class QueueState(val pending: Int = 0, val failed: Int = 0, val lastError: String? = null, val uploadedThisSession: Int = 0)
+data class QueueState(val pending: Int = 0, val failed: Int = 0, val lastError: String? = null, val readThisSession: Int = 0)
 
 /**
- * Receipts waiting to upload, in files/queue: <epochMs>-<clientId>.<jpg|pdf> plus a .json with the metadata.
- * They survive app restarts and reboots; WorkManager sends them when there's a network.
- * A file n8n rejects as invalid (400) moves to queue/failed so it doesn't block the rest.
+ * Receipts waiting to be read, in files/queue: <epochMs>-<clientId>.<jpg|pdf> plus a .json with the metadata.
+ * They survive app restarts and reboots; WorkManager reads them with Gemini when there's a network.
+ * A receipt that can't be read (unreadable, refused by Gemini, or bad answers 3 times) moves to queue/failed
+ * so it doesn't block the rest.
  */
-class UploadQueue(context: Context) {
+class ReceiptQueue(context: Context) {
     private val dir = File(context.filesDir, "queue").apply { mkdirs() }
     private val failedDir = File(dir, "failed").apply { mkdirs() }
 
@@ -96,7 +98,7 @@ class UploadQueue(context: Context) {
     }
 
     companion object {
-        /** Long side of the uploaded photo. Long receipts stay readable for Gemini, ~1 MB instead of ~6 MB. */
+        /** Long side of the kept photo. Long receipts stay readable for Gemini, ~1 MB instead of ~6 MB. */
         const val MAX_SIDE = 3072
 
         fun shrinkPhoto(src: File, dst: File) {
@@ -126,59 +128,78 @@ class UploadQueue(context: Context) {
     }
 }
 
-/** Sends queued receipts one by one, oldest first, picking up receipts added while it runs. */
-class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+/** Reads queued receipts one by one with Gemini, oldest first, picking up receipts added while it runs. */
+class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ExpenseApp
         var retry = false
-        while (true) {
+        loop@ while (true) {
             val (meta, file) = app.queue.next() ?: break
-            app.scans.update(meta.clientId) { it.copy(state = ScanState.UPLOADING, detail = "") }
-            app.setProgress(meta.clientId, 0f)
-            val res = try {
-                app.api.upload(meta, file) { p -> app.setProgress(meta.clientId, p) }
+            app.scans.update(meta.clientId) { it.copy(state = ScanState.READING, detail = "") }
+            val out = try {
+                app.reader.read(meta, file)
             } catch (e: IOException) {
-                app.setProgress(meta.clientId, null)
                 app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Waiting for a connection") }
                 app.queue.noteError(file, meta, e.message ?: "network error")
-                app.setQueueError("Waiting for connection: ${e.message ?: "network error"}")
+                app.setQueueError("Waiting for a connection")
                 retry = true
                 break
             }
-            app.setProgress(meta.clientId, null)
-            when (res.code) {
-                200, 201 -> {
+            when (out) {
+                is ReadOutcome.Logged -> {
                     app.queue.remove(file)
-                    app.scans.update(meta.clientId) { it.copy(state = ScanState.SENT, sentAtMs = System.currentTimeMillis(), detail = "") }
-                    app.onUploaded()
+                    val e = out.expense
+                    app.scans.update(meta.clientId) {
+                        it.copy(state = ScanState.LOGGED, merchant = e.merchant, category = e.category, amount = "%.2f".format(java.util.Locale.ROOT, e.amount),
+                            date = e.date.toString(), detail = out.dateNote)
+                    }
+                    app.onRead()
                 }
-                400 -> {
-                    app.queue.moveToFailed(file, meta, res.body.take(300))
-                    app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = "n8n rejected the upload: " + res.body.take(120)) }
+                ReadOutcome.Unreadable -> {
+                    app.queue.moveToFailed(file, meta, "unreadable")
+                    app.scans.update(meta.clientId) { it.copy(state = ScanState.UNREADABLE, detail = "") }
                 }
-                403 -> {
-                    app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Key rejected: check Settings") }
-                    app.queue.noteError(file, meta, "key rejected")
-                    app.setQueueError("Key rejected by n8n: check Settings")
-                    retry = true
-                    break
+                is ReadOutcome.BadAnswer -> {
+                    if (meta.attempts + 1 >= MAX_BAD_ANSWERS) {
+                        app.queue.moveToFailed(file, meta, out.message)
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = out.message) }
+                    } else {
+                        app.queue.noteError(file, meta, out.message)
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Will try again") }
+                        retry = true
+                        break@loop
+                    }
                 }
-                else -> {
-                    app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "n8n answered HTTP ${res.code}, retrying") }
-                    app.queue.noteError(file, meta, "HTTP ${res.code}")
-                    app.setQueueError("n8n answered HTTP ${res.code}, will retry")
-                    retry = true
-                    break
+                is ReadOutcome.Failed -> when (val f = out.failure) {
+                    is GeminiFailure.Key -> {
+                        // Waits for a working key: saving Settings starts the worker again.
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = f.message) }
+                        app.setQueueError(f.message)
+                        break@loop
+                    }
+                    is GeminiFailure.Later -> {
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = f.message) }
+                        app.queue.noteError(file, meta, f.message)
+                        app.setQueueError(f.message)
+                        retry = true
+                        break@loop
+                    }
+                    is GeminiFailure.Refused -> {
+                        app.queue.moveToFailed(file, meta, f.message)
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = f.message) }
+                    }
                 }
             }
         }
-        if (!retry) app.setQueueError(null)
+        if (app.queue.next() == null) app.setQueueError(null)
         app.refreshQueueState()
         if (retry) Result.retry() else Result.success()
     }
 
     companion object {
-        private const val NAME = "upload"
+        private const val NAME = "read-receipts"
+        /** A receipt whose answers come back cut off or garbled this many times is set aside. */
+        const val MAX_BAD_ANSWERS = 3
 
         /** now = true replaces a worker that is only waiting out a retry delay, so a new receipt goes right away. */
         fun enqueue(context: Context, now: Boolean = true) {
@@ -186,7 +207,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val infos = wm.getWorkInfosForUniqueWork(NAME)
             infos.addListener({
                 val running = runCatching { infos.get() }.getOrDefault(emptyList()).any { it.state == WorkInfo.State.RUNNING }
-                val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                val request = OneTimeWorkRequestBuilder<ReadWorker>()
                     .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

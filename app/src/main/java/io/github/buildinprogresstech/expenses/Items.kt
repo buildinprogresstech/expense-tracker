@@ -54,13 +54,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
@@ -78,7 +71,7 @@ data class ReceiptItem(val name: String, val readName: String, val price: Double
     )
 }
 
-/** A receipt's items (stored on the phone, or as n8n's expense-items read them with Gemini) and its current split. */
+/** A receipt's items as stored on the phone (read by Gemini, then edited in the split screen) and its current split. */
 data class ReceiptItems(
     val fileId: String,
     val merchant: String,
@@ -89,32 +82,7 @@ data class ReceiptItems(
     val receiptTax: Double?,               // printed tax; shared over the taxed items. null = not read (13 % HST)
     val items: List<ReceiptItem>,
     val split: List<Pair<String, Double>>, // current split rows (category, amount)
-) {
-    companion object {
-        fun parse(o: JsonObject): ReceiptItems {
-            fun s(k: String, src: JsonObject = o) = src[k]?.jsonPrimitive?.contentOrNull ?: ""
-            fun d(k: String, src: JsonObject = o) = src[k]?.jsonPrimitive?.doubleOrNull   // JsonNull -> null
-            val receipt = o["receipt"] as? JsonObject ?: JsonObject(emptyMap())
-            val cat = s("category").ifBlank { "Other" }
-            return ReceiptItems(
-                fileId = s("fileId"), merchant = s("merchant"), date = s("date"), category = cat,
-                total = d("total") ?: 0.0,
-                receiptSubtotal = d("subtotal", receipt), receiptTax = d("tax", receipt),
-                items = o["items"]?.jsonArray?.mapNotNull { e ->
-                    val i = e as? JsonObject ?: return@mapNotNull null
-                    val price = d("price", i) ?: return@mapNotNull null
-                    val name = s("name", i)
-                    ReceiptItem(name, s("readName", i).ifBlank { name }, price,
-                        // 'tax' since 2026-12-03 (hst/gst/none); older cached items have taxed true/false.
-                        Tax.of(i["tax"]?.jsonPrimitive?.contentOrNull)
-                            ?: i["taxed"]?.jsonPrimitive?.booleanOrNull?.let { t -> if (t) Tax.HST else Tax.NONE },
-                        s("category", i).ifBlank { cat })
-                } ?: emptyList(),
-                split = o["split"]?.jsonArray?.map { it.jsonObject }?.map { s("category", it) to (d("amount", it) ?: 0.0) } ?: emptyList(),
-            )
-        }
-    }
-}
+)
 
 private fun r2(x: Double) = round(x * 100) / 100.0
 

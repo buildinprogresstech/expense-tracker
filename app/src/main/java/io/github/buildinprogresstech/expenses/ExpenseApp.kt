@@ -7,9 +7,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.parseLegacyData
 import java.io.File
@@ -18,16 +15,16 @@ import java.io.IOException
 class ExpenseApp : Application() {
     lateinit var config: ConfigStore; private set
     lateinit var api: Api; private set
-    lateinit var queue: UploadQueue; private set
+    lateinit var queue: ReceiptQueue; private set
     lateinit var expenses: ExpenseRepo; private set
     lateinit var scans: ScanLog; private set
+    /** The user's Gemini API key, encrypted with a Keystore key. */
+    lateinit var geminiKey: SecretStore; private set
+    lateinit var gemini: GeminiClient; private set
+    lateinit var reader: ReceiptReader; private set
 
     private val _queueState = MutableStateFlow(QueueState())
     val queueState: StateFlow<QueueState> = _queueState
-
-    /** Upload progress (0..1) of the receipt being sent right now, by clientId. */
-    private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
-    val progress: StateFlow<Map<String, Float>> = _progress
 
     /** The expense history currently shown; follows the database. */
     private val _data = MutableStateFlow(ExpenseData())
@@ -37,26 +34,29 @@ class ExpenseApp : Application() {
         super.onCreate()
         config = ConfigStore(this)
         api = Api { config.load() }
-        queue = UploadQueue(this)
+        queue = ReceiptQueue(this)
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
+        geminiKey = KeystoreSecret(this)
+        gemini = GeminiClient({ geminiKey.get() })
+        reader = ReceiptReader(expenses, gemini, File(filesDir, "receipts"))
         scope.launch { expenses.data.collect { _data.value = it } }
         scope.launch {
             _imported.value = withContext(Dispatchers.IO) { expenses.isImported() }
             refreshInBackground()
         }
-        // A receipt left "uploading" by a killed process is just waiting again.
-        scans.scans.value.filter { it.state == ScanState.UPLOADING }.forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }
+        // A receipt left "reading" by a killed process is just waiting again.
+        scans.scans.value.filter { it.state == ScanState.READING || it.state == ScanState.UPLOADING }
+            .forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }
         refreshQueueState()
-        if (queue.pendingCount() > 0) UploadWorker.enqueue(this)
+        if (queue.pendingCount() > 0) ReadWorker.enqueue(this)
     }
 
     fun refreshQueueState() = _queueState.update { it.copy(pending = queue.pendingCount(), failed = queue.failedCount()) }
     fun setQueueError(message: String?) = _queueState.update { it.copy(lastError = message) }
-    fun onUploaded() = _queueState.update {
-        it.copy(pending = queue.pendingCount(), uploadedThisSession = it.uploadedThisSession + 1, lastError = null)
+    fun onRead() = _queueState.update {
+        it.copy(pending = queue.pendingCount(), readThisSession = it.readThisSession + 1, lastError = null)
     }
-    fun setProgress(clientId: String, value: Float?) = _progress.update { if (value == null) it - clientId else it + (clientId to value) }
 
     /** App-wide scope: work started from a screen keeps running if that screen goes away. */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
@@ -99,49 +99,33 @@ class ExpenseApp : Application() {
         }
     }
 
-    /** Puts a receipt (photo or PDF) in the upload queue and the scan list, then starts the upload. */
+    /** Puts a receipt (photo or PDF) in the queue and the scan list, then starts reading it. */
     suspend fun queueReceipt(source: File, mime: String, takenAt: String) = withContext(Dispatchers.IO) {
         val id = java.util.UUID.randomUUID().toString()
         val kind = if (mime == "application/pdf") "pdf" else "photo"
         queue.add(source, QueuedReceipt(id, takenAt, mime))
         scans.add(Scan(id, System.currentTimeMillis(), ScanState.WAITING, kind = kind), source)
         refreshQueueState()
-        UploadWorker.enqueue(this@ExpenseApp)
+        ReadWorker.enqueue(this@ExpenseApp)
     }
 
     /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons. */
     suspend fun save(req: SaveRequest): String = withContext(Dispatchers.IO) { expenses.save(req) }
 
-    /** Deletes an expense (with its split rows). Returns a short summary; throws when it can't be deleted. */
-    suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) { expenses.delete(fileId) }
-
-    /**
-     * Follows up receipts sent in the last 2 hours through the upload queue status. Returns false when nothing is
-     * waiting. Transitional: what n8n logs isn't copied into the database; receipts are read on the phone from step 3.
-     */
-    suspend fun pollScans(): Boolean = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        val waiting = scans.scans.value.filter { it.state == ScanState.SENT && (it.sentAtMs ?: 0) > now - 2 * 3_600_000 }
-        if (waiting.isEmpty()) return@withContext false
-        runCatching { scans.applyStatus(api.uploadStatus(waiting.map { it.clientId })) }
-        true
+    /** Deletes an expense (with its split rows and its receipt file). Returns a short summary; throws when it can't be deleted. */
+    suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) {
+        expenses.delete(fileId).also { reader.deleteStoredFile(fileId) }
     }
 
     /**
-     * A receipt's line items and current split. Stored items are used unless [refresh]; otherwise n8n reads them
-     * with Gemini (transitional, until step 3) and they're stored. Throws with the reason.
+     * A receipt's line items and current split. Stored items are used unless [refresh]; otherwise Gemini reads them
+     * from the receipt file and they're stored. Throws with the reason.
      */
     suspend fun receiptItems(fileId: String, refresh: Boolean = false): ReceiptItems = withContext(Dispatchers.IO) {
         val baseId = fileId.substringBefore('~')
         if (!refresh) expenses.receiptItems(baseId)?.let { return@withContext it }
-        val res = api.items(baseId, refresh)
-        val o = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
-        if (res.code != 200 || o?.get("ok")?.jsonPrimitive?.contentOrNull != "true") {
-            throw IOException(o?.get("message")?.jsonPrimitive?.contentOrNull ?: "HTTP ${res.code}")
-        }
-        val read = ReceiptItems.parse(o)
-        expenses.storeReadItems(baseId, read.items.map { it.toCore() }, read.receiptSubtotal, read.receiptTax, null)
-        expenses.receiptItems(baseId) ?: throw IOException("This expense no longer exists")
+        val (file, _) = receiptFile(baseId) ?: throw IOException("This expense has no receipt file to read items from")
+        reader.readItems(baseId, file)
     }
 
     /** Saves a split and returns a summary. Throws with the reasons it was refused. */
@@ -149,14 +133,20 @@ class ExpenseApp : Application() {
         expenses.saveSplit(fileId, items.map { it.toCore() })
     }
 
-    /** The receipt file for an expense, cached in cacheDir/receipts. Null when the expense has no file. */
+    /**
+     * The receipt file for an expense: kept on the phone for receipts read here; for older ones fetched from n8n
+     * (transitional) and cached in cacheDir/receipts. Null when the expense has no file.
+     */
     suspend fun receiptFile(rowFileId: String): Pair<File, String>? = withContext(Dispatchers.IO) {
         val fileId = rowFileId.substringBefore('~')   // a split row shows its receipt's file
+        reader.storedFile(fileId)?.let { return@withContext it to (if (it.extension == "pdf") "application/pdf" else "image/*") }
         val dir = File(cacheDir, "receipts").apply { mkdirs() }
-        val safe = fileId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val safe = ReceiptReader.safeName(fileId)
         dir.listFiles { f -> f.nameWithoutExtension == safe }?.firstOrNull()?.let {
             return@withContext it to (if (it.extension == "pdf") "application/pdf" else "image/*")
         }
+        val cfg = config.load()
+        if (cfg.serverUrl.isBlank() || cfg.apiKey.isBlank()) return@withContext null
         val (bytes, type) = api.receipt(fileId) ?: return@withContext null
         val pdf = type.startsWith("application/pdf")
         val f = File(dir, "$safe." + if (pdf) "pdf" else "img")

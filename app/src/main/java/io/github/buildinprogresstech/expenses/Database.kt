@@ -112,12 +112,15 @@ abstract class ExpenseDao {
     @Query("SELECT * FROM expenses")
     abstract suspend fun expenses(): List<ExpenseRow>
 
+    @Query("SELECT * FROM expenses WHERE fileId = :fileId")
+    abstract suspend fun expense(fileId: String): ExpenseRow?
+
     @Upsert
     abstract suspend fun upsert(rows: List<ExpenseRow>)
 
-    /** For an import: rows whose fileId is already stored are left as they are. */
+    /** Rows whose fileId is already stored are left as they are (their rowid comes back as -1). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    abstract suspend fun insertNew(rows: List<ExpenseRow>)
+    abstract suspend fun insertNew(rows: List<ExpenseRow>): List<Long>
 
     @Query("DELETE FROM expenses WHERE fileId IN (:ids)")
     abstract suspend fun deleteExpenses(ids: List<String>)
