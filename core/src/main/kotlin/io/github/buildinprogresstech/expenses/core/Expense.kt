@@ -17,6 +17,10 @@ data class Expense(
     val paymentMethod: String = "Unknown",
     val description: String = "",
     val sourceFile: String = "",
+    /** Where the row came from: app, drive, slack, manual, none. */
+    val source: String = "",
+    /** A receipt file is attached (it can be opened and split item by item). */
+    val hasReceipt: Boolean = false,
 ) {
     val baseFileId: String get() = fileId.substringBefore(SPLIT_SEPARATOR)
     val isSplitPart: Boolean get() = SPLIT_SEPARATOR in fileId

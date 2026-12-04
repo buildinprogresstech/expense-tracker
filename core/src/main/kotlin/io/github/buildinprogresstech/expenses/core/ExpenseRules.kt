@@ -89,6 +89,8 @@ fun decideSave(
         paymentMethod = req.paymentMethod?.clean()?.take(80) ?: existing?.paymentMethod ?: "Unknown",
         description = req.description?.clean()?.take(300) ?: existing?.description ?: "",
         sourceFile = existing?.sourceFile ?: MANUAL_SOURCE,
+        source = existing?.source ?: "manual",
+        hasReceipt = existing?.hasReceipt ?: false,
     )
     if (existing == null) return SaveDecision.Add(row)
 

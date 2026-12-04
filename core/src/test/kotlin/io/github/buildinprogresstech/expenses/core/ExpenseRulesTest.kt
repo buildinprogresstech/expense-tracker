@@ -94,6 +94,20 @@ class ExpenseRulesTest {
         assertEquals("Visa", d.row.paymentMethod)
     }
 
+    @Test
+    fun `a new expense is manual without a receipt, an edit keeps where the row came from`() {
+        val added = assertIs<SaveDecision.Add>(decideSave(add(), rows, today)).row
+        assertEquals("manual", added.source)
+        assertEquals(false, added.hasReceipt)
+
+        val scanned = coffee.copy(source = "app", hasReceipt = true, sourceFile = "receipt.jpg")
+        val req = SaveRequest(fileId = "app-1", date = "2026-12-01", merchant = "Cafe", category = "Dining", amount = 6.0)
+        val edited = assertIs<SaveDecision.Edit>(decideSave(req, listOf(scanned), today)).row
+        assertEquals("app", edited.source)
+        assertEquals(true, edited.hasReceipt)
+        assertEquals("receipt.jpg", edited.sourceFile)
+    }
+
     // --- delete ---
 
     @Test
