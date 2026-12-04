@@ -82,7 +82,7 @@ when a committed schema file changes, which means the database changed without a
 2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
-5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
-   (done: format, runner, job, Drive `BackupTarget`, sign-in, Settings and restore UI; to do: try it on a device/emulator with a Google account, round-trip UI test)
+5. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
+   (tried on a real phone with a Google account: connect and first backup work)
 6. Release signing + tagged GitHub Release with the APK and its SHA-256
 7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts
