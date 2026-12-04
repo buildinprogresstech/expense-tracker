@@ -30,6 +30,8 @@ class GoogleDriveTokens(context: Context) : DriveTokens {
     override suspend fun token(): String {
         val r = try {
             authorize()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {

@@ -1,5 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -116,5 +118,18 @@ class DriveBackupTargetTest {
         server.enqueue(json("""{"files":[]}"""))
         t.list()
         assertTrue(server.takeRequest().url.queryParameter("q")!!.contains("name = 'Bob\\'s'"))
+    }
+
+    @Test
+    fun twoCallsAtOnceMakeOnlyOneFolder() = runTest {
+        server.enqueue(json("""{"files":[]}"""))
+        server.enqueue(json("""{"id":"F9"}"""))
+        repeat(4) { server.enqueue(json("""{"id":"x"}""")) }
+        kotlinx.coroutines.coroutineScope {
+            listOf("a", "b").map { n -> async(kotlinx.coroutines.Dispatchers.Default) { target.upload("$n.json.gz", byteArrayOf(1)) } }.awaitAll()
+        }
+        val folderPosts = (1..server.requestCount).map { server.takeRequest() }
+            .count { it.method == "POST" && it.url.encodedPath == "/drive/v3/files" }
+        assertEquals(1, folderPosts)
     }
 }

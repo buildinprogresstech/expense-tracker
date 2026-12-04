@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -43,7 +44,8 @@ class DriveBackupTarget(
         .build(),
 ) : BackupTarget {
     private val json = Json { ignoreUnknownKeys = true }
-    private var folderId: String? = null
+    @Volatile private var folderId: String? = null
+    private val folderLock = kotlinx.coroutines.sync.Mutex()
 
     private fun api(path: String): HttpUrl.Builder = (baseUrl.trimEnd('/') + path).toHttpUrl().newBuilder()
 
@@ -80,6 +82,10 @@ class DriveBackupTarget(
 
     private suspend fun folder(): String {
         folderId?.let { return it }
+        return folderLock.withLock { folderId ?: findOrMakeFolder().also { folderId = it } }
+    }
+
+    private suspend fun findOrMakeFolder(): String {
         val found = files("mimeType = '$FOLDER_MIME' and name = '${q(folderName)}' and trashed = false")
             .firstOrNull()?.get("id")?.jsonPrimitive?.contentOrNull
         val id = found ?: run {
@@ -88,7 +94,6 @@ class DriveBackupTarget(
                 .post(meta.toString().toRequestBody(JSON))
             json.parseToJsonElement(call(req)).jsonObject["id"]!!.jsonPrimitive.content
         }
-        folderId = id
         return id
     }
 

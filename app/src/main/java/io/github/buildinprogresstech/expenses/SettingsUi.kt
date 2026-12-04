@@ -427,7 +427,7 @@ fun BackupEditor(app: ExpenseApp) {
         }
     }
 
-    fun backUpNow() = scope.launch {
+    fun backUpNow() = app.scope.launch {
         busy = true; status = "Backing up…"
         status = runCatching { withContext(Dispatchers.IO) { app.backups.backUp() } }.fold(
             {
@@ -511,7 +511,7 @@ fun BackupEditor(app: ExpenseApp) {
             confirmButton = {
                 TextButton(onClick = {
                     restore = null; busy = true; status = "Restoring…"
-                    scope.launch {
+                    app.scope.launch {
                         status = runCatching { app.restoreBackup(name) }.fold(
                             { "✓ Restored ${it.expenses} expenses" }, { "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
                         )
