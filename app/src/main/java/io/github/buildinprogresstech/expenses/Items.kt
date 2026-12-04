@@ -54,21 +54,24 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.github.buildinprogresstech.expenses.core.SplitItem
+import io.github.buildinprogresstech.expenses.core.SplitResult
+import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.computeSplit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
 
-/** How an item is taxed in Ontario: full HST, GST only (baby items, kids' clothing, books), or none. */
-enum class Tax(val key: String, val rate: Double, val label: String) {
-    HST("hst", 0.13, "HST 13%"), GST("gst", 0.05, "GST 5%"), NONE("none", 0.0, "No tax");
-    companion object { fun of(key: String?) = entries.firstOrNull { it.key == key } }
-}
-
 /** One line of a receipt. tax = null: the receipt doesn't say, so the user has to answer before saving. */
 data class ReceiptItem(val name: String, val readName: String, val price: Double, val tax: Tax?, val category: String) {
-    fun toCore() = io.github.buildinprogresstech.expenses.core.SplitItem(
-        name = name.trim(), price = price, tax = io.github.buildinprogresstech.expenses.core.Tax.of(tax?.key), category = category, readName = readName,
-    )
+    fun toCore() = SplitItem(name = name.trim(), price = price, tax = tax, category = category, readName = readName)
+}
+
+/** The chip label of a tax answer. */
+fun taxLabel(t: Tax): String = when (t) {
+    Tax.HST -> "HST 13%"
+    Tax.GST -> "GST 5%"
+    Tax.NONE -> "No tax"
 }
 
 /** A receipt's items as stored on the phone (read by Gemini, then edited in the split screen) and its current split. */
@@ -86,43 +89,9 @@ data class ReceiptItems(
 
 private fun r2(x: Double) = round(x * 100) / 100.0
 
-data class SplitMath(
-    val scale: Double,                      // printed tax / tax the answers expect (1 = they match)
-    val scaledToReceipt: Boolean,
-    val itemAmount: List<Double>,           // each item with its tax share
-    val others: List<Pair<String, Double>>, // categories split off, biggest first
-    val splitSum: Double,
-    val remainder: Double,                  // stays in the receipt's own category
-    val itemsTotal: Double,                 // all items with tax; should be close to the receipt total
-    val unknownTax: Int,
-    val errors: List<String>,
-)
-
-/**
- * The split, worked out exactly like Check Split in n8n (split_check.js): each item gets its own rate (HST 13 %,
- * GST 5 %, none), scaled so the items' tax adds up to the tax printed on the receipt (plain rates when no tax was
- * read); each other category is rounded to the cent;
- * the receipt's own category keeps total minus the split, so the receipt total never changes.
- */
-fun splitMath(r: ReceiptItems, items: List<ReceiptItem>): SplitMath {
-    val expected = items.sumOf { it.price * (it.tax?.rate ?: 0.0) }
-    val fromReceipt = (r.receiptTax ?: 0.0) > 0 && expected > 0
-    val scale = if (fromReceipt) r.receiptTax!! / expected else 1.0
-    val amounts = items.map { it.price * (1 + (it.tax?.rate ?: 0.0) * scale) }
-    val byCat = LinkedHashMap<String, Double>()
-    items.forEachIndexed { i, it -> byCat[it.category] = (byCat[it.category] ?: 0.0) + amounts[i] }
-    val others = byCat.filterKeys { it != r.category }.map { (c, a) -> c to r2(a) }.sortedByDescending { it.second }
-    val splitSum = r2(others.sumOf { it.second })
-    val errors = mutableListOf<String>()
-    val unknown = items.count { it.tax == null }
-    if (items.any { it.name.isBlank() }) errors += "Every item needs a name"
-    if (items.any { it.price == 0.0 }) errors += "An item has no price"
-    if (unknown > 0) errors += "Pick HST, GST or no tax for ${if (unknown == 1) "1 item" else "$unknown items"}"
-    others.filter { it.second <= 0 }.forEach { errors += "${it.first} would be ${it.second.money()}: move its discounts back with their items" }
-    if (splitSum > r.total + 0.005) errors += "The split (${splitSum.money()}) is more than the receipt total (${r.total.money()})"
-    else if (others.isNotEmpty() && splitSum >= r.total - 0.005) errors += "Nothing would be left in ${r.category}. If the whole receipt is another category, use ✎ Edit instead"
-    return SplitMath(scale, fromReceipt, amounts.map { r2(it) }, others, splitSum, r2(r.total - splitSum), r2(amounts.sum()), unknown, errors)
-}
+/** The split as the screen shows it, worked out by :core's computeSplit (the same maths saveSplit checks). */
+fun splitMath(r: ReceiptItems, items: List<ReceiptItem>): SplitResult =
+    computeSplit(items.map { it.toCore() }, r.category, r.total, r.receiptTax)
 
 private sealed interface ItemsState {
     data object Loading : ItemsState
@@ -187,7 +156,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
                             item { HeaderNotes(r, math) }
                             itemsIndexed(items) { i, it ->
                                 ItemCard(
-                                    item = it, priceText = priceText.getOrElse(i) { "" }, amount = math.itemAmount.getOrElse(i) { 0.0 },
+                                    item = it, priceText = priceText.getOrElse(i) { "" }, amount = math.itemAmounts.getOrElse(i) { 0.0 },
                                     categories = data.categories, baseCategory = r.category,
                                     onChange = { new -> items[i] = new },
                                     onPrice = { t ->
@@ -225,7 +194,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
 }
 
 @Composable
-private fun HeaderNotes(r: ReceiptItems, m: SplitMath) {
+private fun HeaderNotes(r: ReceiptItems, m: SplitResult) {
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Receipt total", fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -237,7 +206,7 @@ private fun HeaderNotes(r: ReceiptItems, m: SplitMath) {
             else "No tax line was read, so items get the plain rate: HST 13 %, GST 5 %.",
             fontSize = 12.sp, color = Muted,
         )
-        if (m.scaledToReceipt && m.unknownTax == 0 && abs(m.scale - 1) > 0.15) {
+        if (m.scaleWarning) {
             val expected = r.receiptTax!! / m.scale
             Text("⚠ Your tax answers add up to ${expected.money()} of tax, but the receipt shows ${r.receiptTax.money()}. Check which items are HST, GST or no tax.",
                 fontSize = 12.sp, color = Amber)
@@ -275,7 +244,7 @@ private fun ItemCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val ask = item.tax == null
             Tax.entries.forEach { t ->
-                FilterChip(selected = item.tax == t, onClick = { onChange(item.copy(tax = t)) }, label = { Text(t.label, fontSize = 13.sp) },
+                FilterChip(selected = item.tax == t, onClick = { onChange(item.copy(tax = t)) }, label = { Text(taxLabel(t), fontSize = 13.sp) },
                     border = if (ask) FilterChipDefaults.filterChipBorder(enabled = true, selected = false, borderColor = Amber, borderWidth = 2.dp) else null)
             }
         }
@@ -304,7 +273,7 @@ private fun CategoryPicker(current: String, categories: List<String>, onPick: (S
 }
 
 @Composable
-private fun SplitSummary(r: ReceiptItems, m: SplitMath, saving: Boolean, saveError: String?, onSave: () -> Unit) {
+private fun SplitSummary(r: ReceiptItems, m: SplitResult, saving: Boolean, saveError: String?, onSave: () -> Unit) {
     val over = m.splitSum > r.total + 0.005
     Column(
         Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),

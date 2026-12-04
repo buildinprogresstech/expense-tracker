@@ -214,7 +214,7 @@ class ReceiptReaderTest {
 
         val items = reader.readItems("app-1", pdf)
         assertEquals(listOf("Organic bananas", "Dish soap"), items.items.map { it.name })
-        assertEquals(listOf(Tax.NONE, Tax.HST), items.items.map { it.tax?.key?.let(Tax::of) })
+        assertEquals(listOf(Tax.NONE, Tax.HST), items.items.map { it.tax })
         assertTrue(items.items.all { it.category == "Groceries" })
         assertEquals(0.65, items.receiptTax!!, 0.0)
         assertEquals(7.48, items.receiptSubtotal!!, 0.0)

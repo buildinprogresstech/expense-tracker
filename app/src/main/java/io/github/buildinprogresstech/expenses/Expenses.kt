@@ -149,7 +149,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             total = io.github.buildinprogresstech.expenses.core.r2(base.amount + parts.sumOf { it.amount }),
             receiptSubtotal = read.subtotal,
             receiptTax = read.tax,
-            items = items.map { ReceiptItem(it.name, it.readName, it.price, Tax.of(it.tax?.key), it.category) },
+            items = items.map { ReceiptItem(it.name, it.readName, it.price, it.tax, it.category) },
             split = parts.map { it.category to it.amount },
         )
     }
