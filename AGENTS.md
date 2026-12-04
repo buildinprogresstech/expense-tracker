@@ -24,8 +24,7 @@ is sent to n8n. `:core` holds the rules, covered by tests.
   parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the old backend's data format and import
   (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
-  updates and the Google OAuth client depend on it). It was renamed from `io.github.adwong36.expenses`
-  when the repo moved to the buildinprogresstech account; installs of the old ID don't update to this one.
+  updates and the Google OAuth client depend on it).
 
 ## Commands
 
