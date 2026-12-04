@@ -1,0 +1,222 @@
+package io.github.buildinprogresstech.expenses.core
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/** The models the old backend used: a light one for the receipt fields, a stronger one for line items. */
+object GeminiModels {
+    const val FIELDS = "gemini-3.1-flash-lite"
+    const val ITEMS = "gemini-3.5-flash"
+}
+
+private val lenient = Json { ignoreUnknownKeys = true }
+
+/**
+ * The receipt-reading prompt, from the n8n Ingest's Analyze Receipt Image node (word for word). n8n then ran a
+ * second model call (Information Extractor) over that text; here one call answers in JSON directly, with the
+ * extractor's field descriptions as the schema's descriptions.
+ */
+internal const val FIELDS_PROMPT =
+    "Read this receipt or invoice image literally and thoroughly. State the merchant/store name, the transaction date, " +
+        "every line item with its price, the total amount, the currency, and the payment method if visible. Do not summarize " +
+        "or skip numbers. State clearly whether this is a normal purchase or a return/refund receipt (look for words like " +
+        "RETURN, REFUND, CREDIT, \"amount refunded\", or a negative total); for a return, state the total refunded. For the " +
+        "currency: only state a specific currency code (e.g. USD, CAD, EUR) if it is explicitly printed as text or an " +
+        "unambiguous symbol (e.g. US$, C$, €, £) on the receipt. If you only see a plain \"$\" with no qualifying text or " +
+        "symbol, say the currency is not specified on the receipt — do not assume USD or any other currency. For the total " +
+        "of a purchase: report the full total including taxes, BEFORE any gift card, store credit, promo balance or rewards " +
+        "points are applied, and label it \"Total (before gift cards)\". Gift cards and store credit are payment methods, not " +
+        "discounts: list each payment method with the amount it covered (e.g. \"Gift card: 21.21, Visa: 14.20\"). Real " +
+        "discounts and coupons that lower the price (e.g. free shipping, promo codes, instant savings) are part of the price, " +
+        "so do subtract those. Paying with a gift card or store credit does NOT make a receipt a return.\n\n" +
+        "Answer with the fields of the JSON schema."
+
+private const val HOME_IMPROVEMENT_HINT =
+    "Use Home Improvement for renovation, repair and maintenance of the home: building materials, lumber, paint, " +
+        "hardware, tools, plumbing/electrical parts, fixtures, flooring, appliances, garden/yard supplies, contractor or " +
+        "trades invoices (e.g. most Home Depot, Lowe's, RONA purchases), and home networking upgrades: routers, gateways, " +
+        "Wi-Fi access points and mesh systems, network switches, modems, network cabling (Ethernet/patch cables, keystones, " +
+        "patch panels), PoE injectors, network racks and similar networking equipment. Use Shopping for general household " +
+        "goods, clothing and other electronics (phones, computers, TVs, headphones, etc.). "
+
+/** The category field's description: the user's categories, with the old backend's Home Improvement guidance when that category exists. */
+internal fun categoryDescription(categories: List<String>): String {
+    val hint = if (categories.any { it.equals("Home Improvement", ignoreCase = true) }) HOME_IMPROVEMENT_HINT else ""
+    return "Best-fit expense category: " + categories.joinToString(", ") + ". " + hint +
+        "For a return or refund, use the category the returned items would have had when bought."
+}
+
+private fun prop(type: String, description: String? = null, nullable: Boolean = false, enum: List<String>? = null) = buildJsonObject {
+    put("type", type)
+    if (description != null) put("description", description)
+    if (nullable) put("nullable", true)
+    if (enum != null) putJsonArray("enum") { enum.forEach { add(JsonPrimitive(it)) } }
+}
+
+private fun strings(vararg s: String) = buildJsonArray { s.forEach { add(JsonPrimitive(it)) } }
+
+private fun request(mime: String, base64: String, prompt: String, schema: JsonObject, maxTokens: Int, thinkingBudget: Int?) = buildJsonObject {
+    putJsonArray("contents") {
+        add(buildJsonObject {
+            put("role", "user")
+            putJsonArray("parts") {
+                add(buildJsonObject { putJsonObject("inline_data") { put("mime_type", mime); put("data", base64) } })
+                add(buildJsonObject { put("text", prompt) })
+            }
+        })
+    }
+    putJsonObject("generationConfig") {
+        put("temperature", 0)
+        put("maxOutputTokens", maxTokens)
+        // Thinking tokens count against maxOutputTokens, so they are capped.
+        if (thinkingBudget != null) putJsonObject("thinkingConfig") { put("thinkingBudget", thinkingBudget) }
+        put("responseMimeType", "application/json")
+        put("responseSchema", schema)
+    }
+}
+
+/** A receipt's type as Gemini takes it: an image type or PDF, anything else is sent as JPEG. */
+fun receiptMime(mime: String?): String {
+    val m = mime.orEmpty().substringBefore(';').trim().lowercase()
+    return if (m.startsWith("image/") || m == "application/pdf") m else "image/jpeg"
+}
+
+/**
+ * The generateContent body that reads a receipt's fields (merchant, date, category, amount, return, currency,
+ * payment, description). [categories] are the user's; [defaultCurrency] is used when none is printed.
+ */
+fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String): JsonObject {
+    val schema = buildJsonObject {
+        put("type", "OBJECT")
+        putJsonObject("properties") {
+            put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date.", nullable = true))
+            put("merchant", prop("STRING", "Name of the store, restaurant, or vendor"))
+            put("category", prop("STRING", categoryDescription(categories), enum = categories))
+            put("amount", prop("NUMBER", "Total amount paid, as a plain positive number with no currency symbol. Use the full total including taxes BEFORE any gift card, store credit or rewards points were applied (those are payment methods, not discounts), e.g. if the total was 35.41 and a gift card covered 21.21, amount is 35.41, not 14.20. For a return or refund, the total refunded, also as a positive number."))
+            put("isReturn", prop("BOOLEAN", "true if this is a return or refund receipt (money given back to the customer, e.g. RETURN/REFUND printed, or a negative total); false for a normal purchase. Paying for a purchase with a gift card or store credit is still a normal purchase (false)."))
+            put("currency", prop("STRING", "Default to $defaultCurrency. Only use a different 3-letter currency code (e.g. USD, EUR, GBP) if the receipt explicitly states or clearly shows a different currency."))
+            put("paymentMethod", prop("STRING", "Payment method used, e.g. Cash, Visa, Mastercard, Debit Card. If a gift card or store credit covered part of it, give the split, e.g. \"Gift card \$21.21 + Visa \$14.20\". Use \"Unknown\" if not shown."))
+            put("description", prop("STRING", "Short one-line summary of what was purchased (or, for a return, what was returned)"))
+        }
+        put("required", strings("merchant", "category", "amount", "isReturn", "currency"))
+        put("propertyOrdering", strings("merchant", "date", "category", "amount", "isReturn", "currency", "paymentMethod", "description"))
+    }
+    return request(receiptMime(mime), base64, FIELDS_PROMPT, schema, maxTokens = 4096, thinkingBudget = null)
+}
+
+/** The item-reading prompt from the n8n Build Gemini Request node, with the region and rates filled in. */
+internal fun itemsPrompt(region: String): String {
+    val hst = pct(Tax.HST.rate)
+    val gst = pct(Tax.GST.rate)
+    return listOf(
+        "This is a shopping receipt or invoice from $region. List every purchased line item.",
+        "Rules:",
+        "- name: the item as a person would say it. Expand obvious till abbreviations (e.g. \"ORG BNNA\" -> \"Organic bananas\") and keep the brand when shown. Never invent items.",
+        "- price: the final amount charged for that line (quantity x unit price), as a plain number. If a discount, coupon, \"instant savings\" or \"TPD\" line applies to the item right above it, subtract it from that item instead of listing it separately.",
+        "- Deposits, environmental/eco fees and bag charges are their own items. A discount for the whole receipt is its own item with a negative price.",
+        "- Do NOT list subtotal, tax, total, payment, change, points, balance or savings-summary lines as items.",
+        "- taxed: Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom (e.g. \"H = HST $hst\", \"G = GST $gst\"). Use that legend. \"yes\" if this line gets full HST ($hst), \"gst\" if it gets only GST ($gst, e.g. children's clothing, diapers, car seats, books), \"no\" if the receipt shows such markers and this line has none (or is marked zero-rated/exempt), \"unknown\" if the receipt shows no per-line tax markers at all, or a marker you can't match to a rate.",
+        "- taxMarkersShown: true if the receipt prints per-line tax markers.",
+        "- subtotal: the amount before tax; tax: the sum of all sales-tax lines (HST, GST, PST, QST); total: the full total including tax, before any gift card or store credit payment. Use null when a value is not printed.",
+        "- merchant: the store name.",
+    ).joinToString("\n")
+}
+
+private fun pct(rate: Double): String = (Math.round(rate * 1000) / 10.0).let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "$it%" }
+
+/** The generateContent body that reads a receipt's line items (parsed by [parseReadItems]). */
+fun receiptItemsRequest(base64: String, mime: String, region: String = "Ontario, Canada"): JsonObject {
+    val item = buildJsonObject {
+        put("type", "OBJECT")
+        putJsonObject("properties") {
+            put("name", prop("STRING"))
+            put("price", prop("NUMBER"))
+            put("taxed", prop("STRING", enum = listOf("yes", "gst", "no", "unknown")))
+        }
+        put("required", strings("name", "price", "taxed"))
+        put("propertyOrdering", strings("name", "price", "taxed"))
+    }
+    val schema = buildJsonObject {
+        put("type", "OBJECT")
+        putJsonObject("properties") {
+            put("merchant", prop("STRING"))
+            put("taxMarkersShown", prop("BOOLEAN"))
+            put("items", buildJsonObject { put("type", "ARRAY"); put("items", item) })
+            put("subtotal", prop("NUMBER", nullable = true))
+            put("tax", prop("NUMBER", nullable = true))
+            put("total", prop("NUMBER", nullable = true))
+        }
+        put("required", strings("merchant", "taxMarkersShown", "items", "subtotal", "tax", "total"))
+        put("propertyOrdering", strings("merchant", "taxMarkersShown", "items", "subtotal", "tax", "total"))
+    }
+    return request(receiptMime(mime), base64, itemsPrompt(region), schema, maxTokens = 12000, thinkingBudget = 1024)
+}
+
+/**
+ * Parses the fields answer into [ReceiptFields] (checked afterwards by [finishReceipt]). Like the n8n Check Receipt
+ * Date node, an amount given as text keeps only its digits, sign and point, and isReturn accepts "true".
+ */
+fun parseReceiptFields(responseJson: String): Result<ReceiptFields> = geminiText(responseJson).mapCatching { text ->
+    val o = try {
+        lenient.parseToJsonElement(text).jsonObject
+    } catch (e: Exception) {
+        error("Gemini's answer wasn't valid JSON; try again")
+    }
+    fun s(k: String): String? = (o[k] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.clean()?.ifEmpty { null }
+    val amountText = s("amount")?.replace(Regex("[^0-9.-]"), "").orEmpty()
+    val ret = (o["isReturn"] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.contentOrNull?.trim()?.equals("true", ignoreCase = true) } ?: false
+    ReceiptFields(
+        merchant = s("merchant"),
+        date = s("date"),
+        amount = amountText.toDoubleOrNull()?.takeIf { it.isFinite() },
+        category = s("category"),
+        paymentMethod = s("paymentMethod"),
+        description = s("description"),
+        currency = s("currency"),
+        isReturn = ret,
+    )
+}
+
+/** Why a Gemini call failed, so the caller knows whether to ask for a new key, wait, or give up. */
+sealed interface GeminiFailure {
+    val message: String
+
+    /** The key is missing, wrong or not allowed to use the API: the user has to fix it in Settings. */
+    data class Key(override val message: String) : GeminiFailure
+
+    /** Quota or rate limit, a server error or overload: try again later. */
+    data class Later(override val message: String) : GeminiFailure
+
+    /** The request itself was refused (e.g. the file is too big or not a receipt Gemini can open). */
+    data class Refused(override val message: String) : GeminiFailure
+}
+
+/** Classifies a non-200 generateContent answer from its HTTP code and error body ({"error":{code,message,status,details}}). */
+fun geminiFailure(code: Int, body: String): GeminiFailure {
+    val err = runCatching { lenient.parseToJsonElement(body).jsonObject["error"]?.jsonObject }.getOrNull()
+    val message = (err?.get("message") as? JsonPrimitive)?.contentOrNull?.clean().orEmpty().take(200)
+    val status = (err?.get("status") as? JsonPrimitive)?.contentOrNull.orEmpty()
+    val reasons = (err?.get("details") as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonObject)?.get("reason") as? JsonPrimitive }
+        .mapNotNull { it.contentOrNull }
+    val keyProblem = "API_KEY_INVALID" in reasons || "API_KEY_SERVICE_BLOCKED" in reasons ||
+        (code == 400 && message.contains("API key", ignoreCase = true)) || code == 401 || code == 403 ||
+        status == "UNAUTHENTICATED" || status == "PERMISSION_DENIED"
+    return when {
+        keyProblem -> GeminiFailure.Key("Gemini rejected the API key" + if (message.isNotEmpty()) ": $message" else "")
+        code == 429 || status == "RESOURCE_EXHAUSTED" -> GeminiFailure.Later("Gemini's rate limit or quota was reached; will retry")
+        code >= 500 || code == 408 -> GeminiFailure.Later("Gemini is unavailable (HTTP $code); will retry")
+        else -> GeminiFailure.Refused("Gemini refused the request (HTTP $code)" + if (message.isNotEmpty()) ": $message" else "")
+    }
+}

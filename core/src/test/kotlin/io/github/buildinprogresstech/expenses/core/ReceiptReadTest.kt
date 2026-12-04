@@ -82,4 +82,23 @@ class ReceiptReadTest {
         assertEquals(d("2026-11-01"), logged.expense.date)
         assertTrue(logged.dateNote.isNotEmpty())
     }
+
+    @Test
+    fun `a corrected date is noted in the description, as n8n did`() {
+        val fields = ReceiptFields("Cafe", "2017-11-01", 5.0, "Dining", description = "Latte")
+        val logged = assertIs<ReceiptOutcome.Logged>(finishReceipt("a", fields, captured, ""))
+        assertEquals("Latte [⚠️ date read as 2017-11-01, corrected]", logged.expense.description)
+        val kept = assertIs<ReceiptOutcome.Logged>(finishReceipt("a", fields.copy(date = "2026-11-01"), captured, ""))
+        assertEquals("Latte", kept.expense.description)
+    }
+
+    @Test
+    fun `a read receipt is an app row with its receipt file`() {
+        val logged = assertIs<ReceiptOutcome.Logged>(
+            finishReceipt("app-x", ReceiptFields("Cafe", "2026-11-01", 5.0, "Dining"), captured, "Expense app x.jpg"),
+        )
+        assertEquals("app", logged.expense.source)
+        assertTrue(logged.expense.hasReceipt)
+        assertEquals("Expense app x.jpg", logged.expense.sourceFile)
+    }
 }

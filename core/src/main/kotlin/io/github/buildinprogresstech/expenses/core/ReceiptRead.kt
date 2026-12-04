@@ -66,7 +66,9 @@ sealed interface ReceiptOutcome {
 
 /**
  * Applies the checks to one read receipt: date correction, and returns/refunds stored as a negative amount
- * (a negative total also counts as a return) with a "Return: " description.
+ * (a negative total also counts as a return) with a "Return: " description. A corrected date is noted at the end
+ * of the description, " [⚠️ date read as …]", as the n8n Format Expense Row node did. The row is an app receipt
+ * (source "app", with its receipt file).
  */
 fun finishReceipt(
     fileId: String,
@@ -96,8 +98,10 @@ fun finishReceipt(
             amount = r2(if (isReturn) -kotlin.math.abs(amount) else amount),
             currency = fields.currency.clean().uppercase().ifEmpty { defaultCurrency },
             paymentMethod = fields.paymentMethod.clean().ifEmpty { "Unknown" },
-            description = description.take(300),
+            description = description.take(300) + if (date.note.isNotEmpty()) " [⚠️ ${date.note}]" else "",
             sourceFile = sourceFile,
+            source = "app",
+            hasReceipt = true,
         ),
         dateNote = date.note,
         isReturn = isReturn,
