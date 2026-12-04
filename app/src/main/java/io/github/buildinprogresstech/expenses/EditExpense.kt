@@ -39,8 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
+import io.github.buildinprogresstech.expenses.core.SaveRequest
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -85,7 +84,6 @@ fun ExpenseDetailSheet(e: Expense, onViewReceipt: () -> Unit, onEdit: () -> Unit
                 Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = onSplit, modifier = Modifier.fillMaxWidth()) { Text("✂️  Items & split by category") }
             }
-            if (!e.editable) Text("This older row has no File ID, so it can only be edited in the sheet.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }
@@ -127,7 +125,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         busy = true
         error = null
         scope.launch {
-            runCatching { app.save(buildJsonObject { put("fileId", e.fileId); put("delete", true) }) }
+            runCatching { app.delete(e.fileId) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -142,8 +140,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
                     "${existing.merchant.ifBlank { "Unknown" }} · ${existing.amount.money()} · ${existing.date}\n\n" +
                         (if (splitParts.isNotEmpty()) "Its split rows go too: " +
                             splitParts.joinToString(", ") { it.category + " " + it.amount.money() } + ".\n\n" else "") +
-                        "The row is removed from the Expenses sheet and the deletion is posted in the expenses channel. " +
-                        (if (existing.hasReceipt) "The receipt file isn't deleted, and it won't be logged again. " else "") +
+                        (if (existing.hasReceipt) "The receipt file isn't deleted. " else "") +
                         "This can't be undone in the app."
                 )
             },
@@ -162,18 +159,19 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
             else -> null
         }
         if (error != null) return
-        val body = buildJsonObject {
-            if (existing != null) put("fileId", existing.fileId) else put("clientId", clientId)
-            put("date", date.trim())
-            put("merchant", merchant.trim())
-            put("category", category)
-            put("amount", if (refund) -a!! else a!!)
-            put("paymentMethod", payment.trim().ifBlank { if (existing == null) "Unknown" else "" })
-            put("description", description.trim())
-        }
+        val req = SaveRequest(
+            fileId = existing?.fileId,
+            clientId = if (existing == null) clientId else null,
+            date = date.trim(),
+            merchant = merchant.trim(),
+            category = category,
+            amount = if (refund) -a!! else a!!,
+            paymentMethod = payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
+            description = description.trim(),
+        )
         busy = true
         scope.launch {
-            runCatching { app.save(body) }
+            runCatching { app.save(req) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -207,8 +205,8 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
                 OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
                 error?.let { Text(it, color = Red, fontSize = 13.sp) }
                 Text(
-                    if (existing == null) "Saved to the Expenses sheet and posted in the expenses channel."
-                    else "The sheet row is updated and the change is posted in the expenses channel.",
+                    if (existing == null) "Saved on this phone."
+                    else "The change is saved on this phone.",
                     fontSize = 12.sp, color = Muted,
                 )
                 if (existing != null) {

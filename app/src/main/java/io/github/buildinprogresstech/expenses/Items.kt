@@ -55,16 +55,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
@@ -76,15 +72,19 @@ enum class Tax(val key: String, val rate: Double, val label: String) {
 }
 
 /** One line of a receipt. tax = null: the receipt doesn't say, so the user has to answer before saving. */
-data class ReceiptItem(val name: String, val readName: String, val price: Double, val tax: Tax?, val category: String)
+data class ReceiptItem(val name: String, val readName: String, val price: Double, val tax: Tax?, val category: String) {
+    fun toCore() = io.github.buildinprogresstech.expenses.core.SplitItem(
+        name = name.trim(), price = price, tax = io.github.buildinprogresstech.expenses.core.Tax.of(tax?.key), category = category, readName = readName,
+    )
+}
 
-/** GET /webhook/expense-items: a receipt's items as read by Gemini (or as last saved), and its current split. */
+/** A receipt's items (stored on the phone, or as n8n's expense-items read them with Gemini) and its current split. */
 data class ReceiptItems(
     val fileId: String,
     val merchant: String,
     val date: String,
     val category: String,                  // the receipt's own category: whatever isn't split off stays here
-    val total: Double,                     // sum of the receipt's rows in the sheet, never changed by a split
+    val total: Double,                     // sum of the receipt's rows, never changed by a split
     val receiptSubtotal: Double?,
     val receiptTax: Double?,               // printed tax; shared over the taxed items. null = not read (13 % HST)
     val items: List<ReceiptItem>,
@@ -233,19 +233,9 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
                         SplitSummary(r, math, saving, saveError) {
                             saveError = null
                             saving = true
-                            val body = buildJsonObject {
-                                put("fileId", r.fileId)
-                                putJsonArray("items") {
-                                    items.forEach { it ->
-                                        addJsonObject {
-                                            put("name", it.name.trim()); put("readName", it.readName); put("price", it.price)
-                                            put("tax", it.tax?.key); put("category", it.category)
-                                        }
-                                    }
-                                }
-                            }
+                            val toSave = items.toList()
                             scope.launch {
-                                runCatching { app.saveSplit(body) }
+                                runCatching { app.saveSplit(r.fileId, toSave) }
                                     .onSuccess { onDone(it) }
                                     .onFailure { saveError = it.message; saving = false }
                             }
@@ -259,7 +249,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
         AlertDialog(
             onDismissRequest = { confirmReread = false },
             title = { Text("Read the receipt again?") },
-            text = { Text("Gemini reads the items again and your names, prices, tax answers and categories are reset here. The sheet keeps the current split until you save.") },
+            text = { Text("Gemini reads the items again and your names, prices, tax answers and categories are reset here. The current split stays until you save.") },
             confirmButton = { TextButton(onClick = { confirmReread = false; refresh = true; reload++ }) { Text("Re-read") } },
             dismissButton = { TextButton(onClick = { confirmReread = false }) { Text("Cancel") } },
         )

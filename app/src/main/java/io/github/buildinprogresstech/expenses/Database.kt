@@ -1,0 +1,180 @@
+package io.github.buildinprogresstech.expenses
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Upsert
+import io.github.buildinprogresstech.expenses.core.SplitItem
+import io.github.buildinprogresstech.expenses.core.Tax
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
+
+/**
+ * The on-device database. Every schema change bumps [version], gets a Migration in [MIGRATIONS], a new schema file
+ * in app/schemas (exported by the build, committed) and a test in MigrationTest.
+ */
+@Database(
+    version = 1,
+    exportSchema = true,
+    entities = [ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class],
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun dao(): ExpenseDao
+
+    companion object {
+        const val NAME = "expenses.db"
+
+        /** Add each Migration(n, n + 1) here. */
+        val MIGRATIONS = arrayOf<androidx.room.migration.Migration>()
+
+        fun open(context: Context): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .addMigrations(*MIGRATIONS)
+                .build()
+    }
+}
+
+/** One expense. date is ISO yyyy-MM-dd; amount is signed (negative = refund). */
+@Entity(tableName = "expenses", indices = [Index("date")])
+data class ExpenseRow(
+    @PrimaryKey val fileId: String,
+    val date: String,
+    val merchant: String,
+    val category: String,
+    val amount: Double,
+    val currency: String,
+    val paymentMethod: String,
+    val description: String,
+    val sourceFile: String,
+    val source: String,
+    val hasReceipt: Boolean,
+) {
+    fun toCore() = CoreExpense(fileId, LocalDate.parse(date), merchant, category, amount, currency, paymentMethod, description, sourceFile, source, hasReceipt)
+
+    companion object {
+        fun of(e: CoreExpense) = ExpenseRow(
+            e.fileId, e.date.toString(), e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description,
+            e.sourceFile, e.source, e.hasReceipt,
+        )
+    }
+}
+
+/** Monthly budget of one category. */
+@Entity(tableName = "budgets")
+data class BudgetRow(@PrimaryKey val category: String, val amount: Double)
+
+/** The category list, in the order the app shows it. */
+@Entity(tableName = "categories")
+data class CategoryRow(@PrimaryKey val name: String, val position: Int)
+
+/** The totals printed on a receipt whose line items were read. Null = not read. */
+@Entity(tableName = "receipt_reads")
+data class ReceiptReadRow(@PrimaryKey val fileId: String, val subtotal: Double?, val tax: Double?, val total: Double?)
+
+/** One line item of a read receipt, as the user last left it in the split screen. tax: hst, gst, none or null. */
+@Entity(
+    tableName = "receipt_items",
+    primaryKeys = ["fileId", "position"],
+    foreignKeys = [ForeignKey(entity = ReceiptReadRow::class, parentColumns = ["fileId"], childColumns = ["fileId"], onDelete = ForeignKey.CASCADE)],
+)
+data class ReceiptItemRow(
+    val fileId: String,
+    val position: Int,
+    val name: String,
+    val readName: String,
+    val price: Double,
+    val tax: String?,
+    val category: String,
+) {
+    fun toCore() = SplitItem(name = name, price = price, tax = Tax.of(tax), category = category, readName = readName)
+}
+
+/** Small key/value facts about the database itself, e.g. when the old data was imported. */
+@Entity(tableName = "meta")
+data class MetaRow(@PrimaryKey val key: String, val value: String)
+
+@Dao
+abstract class ExpenseDao {
+    @Query("SELECT * FROM expenses ORDER BY date DESC, fileId")
+    abstract fun observeExpenses(): Flow<List<ExpenseRow>>
+
+    @Query("SELECT * FROM expenses")
+    abstract suspend fun expenses(): List<ExpenseRow>
+
+    @Upsert
+    abstract suspend fun upsert(rows: List<ExpenseRow>)
+
+    /** For an import: rows whose fileId is already stored are left as they are. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    abstract suspend fun insertNew(rows: List<ExpenseRow>)
+
+    @Query("DELETE FROM expenses WHERE fileId IN (:ids)")
+    abstract suspend fun deleteExpenses(ids: List<String>)
+
+    @Query("SELECT * FROM budgets")
+    abstract fun observeBudgets(): Flow<List<BudgetRow>>
+
+    @Upsert
+    abstract suspend fun upsertBudgets(rows: List<BudgetRow>)
+
+    @Query("SELECT * FROM categories ORDER BY position")
+    abstract fun observeCategories(): Flow<List<CategoryRow>>
+
+    @Query("SELECT name FROM categories ORDER BY position")
+    abstract suspend fun categories(): List<String>
+
+    @Query("DELETE FROM categories")
+    abstract suspend fun clearCategories()
+
+    @Insert
+    abstract suspend fun insertCategories(rows: List<CategoryRow>)
+
+    @Transaction
+    open suspend fun replaceCategories(names: List<String>) {
+        clearCategories()
+        insertCategories(names.mapIndexed { i, n -> CategoryRow(n, i) })
+    }
+
+    @Query("SELECT * FROM receipt_reads WHERE fileId = :fileId")
+    abstract suspend fun receiptRead(fileId: String): ReceiptReadRow?
+
+    @Query("SELECT * FROM receipt_items WHERE fileId = :fileId ORDER BY position")
+    abstract suspend fun receiptItems(fileId: String): List<ReceiptItemRow>
+
+    @Upsert
+    abstract suspend fun upsertReceiptRead(row: ReceiptReadRow)
+
+    @Query("DELETE FROM receipt_items WHERE fileId = :fileId")
+    abstract suspend fun clearReceiptItems(fileId: String)
+
+    @Insert
+    abstract suspend fun insertReceiptItems(rows: List<ReceiptItemRow>)
+
+    @Query("DELETE FROM receipt_reads WHERE fileId IN (:ids)")
+    abstract suspend fun deleteReceiptReads(ids: List<String>)
+
+    /** Stores a receipt's line items (replacing any before) and, when given, its printed totals. */
+    @Transaction
+    open suspend fun saveReceiptItems(fileId: String, items: List<SplitItem>, read: ReceiptReadRow? = null) {
+        upsertReceiptRead(read ?: receiptRead(fileId) ?: ReceiptReadRow(fileId, null, null, null))
+        clearReceiptItems(fileId)
+        insertReceiptItems(items.mapIndexed { i, it -> ReceiptItemRow(fileId, i, it.name, it.readName, it.price, it.tax?.key, it.category) })
+    }
+
+    @Query("SELECT value FROM meta WHERE `key` = :key")
+    abstract suspend fun meta(key: String): String?
+
+    @Upsert
+    abstract suspend fun setMeta(row: MetaRow)
+}

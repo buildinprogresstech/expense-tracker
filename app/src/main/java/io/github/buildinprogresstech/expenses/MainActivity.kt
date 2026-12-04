@@ -352,8 +352,12 @@ fun SettingsDialog(app: ExpenseApp, onDone: () -> Unit) {
                 testing = true
                 status = "Testing…"
                 scope.launch {
-                    status = runCatching { app.refreshData(); app.data.value }
-                        .fold({ "✓ Connected: ${it.expenses.size} expenses" }, { "✗ ${it.message}" })
+                    status = runCatching {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy()
+                        }
+                    }
+                        .fold({ "✓ Connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ ${it.message}" })
                     testing = false
                     UploadWorker.enqueue(app)
                 }

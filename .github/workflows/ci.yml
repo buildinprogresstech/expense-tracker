@@ -26,11 +26,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Unit tests (core)
-        run: ./gradlew :core:test --console=plain
+      - name: Unit tests (core, and app on Robolectric)
+        run: ./gradlew test --console=plain
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --console=plain
+
+      # The build re-exports the Room schema. If a committed schema file changed, the database changed
+      # without a new version and migration.
+      - name: Database schema unchanged
+        run: git diff --exit-code app/schemas
 
       - name: Test reports
         if: failure()

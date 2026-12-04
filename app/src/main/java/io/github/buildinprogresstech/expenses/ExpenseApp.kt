@@ -7,11 +7,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.parseLegacyData
 import java.io.File
 import java.io.IOException
 
@@ -29,7 +29,7 @@ class ExpenseApp : Application() {
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progress: StateFlow<Map<String, Float>> = _progress
 
-    /** The expense history currently shown; replaced after every refresh, add or edit. */
+    /** The expense history currently shown; follows the database. */
     private val _data = MutableStateFlow(ExpenseData())
     val data: StateFlow<ExpenseData> = _data
 
@@ -38,9 +38,13 @@ class ExpenseApp : Application() {
         config = ConfigStore(this)
         api = Api { config.load() }
         queue = UploadQueue(this)
-        expenses = ExpenseRepo(this, api)
+        expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
-        _data.value = expenses.data
+        scope.launch { expenses.data.collect { _data.value = it } }
+        scope.launch {
+            _imported.value = withContext(Dispatchers.IO) { expenses.isImported() }
+            refreshInBackground()
+        }
         // A receipt left "uploading" by a killed process is just waiting again.
         scans.scans.value.filter { it.state == ScanState.UPLOADING }.forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }
         refreshQueueState()
@@ -54,25 +58,43 @@ class ExpenseApp : Application() {
     }
     fun setProgress(clientId: String, value: Float?) = _progress.update { if (value == null) it - clientId else it + (clientId to value) }
 
-    suspend fun refreshData() {
-        _data.value = expenses.refresh()
-    }
-
-    /** App-wide scope: a refresh started from a screen keeps running if that screen goes away. */
+    /** App-wide scope: work started from a screen keeps running if that screen goes away. */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading
     private val _refreshError = MutableStateFlow<String?>(null)
     val refreshError: StateFlow<String?> = _refreshError
+    private val _imported = MutableStateFlow(true)
+    /** False until the old backend's history has been copied into the database. */
+    val imported: StateFlow<Boolean> = _imported
 
-    /** Reloads the history in the background unless a reload is already running or there's no key. */
+    /**
+     * Transitional, runs once: copies the history from the old n8n backend into the database, or, when no backend
+     * is set up, the copy the app cached in files/expenses.json. n8n and the sheet are left as they are.
+     */
+    suspend fun importLegacy(): Int = withContext(Dispatchers.IO) {
+        if (expenses.isImported()) return@withContext 0
+        val cfg = config.load()
+        val cache = File(filesDir, "expenses.json")
+        val text = when {
+            cfg.serverUrl.isNotBlank() && cfg.apiKey.isNotBlank() -> api.data()
+            cache.exists() -> cache.readText()
+            else -> return@withContext 0
+        }
+        val n = expenses.importLegacy(parseLegacyData(text).getOrElse { throw IOException("Couldn't read the old data: ${it.message}") })
+        _imported.value = true
+        n
+    }
+
+    /** Starts the one-time import in the background unless it's done or already running. */
     fun refreshInBackground() {
-        if (_loading.value || config.load().apiKey.isBlank()) return
+        if (_loading.value || _imported.value) return
         _loading.value = true
         scope.launch {
-            runCatching { refreshData() }
+            runCatching { importLegacy() }
                 .onSuccess { _refreshError.value = null }
                 .onFailure { _refreshError.value = it.message }
+            _imported.value = expenses.isImported()
             _loading.value = false
         }
     }
@@ -87,70 +109,44 @@ class ExpenseApp : Application() {
         UploadWorker.enqueue(this@ExpenseApp)
     }
 
-    /**
-     * Adds (no fileId in body) or edits an expense. Returns a short summary for the user; throws with n8n's reasons.
-     * The history is reloaded afterwards so every screen shows the change.
-     */
-    suspend fun save(body: JsonObject): String = withContext(Dispatchers.IO) {
-        val res = api.save(body)
-        val o = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
-        if (res.code !in 200..201 || o?.get("ok")?.jsonPrimitive?.contentOrNull != "true") {
-            val reason = o?.get("errors")?.jsonArray?.joinToString("\n") { it.jsonPrimitive.content }?.ifBlank { null }
-                ?: o?.get("message")?.jsonPrimitive?.contentOrNull ?: "HTTP ${res.code}"
-            throw IOException(reason)
-        }
-        val action = o["action"]?.jsonPrimitive?.contentOrNull
-        runCatching { refreshData() }
-        when (action) {
-            "add" -> "Added"
-            "edit" -> "Saved:\n" + (o["changes"]?.jsonArray?.joinToString("\n") { it.jsonPrimitive.content } ?: "")
-            "delete" -> (o["deleted"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 1).let { n ->
-                if (n > 1) "Deleted, with its ${n - 1} split row" + (if (n > 2) "s" else "") else "Deleted"
-            }
-            else -> "Nothing changed"
-        }
-    }
+    /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons. */
+    suspend fun save(req: SaveRequest): String = withContext(Dispatchers.IO) { expenses.save(req) }
+
+    /** Deletes an expense (with its split rows). Returns a short summary; throws when it can't be deleted. */
+    suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) { expenses.delete(fileId) }
 
     /**
-     * Follows up receipts sent in the last 2 hours through the upload queue status. A newly logged receipt
-     * reloads the history so the dashboard includes it. Returns false when nothing is waiting.
+     * Follows up receipts sent in the last 2 hours through the upload queue status. Returns false when nothing is
+     * waiting. Transitional: what n8n logs isn't copied into the database; receipts are read on the phone from step 3.
      */
     suspend fun pollScans(): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val waiting = scans.scans.value.filter { it.state == ScanState.SENT && (it.sentAtMs ?: 0) > now - 2 * 3_600_000 }
         if (waiting.isEmpty()) return@withContext false
-        val logged = runCatching { scans.applyStatus(api.uploadStatus(waiting.map { it.clientId })) }.getOrDefault(0)
-        if (logged > 0) runCatching { refreshData() }
+        runCatching { scans.applyStatus(api.uploadStatus(waiting.map { it.clientId })) }
         true
     }
 
-    /** A receipt's line items and current split (n8n reads them with Gemini the first time). Throws with n8n's reason. */
+    /**
+     * A receipt's line items and current split. Stored items are used unless [refresh]; otherwise n8n reads them
+     * with Gemini (transitional, until step 3) and they're stored. Throws with the reason.
+     */
     suspend fun receiptItems(fileId: String, refresh: Boolean = false): ReceiptItems = withContext(Dispatchers.IO) {
-        val res = api.items(fileId, refresh)
+        val baseId = fileId.substringBefore('~')
+        if (!refresh) expenses.receiptItems(baseId)?.let { return@withContext it }
+        val res = api.items(baseId, refresh)
         val o = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
         if (res.code != 200 || o?.get("ok")?.jsonPrimitive?.contentOrNull != "true") {
             throw IOException(o?.get("message")?.jsonPrimitive?.contentOrNull ?: "HTTP ${res.code}")
         }
-        ReceiptItems.parse(o)
+        val read = ReceiptItems.parse(o)
+        expenses.storeReadItems(baseId, read.items.map { it.toCore() }, read.receiptSubtotal, read.receiptTax, null)
+        expenses.receiptItems(baseId) ?: throw IOException("This expense no longer exists")
     }
 
-    /** Saves a split, reloads the history, and returns a one-line summary. Throws with n8n's reasons. */
-    suspend fun saveSplit(body: JsonObject): String = withContext(Dispatchers.IO) {
-        val res = api.split(body)
-        val o = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
-        if (res.code != 200 || o?.get("ok")?.jsonPrimitive?.contentOrNull != "true") {
-            val reason = o?.get("errors")?.jsonArray?.joinToString("\n") { it.jsonPrimitive.content }?.ifBlank { null }
-                ?: o?.get("message")?.jsonPrimitive?.contentOrNull ?: "HTTP ${res.code}"
-            throw IOException(reason)
-        }
-        runCatching { refreshData() }
-        val base = o["category"]?.jsonPrimitive?.contentOrNull ?: ""
-        val rest = o["remainder"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0
-        val parts = o["split"]?.jsonArray?.map { it.jsonObject } ?: emptyList()
-        if (parts.isEmpty()) "Split removed: the whole receipt is back in $base"
-        else "Split saved:\n" + (listOf("$base ${rest.money()}") + parts.map {
-            (it["category"]?.jsonPrimitive?.contentOrNull ?: "") + " " + (it["amount"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0).money()
-        }).joinToString("\n")
+    /** Saves a split and returns a summary. Throws with the reasons it was refused. */
+    suspend fun saveSplit(fileId: String, items: List<ReceiptItem>): String = withContext(Dispatchers.IO) {
+        expenses.saveSplit(fileId, items.map { it.toCore() })
     }
 
     /** The receipt file for an expense, cached in cacheDir/receipts. Null when the expense has no file. */

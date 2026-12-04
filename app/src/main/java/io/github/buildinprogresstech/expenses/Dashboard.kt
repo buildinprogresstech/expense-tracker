@@ -57,7 +57,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private const val DATA_MAX_AGE_MS = 10L * 60 * 1000
 private val MonthTitle = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.CANADA)
 private val ShortDate = DateTimeFormatter.ofPattern("MMM d", Locale.CANADA)
 
@@ -90,13 +89,13 @@ fun SectionCard(title: String, action: (@Composable () -> Unit)? = null, content
     }
 }
 
-/** Keeps the cached history fresh: reloads when it's older than 10 min each time the app comes to the front. */
+/** Transitional: retries the one-time import of the old history each time the app comes to the front, until it's done. */
 @Composable
 fun rememberRefresher(app: ExpenseApp): Pair<Boolean, () -> Unit> {
     val loading by app.loading.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
         app.refreshQueueState()
-        if (app.expenses.ageMs > DATA_MAX_AGE_MS || app.data.value.expenses.isEmpty()) app.refreshInBackground()
+        app.refreshInBackground()
         onPauseOrDispose { }
     }
     return loading to { app.refreshInBackground() }
@@ -116,6 +115,7 @@ fun DashboardScreen(
     val queue by app.queueState.collectAsStateWithLifecycle()
     val (loading, refresh) = rememberRefresher(app)
     val refreshError by app.refreshError.collectAsStateWithLifecycle()
+    val imported by app.imported.collectAsStateWithLifecycle()
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     val ym = YearMonth.parse(month)
     var pie by rememberSaveable { mutableStateOf(false) }
@@ -140,14 +140,14 @@ fun DashboardScreen(
                     Column {
                         Text("Expenses", fontWeight = FontWeight.Bold)
                         Text(
-                            if (loading) "Refreshing…" else "${data.expenses.size} expenses · updated ${ago(app.expenses.ageMs)}",
+                            if (loading) "Importing…" else "${data.expenses.size} expenses",
                             fontSize = 12.sp, color = Muted,
                         )
                     }
                 },
                 actions = {
                     TextButton(onClick = { onOpenList(null, null) }) { Text("🔍", fontSize = 18.sp) }
-                    TextButton(onClick = refresh, enabled = !loading) { Text("↻", fontSize = 20.sp) }
+                    if (!imported) TextButton(onClick = refresh, enabled = !loading) { Text("↻", fontSize = 20.sp) }
                     TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
                 },
             )
@@ -171,7 +171,7 @@ fun DashboardScreen(
             if (queue.pending > 0 || queue.failed > 0 || queue.lastError != null) {
                 item { StatusPill(queue, onRetry = { UploadWorker.enqueue(app) }) }
             }
-            refreshError?.let { e -> item { Text("Couldn't refresh (showing saved data): $e", color = Red, fontSize = 13.sp) } }
+            refreshError?.let { e -> item { Text("Couldn't import the old data yet: $e", color = Red, fontSize = 13.sp) } }
             item { RecentScans(app, max = 4, onOpen = { s -> data.expenses.firstOrNull { it.fileId == s.fileId }?.let(onOpenExpense) }) }
 
             item {

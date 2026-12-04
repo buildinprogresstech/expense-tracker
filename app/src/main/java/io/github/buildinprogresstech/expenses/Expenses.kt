@@ -1,20 +1,27 @@
 package io.github.buildinprogresstech.expenses
 
-import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
+import androidx.room.withTransaction
+import io.github.buildinprogresstech.expenses.core.DeletePlan
+import io.github.buildinprogresstech.expenses.core.LegacyData
+import io.github.buildinprogresstech.expenses.core.SaveDecision
+import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.SplitItem
+import io.github.buildinprogresstech.expenses.core.SplitPlan
+import io.github.buildinprogresstech.expenses.core.decideSave
+import io.github.buildinprogresstech.expenses.core.planDelete
+import io.github.buildinprogresstech.expenses.core.planSplit
+import io.github.buildinprogresstech.expenses.core.prepareImport
+import io.github.buildinprogresstech.expenses.core.receiptGroup
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import java.io.IOException
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import io.github.buildinprogresstech.expenses.core.DEFAULT_CATEGORIES as CORE_DEFAULT_CATEGORIES
+import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
 
-/** One row of the Expenses sheet. amount is signed: a refund/return is negative and lowers its category's spend. */
+/** One expense as the screens show it. amount is signed: a refund/return is negative and lowers its category's spend. */
 data class Expense(
     val date: LocalDate,
     val merchant: String,
@@ -34,6 +41,12 @@ data class Expense(
     val isSplitPart get() = '~' in fileId
     /** Receipts (app or Drive) can be split item by item; refunds can't. */
     val splittable get() = hasReceipt && fileId.isNotBlank() && amount > 0
+
+    companion object {
+        fun of(e: CoreExpense) = Expense(
+            e.date, e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description, e.fileId, e.source, e.hasReceipt,
+        )
+    }
 }
 
 data class ExpenseData(
@@ -42,48 +55,118 @@ data class ExpenseData(
     val categories: List<String> = DEFAULT_CATEGORIES,
 )
 
-val DEFAULT_CATEGORIES = listOf("Groceries", "Dining", "Transport", "Utilities", "Shopping", "Home Improvement", "Travel", "Health", "Entertainment", "Other")
+val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
 
 /**
- * The expense history from GET /webhook/expense-data, cached in files/expenses.json so the dashboard
- * opens instantly and works offline. All stats are worked out on the phone.
+ * Expenses, budgets, categories and receipts' line items, stored on the phone (Room). Every change is decided by
+ * the rules in :core (decideSave, planDelete, planSplit) and written in one transaction; the screens follow [data].
  */
-class ExpenseRepo(context: Context, private val api: Api) {
-    private val file = File(context.filesDir, "expenses.json")
-    @Volatile var data: ExpenseData = runCatching { parse(file.readText()) }.getOrDefault(ExpenseData()); private set
+class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDate = { LocalDate.now() }) {
+    private val dao = db.dao()
 
-    val ageMs: Long get() = if (file.exists()) System.currentTimeMillis() - file.lastModified() else Long.MAX_VALUE
+    val data: Flow<ExpenseData> = combine(dao.observeExpenses(), dao.observeBudgets(), dao.observeCategories()) { rows, budgets, cats ->
+        ExpenseData(
+            expenses = rows.map { Expense.of(it.toCore()) },
+            budgets = budgets.associate { it.category to it.amount },
+            categories = cats.map { it.name }.ifEmpty { DEFAULT_CATEGORIES },
+        )
+    }
 
-    suspend fun refresh(): ExpenseData = withContext(Dispatchers.IO) {
-        val text = api.data()
-        val parsed = parse(text)
-        val tmp = File(file.path + ".tmp")
-        tmp.writeText(text)
-        tmp.renameTo(file)
-        data = parsed
-        parsed
+    private suspend fun rows(): List<CoreExpense> = dao.expenses().map { it.toCore() }
+    private suspend fun categories(): List<String> = dao.categories().ifEmpty { DEFAULT_CATEGORIES }
+
+    suspend fun isImported(): Boolean = dao.meta(META_IMPORTED) != null
+
+    /**
+     * Copies the old backend's data in, once. Rows whose fileId is already stored stay as they are, budgets are
+     * set per category, and the category list is replaced. Returns how many rows were added (0 if already imported).
+     */
+    suspend fun importLegacy(data: LegacyData): Int = db.withTransaction {
+        if (isImported()) return@withTransaction 0
+        val before = dao.expenses().size
+        dao.insertNew(prepareImport(data.expenses).map { ExpenseRow.of(it) })
+        dao.upsertBudgets(data.budgets.map { (c, a) -> BudgetRow(c, a) })
+        dao.replaceCategories(data.categories)
+        dao.setMeta(MetaRow(META_IMPORTED, Instant.now().toString()))
+        dao.expenses().size - before
+    }
+
+    /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons it was refused. */
+    suspend fun save(req: SaveRequest): String = db.withTransaction {
+        when (val d = decideSave(req, rows(), today(), categories())) {
+            is SaveDecision.Add -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Added" }
+            is SaveDecision.Edit -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Saved:\n" + d.changes.joinToString("\n") }
+            is SaveDecision.Unchanged -> "Nothing changed"
+            is SaveDecision.Duplicate -> "Added"
+            is SaveDecision.NotFound -> throw IOException("This expense no longer exists")
+            is SaveDecision.Invalid -> throw IOException(d.errors.joinToString("\n"))
+        }
+    }
+
+    /** Deletes an expense and, for a split receipt, its split rows. Throws when it can't be deleted. */
+    suspend fun delete(fileId: String): String = db.withTransaction {
+        when (val p = planDelete(fileId, rows())) {
+            is DeletePlan.Ok -> {
+                dao.deleteExpenses(p.ids)
+                dao.deleteReceiptReads(p.ids)
+                val n = p.ids.size
+                if (n > 1) "Deleted, with its ${n - 1} split row" + (if (n > 2) "s" else "") else "Deleted"
+            }
+            is DeletePlan.SplitPart -> throw IOException(p.message)
+            is DeletePlan.NotFound -> throw IOException("This expense no longer exists")
+            is DeletePlan.Invalid -> throw IOException(p.message)
+        }
+    }
+
+    /** True when the receipt's line items are stored (they don't need reading again). */
+    suspend fun hasItems(baseFileId: String): Boolean = dao.receiptRead(baseFileId) != null && dao.receiptItems(baseFileId).isNotEmpty()
+
+    /** Stores line items just read from a receipt, with the subtotal, tax and total printed on it. */
+    suspend fun storeReadItems(baseFileId: String, items: List<SplitItem>, subtotal: Double?, tax: Double?, total: Double?) =
+        dao.saveReceiptItems(baseFileId, items, ReceiptReadRow(baseFileId, subtotal, tax, total))
+
+    /** A receipt's stored line items with its current split, or null when the expense or its items aren't stored. */
+    suspend fun receiptItems(baseFileId: String): ReceiptItems? {
+        val rows = rows()
+        val base = rows.firstOrNull { it.fileId == baseFileId } ?: return null
+        val read = dao.receiptRead(baseFileId) ?: return null
+        val items = dao.receiptItems(baseFileId).map { it.toCore() }
+        if (items.isEmpty()) return null
+        val parts = receiptGroup(baseFileId, rows).filter { it.fileId != baseFileId }
+        return ReceiptItems(
+            fileId = baseFileId,
+            merchant = base.merchant,
+            date = base.date.toString(),
+            category = base.category.ifBlank { "Other" },
+            total = io.github.buildinprogresstech.expenses.core.r2(base.amount + parts.sumOf { it.amount }),
+            receiptSubtotal = read.subtotal,
+            receiptTax = read.tax,
+            items = items.map { ReceiptItem(it.name, it.readName, it.price, Tax.of(it.tax?.key), it.category) },
+            split = parts.map { it.category to it.amount },
+        )
+    }
+
+    /** Saves a receipt's split (rows and items together) and returns a summary. Throws with the reasons it was refused. */
+    suspend fun saveSplit(fileId: String, items: List<SplitItem>): String = db.withTransaction {
+        val baseId = fileId.substringBefore(CoreExpense.SPLIT_SEPARATOR)
+        val tax = dao.receiptRead(baseId)?.tax
+        when (val p = planSplit(baseId, rows(), items, tax, categories())) {
+            is SplitPlan.Ok -> {
+                dao.upsert(p.upserts.map { ExpenseRow.of(it) })
+                if (p.deleteIds.isNotEmpty()) dao.deleteExpenses(p.deleteIds)
+                dao.saveReceiptItems(baseId, items)
+                val base = p.upserts.first()
+                if (p.result.others.isEmpty()) "Split removed: the whole receipt is back in ${base.category}"
+                else "Split saved:\n" + (listOf("${base.category} ${p.result.remainder.money()}") +
+                    p.result.others.map { "${it.category} ${it.amount.money()}" }).joinToString("\n")
+            }
+            is SplitPlan.NotFound -> throw IOException("This expense no longer exists")
+            is SplitPlan.Rejected -> throw IOException(p.errors.joinToString("\n"))
+        }
     }
 
     companion object {
-        fun parse(text: String): ExpenseData {
-            val o = json.parseToJsonElement(text).jsonObject
-            val fields = o["fields"]!!.jsonArray.map { it.jsonPrimitive.content }
-            fun idx(n: String) = fields.indexOf(n)
-            val iDate = idx("date"); val iMerchant = idx("merchant"); val iCat = idx("category"); val iAmount = idx("amount")
-            val iCur = idx("currency"); val iPay = idx("payment"); val iDesc = idx("description"); val iFile = idx("fileId")
-            val iSrc = idx("source"); val iRec = idx("hasReceipt")
-            val list = o["expenses"]!!.jsonArray.mapNotNull { row ->
-                val a = row as? JsonArray ?: return@mapNotNull null
-                fun s(i: Int) = if (i < 0 || i >= a.size) "" else a[i].jsonPrimitive.contentOrNull ?: ""
-                val date = runCatching { LocalDate.parse(s(iDate)) }.getOrNull() ?: return@mapNotNull null
-                val amount = a.getOrNull(iAmount)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
-                Expense(date, s(iMerchant), s(iCat).ifBlank { "Other" }, amount, s(iCur).ifBlank { "CAD" }, s(iPay), s(iDesc),
-                    s(iFile), s(iSrc), s(iRec) == "1")
-            }
-            val budgets = (o["budgets"] as? JsonObject)?.mapNotNull { (k, v) -> v.jsonPrimitive.doubleOrNull?.let { k to it } }?.toMap() ?: emptyMap()
-            val cats = (o["categories"] as? JsonArray)?.map { it.jsonPrimitive.content }?.ifEmpty { null } ?: DEFAULT_CATEGORIES
-            return ExpenseData(list, budgets, cats)
-        }
+        const val META_IMPORTED = "legacy_imported_at"
     }
 }
 

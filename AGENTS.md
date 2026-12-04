@@ -8,15 +8,18 @@ An Android receipt and expense tracker (Kotlin + Jetpack Compose). The goal is a
 data in an on-device database, receipts read with the user's own Gemini API key, a daily backup file in
 the user's Google Drive (restore on a new phone). Distributed as signed APKs on GitHub Releases.
 
-**Current state (transitional):** `:app` is the original UI and still talks to a webhook backend through
-`Api.kt` / `Config.serverUrl`. That code goes away as storage moves to Room and Gemini is called from the
-phone. `:core` holds the rules, ported from the old backend and covered by tests.
+**Current state (transitional):** expenses, budgets, categories and receipts' line items live in a Room
+database on the phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go through
+`:core` and are written in one transaction. On first run the old n8n backend's history is copied in once
+(`importLegacy`); n8n and its sheet are left as they are and never read for rows again. Until step 3, scanned
+receipts still upload to n8n (`Api.kt` / `Config.serverUrl`) and line items are read by n8n's Gemini, but rows
+n8n logs from new scans don't reach the app. `:core` holds the rules, covered by tests.
 
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini answer parsing
-  (`GeminiItems.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+  (`GeminiItems.kt`), the old backend's data format and import (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it). It was renamed from `io.github.adwong36.expenses`
   when the repo moved to the buildinprogresstech account; installs of the old ID don't update to this one.
@@ -30,8 +33,15 @@ export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 ./gradlew :core:test        # fast unit tests, run after every change in core/
 ./gradlew assembleDebug     # build the app
-./gradlew test              # all JVM tests
+./gradlew test              # all JVM tests (core, and app tests on Robolectric: repository, migrations)
 ```
+
+## Database changes
+
+Room exports each version's schema to `app/schemas/` (committed). To change the database: bump `version` in
+`AppDatabase`, add a `Migration` to `AppDatabase.MIGRATIONS`, commit the new schema file, bump `latest` in
+`MigrationTest` and add a test that fills the old version with made-up rows and checks they survive. CI fails
+when a committed schema file changes, which means the database changed without a new version.
 
 ## Rules
 
@@ -55,7 +65,7 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 ## Roadmap
 
 1. ~~Repo, `:core` with the ported rules and tests, CI~~
-2. Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`
+2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
 3. Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests
 4. Settings and first run: Gemini key, categories, tax region, currency
 5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
