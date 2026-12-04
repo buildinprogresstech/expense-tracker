@@ -23,7 +23,7 @@ the database (`AppSettings` and `TaxRegions` in `core/Settings.kt`); new install
 (`SettingsUi.kt`). Backups: `core/Backup.kt` is the file format (gzipped JSON with its own version; no Gemini
 key, no receipt photos), its checks and the keep-7 rule; `Backups.kt` has `BackupRunner` (snapshot, upload,
 trim, restore in one transaction), the `BackupTarget` interface and the daily `BackupWorker`. The Google Drive
-target isn't written yet, so no backups run. Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
+target is written (`DriveBackupTarget.kt`, Drive REST with `drive.file`, tested against MockWebServer) but not connected to a Google sign-in yet, so no backups run. Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
 before this app read them are still fetched from n8n to view or split (`Api.kt` / `Config.serverUrl`). Nothing
 is sent to n8n. `:core` holds the rules, covered by tests.
 
@@ -83,6 +83,6 @@ when a committed schema file changes, which means the database changed without a
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
 5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
-   (done: format, runner, job and tests; to do: Google sign-in, the Drive `BackupTarget`, Settings and restore UI)
+   (done: format, runner, job, Drive `BackupTarget` and tests; to do: Google sign-in (needs an OAuth client in Google Cloud), Settings and restore UI)
 6. Release signing + tagged GitHub Release with the APK and its SHA-256
 7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts
