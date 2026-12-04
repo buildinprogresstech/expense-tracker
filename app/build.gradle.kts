@@ -5,14 +5,14 @@ plugins {
 }
 
 android {
-    namespace = "io.github.adwong36.expenses"
+    namespace = "io.github.buildinprogresstech.expenses"
     // core-ktx 1.19 and okhttp 5.5 need compile SDK 37.
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "io.github.adwong36.expenses"
+        applicationId = "io.github.buildinprogresstech.expenses"
         minSdk = 31
         targetSdk = 36
         versionCode = 1

@@ -1,0 +1,199 @@
+package io.github.buildinprogresstech.expenses
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.math.max
+
+/** One receipt waiting to upload. clientId lets n8n answer a re-sent file as a duplicate instead of logging it twice. */
+@Serializable
+data class QueuedReceipt(
+    val clientId: String,
+    val takenAt: String,
+    val mimeType: String = "image/jpeg",
+    val attempts: Int = 0,
+    val lastError: String? = null,
+)
+
+data class QueueState(val pending: Int = 0, val failed: Int = 0, val lastError: String? = null, val uploadedThisSession: Int = 0)
+
+/**
+ * Receipts waiting to upload, in files/queue: <epochMs>-<clientId>.<jpg|pdf> plus a .json with the metadata.
+ * They survive app restarts and reboots; WorkManager sends them when there's a network.
+ * A file n8n rejects as invalid (400) moves to queue/failed so it doesn't block the rest.
+ */
+class UploadQueue(context: Context) {
+    private val dir = File(context.filesDir, "queue").apply { mkdirs() }
+    private val failedDir = File(dir, "failed").apply { mkdirs() }
+
+    private fun metaFiles(d: File) = (d.listFiles { f -> f.isFile && f.name.endsWith(".json") } ?: emptyArray()).sortedBy { it.name }
+
+    private fun dataFile(meta: File): File? =
+        listOf("jpg", "pdf").map { File(meta.parentFile, meta.name.removeSuffix(".json") + "." + it) }.firstOrNull { it.exists() }
+
+    @Synchronized
+    fun next(): Pair<QueuedReceipt, File>? {
+        for (m in metaFiles(dir)) {
+            val meta = runCatching { json.decodeFromString(QueuedReceipt.serializer(), m.readText()) }.getOrNull()
+            val data = dataFile(m)
+            if (meta == null || data == null) { m.delete(); data?.delete(); continue }
+            return meta to data
+        }
+        return null
+    }
+
+    fun pendingCount() = metaFiles(dir).size
+    fun failedCount() = metaFiles(failedDir).size
+
+    /** Adds a camera/gallery photo (shrunk, rotated, EXIF dropped) or a PDF (as is). Runs on a background thread. */
+    @Synchronized
+    fun add(source: File, meta: QueuedReceipt) {
+        val base = "${System.currentTimeMillis()}-${meta.clientId}"
+        val isPdf = meta.mimeType == "application/pdf"
+        val ext = if (isPdf) "pdf" else "jpg"
+        val tmp = File(dir, "$base.$ext.tmp")
+        if (isPdf) source.copyTo(tmp, overwrite = true) else shrinkPhoto(source, tmp)
+        tmp.renameTo(File(dir, "$base.$ext"))
+        File(dir, "$base.json").writeText(json.encodeToString(QueuedReceipt.serializer(), meta.copy(mimeType = if (isPdf) meta.mimeType else "image/jpeg")))
+    }
+
+    private fun metaOf(data: File) = File(data.parentFile, data.nameWithoutExtension + ".json")
+
+    @Synchronized
+    fun remove(data: File) {
+        data.delete()
+        metaOf(data).delete()
+    }
+
+    @Synchronized
+    fun noteError(data: File, meta: QueuedReceipt, error: String) {
+        metaOf(data).writeText(json.encodeToString(QueuedReceipt.serializer(), meta.copy(attempts = meta.attempts + 1, lastError = error)))
+    }
+
+    @Synchronized
+    fun moveToFailed(data: File, meta: QueuedReceipt, error: String) {
+        data.renameTo(File(failedDir, data.name))
+        File(failedDir, data.nameWithoutExtension + ".json").writeText(json.encodeToString(QueuedReceipt.serializer(), meta.copy(lastError = error)))
+        metaOf(data).delete()
+    }
+
+    companion object {
+        /** Long side of the uploaded photo. Long receipts stay readable for Gemini, ~1 MB instead of ~6 MB. */
+        const val MAX_SIDE = 3072
+
+        fun shrinkPhoto(src: File, dst: File) {
+            val rotation = when (ExifInterface(src.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(src.path, bounds)
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+            val decoded = BitmapFactory.decodeFile(src.path, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: throw IOException("Could not read the photo")
+            val scale = MAX_SIDE.toFloat() / max(decoded.width, decoded.height)
+            val m = Matrix().apply {
+                if (scale < 1f) postScale(scale, scale)
+                if (rotation != 0f) postRotate(rotation)
+            }
+            val out = if (m.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+            // Re-encoding drops the EXIF block, including the phone's GPS tags.
+            dst.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            if (out !== decoded) out.recycle()
+            decoded.recycle()
+        }
+    }
+}
+
+/** Sends queued receipts one by one, oldest first, picking up receipts added while it runs. */
+class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        val app = applicationContext as ExpenseApp
+        var retry = false
+        while (true) {
+            val (meta, file) = app.queue.next() ?: break
+            app.scans.update(meta.clientId) { it.copy(state = ScanState.UPLOADING, detail = "") }
+            app.setProgress(meta.clientId, 0f)
+            val res = try {
+                app.api.upload(meta, file) { p -> app.setProgress(meta.clientId, p) }
+            } catch (e: IOException) {
+                app.setProgress(meta.clientId, null)
+                app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Waiting for a connection") }
+                app.queue.noteError(file, meta, e.message ?: "network error")
+                app.setQueueError("Waiting for connection: ${e.message ?: "network error"}")
+                retry = true
+                break
+            }
+            app.setProgress(meta.clientId, null)
+            when (res.code) {
+                200, 201 -> {
+                    app.queue.remove(file)
+                    app.scans.update(meta.clientId) { it.copy(state = ScanState.SENT, sentAtMs = System.currentTimeMillis(), detail = "") }
+                    app.onUploaded()
+                }
+                400 -> {
+                    app.queue.moveToFailed(file, meta, res.body.take(300))
+                    app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = "n8n rejected the upload: " + res.body.take(120)) }
+                }
+                403 -> {
+                    app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Key rejected: check Settings") }
+                    app.queue.noteError(file, meta, "key rejected")
+                    app.setQueueError("Key rejected by n8n: check Settings")
+                    retry = true
+                    break
+                }
+                else -> {
+                    app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "n8n answered HTTP ${res.code}, retrying") }
+                    app.queue.noteError(file, meta, "HTTP ${res.code}")
+                    app.setQueueError("n8n answered HTTP ${res.code}, will retry")
+                    retry = true
+                    break
+                }
+            }
+        }
+        if (!retry) app.setQueueError(null)
+        app.refreshQueueState()
+        if (retry) Result.retry() else Result.success()
+    }
+
+    companion object {
+        private const val NAME = "upload"
+
+        /** now = true replaces a worker that is only waiting out a retry delay, so a new receipt goes right away. */
+        fun enqueue(context: Context, now: Boolean = true) {
+            val wm = WorkManager.getInstance(context.applicationContext)
+            val infos = wm.getWorkInfosForUniqueWork(NAME)
+            infos.addListener({
+                val running = runCatching { infos.get() }.getOrDefault(emptyList()).any { it.state == WorkInfo.State.RUNNING }
+                val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build()
+                val policy = if (now && !running) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+                wm.enqueueUniqueWork(NAME, policy, request)
+            }, Runnable::run)
+        }
+    }
+}

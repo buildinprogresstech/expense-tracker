@@ -16,9 +16,10 @@ phone. `:core` holds the rules, ported from the old backend and covered by tests
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini answer parsing
-  (`GeminiItems.kt`). Package `io.github.adwong36.expenses.core`.
-- `app/`: the Android app. Package and applicationId `io.github.adwong36.expenses` (never change it:
-  updates and the Google OAuth client depend on it).
+  (`GeminiItems.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+- `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
+  updates and the Google OAuth client depend on it). It was renamed from `io.github.adwong36.expenses`
+  when the repo moved to the buildinprogresstech account; installs of the old ID don't update to this one.
 
 ## Commands
 
