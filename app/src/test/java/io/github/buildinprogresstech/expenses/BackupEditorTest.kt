@@ -1,0 +1,72 @@
+package io.github.buildinprogresstech.expenses
+
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** The Backups section of Settings, driven through the real screen with an in-memory Drive. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [36])
+class BackupEditorTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun connectedApp(target: FakeTarget): ExpenseApp {
+        val app = ApplicationProvider.getApplicationContext<ExpenseApp>()
+        app.getSharedPreferences("drive", android.content.Context.MODE_PRIVATE).edit().putBoolean("connected", true).commit()
+        app.connectBackups(target)
+        return app
+    }
+
+    /** The work runs on real IO threads, so wait in real time, letting the screen redraw between looks. */
+    private fun eventually(check: () -> Unit) {
+        val end = System.currentTimeMillis() + 10_000
+        while (true) {
+            compose.waitForIdle()
+            if (runCatching(check).isSuccess) return
+            check_(end)
+            Thread.sleep(50)
+        }
+    }
+
+    private fun check_(end: Long) { if (System.currentTimeMillis() > end) throw AssertionError("Timed out waiting for the screen") }
+
+    @Test
+    fun backUpNowUploadsAFileAndSaysSo() {
+        val target = FakeTarget()
+        val app = connectedApp(target)
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Back up now").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { assertEquals(1, target.files.size) }
+        eventually { compose.onNodeWithText("✓ Backed up").assertExists() }
+
+        assertEquals(1, target.files.size)
+    }
+
+    @Test
+    fun aFailedBackupShowsTheReason() {
+        val target = FakeTarget().apply { failUpload = true }
+        val app = connectedApp(target)
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Back up now").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✗ Drive is full", substring = true).assertExists() }
+    }
+
+    @Test
+    fun restoreWithNoBackupSaysNoneFound() {
+        val app = connectedApp(FakeTarget())
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("No backup found in Google Drive yet.").assertExists() }
+    }
+}
