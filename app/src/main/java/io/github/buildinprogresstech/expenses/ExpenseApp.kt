@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import android.app.Application
+import androidx.work.Configuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,7 +16,10 @@ import io.github.buildinprogresstech.expenses.core.receiptStem
 import java.io.File
 import java.io.IOException
 
-class ExpenseApp : Application() {
+class ExpenseApp : Application(), Configuration.Provider {
+    /** WorkManager starts on first use with its defaults (also in tests, where the automatic start isn't there). */
+    override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
+
     lateinit var config: ConfigStore; private set
     lateinit var api: Api; private set
     lateinit var queue: ReceiptQueue; private set
