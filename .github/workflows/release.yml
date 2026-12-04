@@ -8,12 +8,21 @@ on:
 permissions:
   contents: write
 
+defaults:
+  run:
+    shell: bash   # -eo pipefail, so a failing check inside a pipe fails the step
+
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+
+      # First, so a bad tag name fails before anything else runs. Only plain vMAJOR.MINOR.PATCH gets through.
+      - name: Version from the tag
+        id: v
+        run: .github/scripts/release-version.sh "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v5
         with:
@@ -25,18 +34,11 @@ jobs:
       - name: Tests
         run: ./gradlew test --console=plain
 
-      - name: Version from the tag
-        id: v
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          IFS=. read -r major minor patch <<< "${tag%%-*}"
-          echo "name=$tag" >> "$GITHUB_OUTPUT"
-          echo "code=$((major * 10000 + minor * 100 + patch))" >> "$GITHUB_OUTPUT"
-
       - name: Signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Secret RELEASE_KEYSTORE_BASE64 is missing or empty" >&2; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
@@ -45,15 +47,21 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || vars.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew assembleRelease -PversionName=${{ steps.v.outputs.name }} -PversionCode=${{ steps.v.outputs.code }} --console=plain
+          VERSION_NAME: ${{ steps.v.outputs.name }}
+          VERSION_CODE: ${{ steps.v.outputs.code }}
+        run: ./gradlew assembleRelease "-PversionName=$VERSION_NAME" "-PversionCode=$VERSION_CODE" --console=plain
 
       - name: Name the APK, checksum it, check it is signed
+        env:
+          VERSION_NAME: ${{ steps.v.outputs.name }}
         run: |
-          apk="expenses-${{ steps.v.outputs.name }}.apk"
+          apk="expenses-$VERSION_NAME.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           sha256sum "$apk" > "$apk.sha256"
           cat "$apk.sha256"
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$apk" | head -5
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs "$apk" > signature.txt
+          grep -E "Signer #1 certificate (DN|SHA-256)" signature.txt
           echo "APK=$apk" >> "$GITHUB_ENV"
 
       - name: Publish
