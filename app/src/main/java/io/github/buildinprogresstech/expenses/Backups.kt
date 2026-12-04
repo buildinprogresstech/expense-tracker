@@ -1,0 +1,168 @@
+package io.github.buildinprogresstech.expenses
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import io.github.buildinprogresstech.expenses.core.BACKUPS_KEPT
+import io.github.buildinprogresstech.expenses.core.BACKUP_META_PREFIX
+import io.github.buildinprogresstech.expenses.core.BackupSummary
+import io.github.buildinprogresstech.expenses.core.backupFileName
+import io.github.buildinprogresstech.expenses.core.backupsToDelete
+import io.github.buildinprogresstech.expenses.core.decodeBackup
+import io.github.buildinprogresstech.expenses.core.encodeBackup
+import io.github.buildinprogresstech.expenses.core.newestBackup
+import io.github.buildinprogresstech.expenses.core.summary
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+/**
+ * Where backup files go: the app's folder in the user's Google Drive (drive.file), or a fake in tests. Files are
+ * addressed by name; network and storage problems throw [IOException].
+ */
+interface BackupTarget {
+    /** Names of the files in the backup folder (backups and anything else). */
+    suspend fun list(): List<String>
+    suspend fun upload(name: String, bytes: ByteArray)
+    suspend fun download(name: String): ByteArray
+    suspend fun delete(name: String)
+}
+
+sealed interface BackupOutcome {
+    /** Backups aren't set up (no Drive account yet): nothing was done. */
+    data object NotSetUp : BackupOutcome
+    /** [deleted]: older backups removed to keep [BACKUPS_KEPT]; [notDeleted]: ones that failed, tried again next time. */
+    data class Done(val name: String, val deleted: List<String>, val notDeleted: List<String> = emptyList()) : BackupOutcome
+}
+
+/** The last backup as recorded on this phone (meta backup.*), for Settings. */
+data class BackupStatus(val lastOkAt: Instant?, val lastName: String?, val lastError: String?, val lastErrorAt: Instant?)
+
+/**
+ * Makes and restores backups: a snapshot of the database ([ExpenseRepo.snapshot]) in :core's file format, uploaded to
+ * [target], keeping the [BACKUPS_KEPT] newest. [target] is null until the user connects Drive.
+ */
+class BackupRunner(
+    private val repo: ExpenseRepo,
+    private val target: () -> BackupTarget?,
+    private val clock: () -> Instant = { Instant.now() },
+) {
+    /** One backup. Throws (IOException for network/Drive problems) after recording the error. */
+    suspend fun backUp(): BackupOutcome {
+        val t = target() ?: return BackupOutcome.NotSetUp
+        return recordErrors {
+            val now = clock()
+            val bytes = encodeBackup(repo.snapshot(now))
+            // Never upload a file that couldn't be restored.
+            decodeBackup(bytes).getOrElse { throw IllegalStateException("The backup made on this phone doesn't read back: ${it.message}") }
+            val name = backupFileName(now)
+            t.upload(name, bytes)
+            repo.setMeta(LAST_OK_AT, now.toString())
+            repo.setMeta(LAST_NAME, name)
+            repo.setMeta(LAST_ERROR, "")
+            // The new backup is safe; trimming old ones may fail without failing the backup.
+            val old = runCatching { backupsToDelete(t.list(), BACKUPS_KEPT, justMade = name) }.getOrDefault(emptyList())
+            val failed = old.filter { n -> runCatching { t.delete(n) }.isFailure }
+            BackupOutcome.Done(name, old - failed.toSet(), failed)
+        }
+    }
+
+    /** The newest backup in [target] and what it holds, to show before restoring; null when there is none. */
+    suspend fun newest(): Pair<String, BackupSummary>? {
+        val t = target() ?: return null
+        val name = newestBackup(t.list()) ?: return null
+        return name to read(t, name).summary()
+    }
+
+    /** Replaces everything on this phone with the backup [name]. A bad file changes nothing and throws IOException. */
+    suspend fun restore(name: String): BackupSummary {
+        val t = target() ?: throw IOException("Backups aren't set up")
+        val b = read(t, name)
+        repo.restore(b)
+        return b.summary()
+    }
+
+    private suspend fun read(t: BackupTarget, name: String) =
+        decodeBackup(t.download(name)).getOrElse { throw IOException(it.message, it) }
+
+    suspend fun status(): BackupStatus = BackupStatus(
+        repo.meta(LAST_OK_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+        repo.meta(LAST_NAME),
+        repo.meta(LAST_ERROR)?.takeIf { it.isNotEmpty() },
+        repo.meta(LAST_ERROR_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+    )
+
+    private suspend fun <T> recordErrors(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        runCatching {
+            repo.setMeta(LAST_ERROR, e.message ?: e.javaClass.simpleName)
+            repo.setMeta(LAST_ERROR_AT, clock().toString())
+        }
+        throw e
+    }
+
+    companion object {
+        const val LAST_OK_AT = "${BACKUP_META_PREFIX}last_ok_at"
+        const val LAST_NAME = "${BACKUP_META_PREFIX}last_name"
+        const val LAST_ERROR = "${BACKUP_META_PREFIX}last_error"
+        const val LAST_ERROR_AT = "${BACKUP_META_PREFIX}last_error_at"
+    }
+}
+
+/**
+ * What the daily job reports to WorkManager: network or Drive trouble is retried a few times with backoff; after
+ * that, or on any other error, this day's run ends and the next day's tries again.
+ */
+suspend fun runBackup(runner: BackupRunner, attempt: Int): ListenableWorker.Result = try {
+    runner.backUp()
+    ListenableWorker.Result.success()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: IOException) {
+    if (attempt + 1 < BackupWorker.MAX_TRIES) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+} catch (e: Exception) {
+    ListenableWorker.Result.failure()
+}
+
+/** The daily backup. Scheduled once backups are set up ([schedule]); does nothing while they aren't. */
+class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+        runBackup((applicationContext as ExpenseApp).backups, runAttemptCount)
+    }
+
+    companion object {
+        const val NAME = "daily-backup"
+        const val MAX_TRIES = 4
+
+        /** Once a day, with a network and enough battery. Calling it again keeps the existing schedule. */
+        fun schedule(context: Context) {
+            val request = PeriodicWorkRequestBuilder<BackupWorker>(1, TimeUnit.DAYS)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .setRequiresBatteryNotLow(true)
+                        .build(),
+                )
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        fun cancel(context: Context) {
+            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(NAME)
+        }
+    }
+}

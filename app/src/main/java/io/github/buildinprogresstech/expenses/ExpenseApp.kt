@@ -24,6 +24,10 @@ class ExpenseApp : Application() {
     lateinit var geminiKey: SecretStore; private set
     lateinit var gemini: GeminiClient; private set
     lateinit var reader: ReceiptReader; private set
+    lateinit var backups: BackupRunner; private set
+
+    /** Where daily backups go; null until the user connects Google Drive. */
+    @Volatile var backupTarget: BackupTarget? = null; private set
 
     private val _queueState = MutableStateFlow(QueueState())
     val queueState: StateFlow<QueueState> = _queueState
@@ -50,6 +54,7 @@ class ExpenseApp : Application() {
         geminiKey = KeystoreSecret(this)
         gemini = GeminiClient({ geminiKey.get() })
         reader = ReceiptReader(expenses, gemini, File(filesDir, "receipts"))
+        backups = BackupRunner(expenses, { backupTarget })
         scope.launch { expenses.data.collect { _data.value = it } }
         scope.launch { expenses.settings.collect { _settings.value = it } }
         scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
@@ -62,6 +67,24 @@ class ExpenseApp : Application() {
             .forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }
         refreshQueueState()
         if (queue.pendingCount() > 0) ReadWorker.enqueue(this)
+    }
+
+    /** Starts daily backups to [target] (Google Drive once it's connected). */
+    fun connectBackups(target: BackupTarget) {
+        backupTarget = target
+        BackupWorker.schedule(this)
+    }
+
+    fun disconnectBackups() {
+        backupTarget = null
+        BackupWorker.cancel(this)
+    }
+
+    /** Replaces this phone's data with a backup; a restored backup also counts as set up when it was. */
+    suspend fun restoreBackup(name: String) = withContext(Dispatchers.IO) {
+        val summary = backups.restore(name)
+        _setUp.value = expenses.isSetUp() || _setUp.value == true
+        summary
     }
 
     fun refreshQueueState() = _queueState.update { it.copy(pending = queue.pendingCount(), failed = queue.failedCount()) }

@@ -189,4 +189,31 @@ abstract class ExpenseDao {
 
     @Upsert
     abstract suspend fun setMeta(row: MetaRow)
+
+    // --- whole tables, for backup and restore ---
+
+    @Query("SELECT * FROM budgets ORDER BY category")
+    abstract suspend fun budgets(): List<BudgetRow>
+
+    @Query("SELECT * FROM receipt_reads ORDER BY fileId")
+    abstract suspend fun allReceiptReads(): List<ReceiptReadRow>
+
+    @Query("SELECT * FROM receipt_items ORDER BY fileId, position")
+    abstract suspend fun allReceiptItems(): List<ReceiptItemRow>
+
+    @Query("DELETE FROM expenses")
+    abstract suspend fun clearExpenses()
+
+    @Query("DELETE FROM budgets")
+    abstract suspend fun clearBudgets()
+
+    /** Also removes every receipt_items row (foreign key, cascade). */
+    @Query("DELETE FROM receipt_reads")
+    abstract suspend fun clearReceiptReads()
+
+    @Query("DELETE FROM meta WHERE `key` NOT LIKE 'backup.%'")
+    abstract suspend fun clearMetaExceptBackup()
+
+    @Insert
+    abstract suspend fun insertReceiptReads(rows: List<ReceiptReadRow>)
 }

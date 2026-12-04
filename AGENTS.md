@@ -15,14 +15,17 @@ in one transaction. Scanned receipts are read on the phone with the user's own G
 `files/receipts`. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
 Tax region (Canadian provinces and territories, or custom rates), currency and categories are settings in
 the database (`AppSettings` and `TaxRegions` in `core/Settings.kt`); new installs get a first-run setup
-(`SettingsUi.kt`). Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
+(`SettingsUi.kt`). Backups: `core/Backup.kt` is the file format (gzipped JSON with its own version; no Gemini
+key, no receipt photos), its checks and the keep-7 rule; `Backups.kt` has `BackupRunner` (snapshot, upload,
+trim, restore in one transaction), the `BackupTarget` interface and the daily `BackupWorker`. The Google Drive
+target isn't written yet, so no backups run. Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
 before this app read them are still fetched from n8n to view or split (`Api.kt` / `Config.serverUrl`). Nothing
 is sent to n8n. `:core` holds the rules, covered by tests.
 
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
-  (`ExpenseRules.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
+  (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
   parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the old backend's data format and import
   (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
@@ -74,5 +77,6 @@ when a committed schema file changes, which means the database changed without a
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
 5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
+   (done: format, runner, job and tests; to do: Google sign-in, the Drive `BackupTarget`, Settings and restore UI)
 6. Release signing + tagged GitHub Release with the APK and its SHA-256
 7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts

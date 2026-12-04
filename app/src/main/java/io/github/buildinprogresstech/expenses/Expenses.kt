@@ -2,6 +2,13 @@ package io.github.buildinprogresstech.expenses
 
 import androidx.room.withTransaction
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.Backup
+import io.github.buildinprogresstech.expenses.core.BackupBudget
+import io.github.buildinprogresstech.expenses.core.BackupExpense
+import io.github.buildinprogresstech.expenses.core.BackupItem
+import io.github.buildinprogresstech.expenses.core.BackupReceipt
+import io.github.buildinprogresstech.expenses.core.checkBackup
+import io.github.buildinprogresstech.expenses.core.isBackedUpMeta
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.DeletePlan
 import io.github.buildinprogresstech.expenses.core.LegacyData
@@ -103,6 +110,48 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun isSetUp(): Boolean = dao.meta(META_SET_UP) != null
 
     suspend fun markSetUp() = dao.setMeta(MetaRow(META_SET_UP, Instant.now().toString()))
+
+    /** Everything a backup holds, read in one transaction so it's a consistent picture. */
+    suspend fun snapshot(at: Instant): Backup = db.withTransaction {
+        val items = dao.allReceiptItems().groupBy { it.fileId }
+        Backup(
+            createdAt = at.toString(),
+            expenses = dao.expenses().sortedBy { it.fileId }.map { BackupExpense.of(it.toCore()) },
+            budgets = dao.budgets().map { BackupBudget(it.category, it.amount) },
+            categories = dao.categories(),
+            receipts = dao.allReceiptReads().map { r ->
+                BackupReceipt(r.fileId, r.subtotal, r.tax, r.total, items[r.fileId].orEmpty().map { BackupItem.of(it.toCore()) })
+            },
+            meta = dao.allMeta().filter { isBackedUpMeta(it.key) }.associate { it.key to it.value },
+        )
+    }
+
+    /**
+     * Replaces everything on this phone with [b], in one transaction: if any row fails nothing changes. This phone's
+     * backup bookkeeping (backup.* meta) stays. Receipt photos aren't touched.
+     */
+    suspend fun restore(b: Backup) {
+        val problems = checkBackup(b)
+        if (problems.isNotEmpty()) throw IOException("The backup can't be restored: " + problems.joinToString("; "))
+        db.withTransaction {
+            dao.clearExpenses()
+            dao.clearBudgets()
+            dao.clearReceiptReads()
+            dao.clearMetaExceptBackup()
+            dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
+            dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount) })
+            dao.replaceCategories(b.categories)
+            dao.insertReceiptReads(b.receipts.map { ReceiptReadRow(it.fileId, it.subtotal, it.tax, it.total) })
+            dao.insertReceiptItems(b.receipts.flatMap { r ->
+                r.items.mapIndexed { i, it -> ReceiptItemRow(r.fileId, i, it.name, it.readName, it.price, it.tax, it.category) }
+            })
+            dao.setMetas(b.meta.filterKeys(::isBackedUpMeta).map { (k, v) -> MetaRow(k, v) })
+        }
+    }
+
+    suspend fun meta(key: String): String? = dao.meta(key)
+
+    suspend fun setMeta(key: String, value: String) = dao.setMeta(MetaRow(key, value))
 
     private suspend fun rows(): List<CoreExpense> = dao.expenses().map { it.toCore() }
     private suspend fun categories(): List<String> = dao.categories().ifEmpty { DEFAULT_CATEGORIES }

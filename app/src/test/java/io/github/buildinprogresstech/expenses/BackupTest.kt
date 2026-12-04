@@ -1,0 +1,294 @@
+package io.github.buildinprogresstech.expenses
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.ListenableWorker
+import androidx.work.NetworkType
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
+import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.Backup
+import io.github.buildinprogresstech.expenses.core.BackupExpense
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.LegacyData
+import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.SplitItem
+import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.backupFileName
+import io.github.buildinprogresstech.expenses.core.decodeBackup
+import io.github.buildinprogresstech.expenses.core.encodeBackup
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
+
+/** In-memory stand-in for the Drive folder; can be told to fail. */
+class FakeTarget : BackupTarget {
+    val files = linkedMapOf<String, ByteArray>()
+    var failUpload = false
+    var failDelete = false
+    var failList = false
+
+    override suspend fun list(): List<String> { if (failList) throw IOException("offline"); return files.keys.toList() }
+    override suspend fun upload(name: String, bytes: ByteArray) { if (failUpload) throw IOException("Drive is full"); files[name] = bytes }
+    override suspend fun download(name: String): ByteArray = files[name] ?: throw IOException("no such file: $name")
+    override suspend fun delete(name: String) { if (failDelete) throw IOException("offline"); files.remove(name) }
+}
+
+/** Backup and restore against real in-memory databases, with made-up data only. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [36])
+class BackupTest {
+    private val context get() = ApplicationProvider.getApplicationContext<android.content.Context>()
+    private val dbs = mutableListOf<AppDatabase>()
+    private val today = LocalDate.of(2026, 12, 3)
+    private val day = LocalDate.of(2026, 11, 20)
+    private var now = Instant.parse("2026-12-04T03:00:00Z")
+    private lateinit var phone: ExpenseRepo
+    private val drive = FakeTarget()
+
+    private fun newRepo(): ExpenseRepo {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        dbs += db
+        return ExpenseRepo(db) { today }
+    }
+
+    private fun runner(repo: ExpenseRepo, target: BackupTarget? = drive) = BackupRunner(repo, { target }, { now })
+
+    @Before
+    fun setUp() {
+        phone = newRepo()
+    }
+
+    @After
+    fun tearDown() = dbs.forEach { it.close() }
+
+    /** A phone with something in every table: imported history, a split receipt with items, edited categories, settings. */
+    private suspend fun fill(repo: ExpenseRepo) {
+        repo.importLegacy(LegacyData(
+            expenses = listOf(
+                CoreExpense("drive-1", day, "Hardware Barn", "Home Improvement", 120.0, paymentMethod = "Visa", description = "shelves", source = "drive", hasReceipt = true),
+                CoreExpense("", day.minusDays(40), "Old Row", "Dining", 9.5, source = "manual"),
+            ),
+            budgets = mapOf("Groceries" to 400.0, "Dining" to 150.25),
+            categories = listOf("Groceries", "Dining", "Shopping", "Home Improvement", "Other"),
+        ))
+        repo.saveSettings(AppSettings(regionId = "BC", currency = "CAD"))
+        repo.editCategories(CategoryEdit.Add("Pets"))
+        repo.markSetUp()
+        repo.addRead(CoreExpense("app-1", day, "Corner Grocer", "Groceries", 50.0, source = "app", hasReceipt = true))
+        val items = listOf(
+            SplitItem("Organic bananas", 3.49, Tax.NONE, "Groceries", readName = "ORG BNNA"),
+            SplitItem("Dog treats", 10.0, Tax.HST, "Groceries"),
+            SplitItem("Bread", 32.0, null, "Groceries"),
+        )
+        repo.storeReadItems("app-1", items, subtotal = 45.49, tax = 1.2, total = 50.0)
+        repo.saveSplit("app-1", listOf(items[0], items[1].copy(category = "Pets"), items[2].copy(tax = Tax.NONE)))
+        repo.save(SaveRequest(clientId = "client-0001", date = "2026-12-01", merchant = "Cafe", category = "Dining", amount = -4.0, currency = "USD"))
+        repo.setMeta(BackupRunner.LAST_OK_AT, "2026-12-01T03:00:00Z")
+    }
+
+    @Test
+    fun aBackupRestoredOnANewPhoneGivesBackEverything() = runTest {
+        fill(phone)
+        val before = phone.snapshot(now)
+        assertTrue(before.expenses.size >= 4 && before.receipts.single().items.size == 3)
+
+        val newPhone = newRepo()
+        newPhone.restore(decodeBackup(encodeBackup(before)).getOrThrow())
+        assertEquals(before, newPhone.snapshot(now))
+
+        // And the app sees it the same way.
+        assertEquals(phone.data.first(), newPhone.data.first())
+        assertEquals(phone.settings(), newPhone.settings())
+        assertEquals(phone.receiptItems("app-1"), newPhone.receiptItems("app-1"))
+        assertTrue(newPhone.isSetUp())
+        assertTrue(newPhone.isImported())   // so the old n8n history isn't copied in again
+    }
+
+    @Test
+    fun backupBookkeepingIsNotInTheBackupAndSurvivesARestore() = runTest {
+        fill(phone)
+        val b = phone.snapshot(now)
+        assertFalse(b.meta.keys.any { it.startsWith("backup.") })
+
+        val newPhone = newRepo()
+        newPhone.setMeta(BackupRunner.LAST_OK_AT, "2026-12-03T03:00:00Z")
+        newPhone.restore(b)
+        assertEquals("2026-12-03T03:00:00Z", newPhone.meta(BackupRunner.LAST_OK_AT))
+    }
+
+    @Test
+    fun aRestoreReplacesWhatWasOnThePhone() = runTest {
+        fill(phone)
+        val b = phone.snapshot(now)
+        val newPhone = newRepo()
+        newPhone.addRead(CoreExpense("app-9", today, "Stray Shop", "Other", 1.0, source = "app", hasReceipt = true))
+        newPhone.storeReadItems("app-9", listOf(SplitItem("Thing", 1.0, Tax.NONE, "Other")), null, null, null)
+        newPhone.saveSettings(AppSettings(currency = "EUR"))
+        newPhone.restore(b)
+        assertNull(newPhone.expense("app-9"))
+        assertNull(newPhone.receiptItems("app-9"))
+        assertEquals("CAD", newPhone.settings().currency)
+    }
+
+    @Test
+    fun aBadBackupChangesNothing() = runTest {
+        fill(phone)
+        val before = phone.snapshot(now)
+        val bad = Backup(createdAt = now.toString(), expenses = listOf(
+            BackupExpense("x", "2026-01-01", "M", "Other", 1.0, "CAD"), BackupExpense("x", "2026-01-02", "M", "Other", 2.0, "CAD"),
+        ))
+        val e = runCatching { phone.restore(bad) }.exceptionOrNull()
+        assertTrue(e is IOException && e.message!!.contains("expenses listed twice: x"))
+        assertEquals(before, phone.snapshot(now))
+    }
+
+    @Test
+    fun anEmptyPhoneBacksUpAndRestoresToo() = runTest {
+        val b = phone.snapshot(now)
+        assertEquals(Backup(createdAt = now.toString()), b)
+        val other = newRepo()
+        fill(other)
+        other.restore(b)
+        assertEquals(b, other.snapshot(now))
+        assertFalse(other.isSetUp())
+    }
+
+    // --- the runner and the Drive folder ---
+
+    @Test
+    fun eachRunUploadsOneFileAndKeepsTheSevenNewest() = runTest {
+        fill(phone)
+        drive.files["notes.txt"] = "mine".toByteArray()
+        val r = runner(phone)
+        val names = (1..9).map {
+            val out = r.backUp() as BackupOutcome.Done
+            now += Duration.ofDays(1)
+            out.name
+        }
+        assertEquals(names.takeLast(7).toSet() + "notes.txt", drive.files.keys)
+        val status = r.status()
+        assertEquals(names.last(), status.lastName)
+        assertEquals(now - Duration.ofDays(1), status.lastOkAt)
+        assertNull(status.lastError)
+    }
+
+    @Test
+    fun whatIsUploadedRestoresOnAnotherPhone() = runTest {
+        fill(phone)
+        val name = (runner(phone).backUp() as BackupOutcome.Done).name
+        assertEquals(backupFileName(now), name)
+
+        val newPhone = newRepo()
+        val r = runner(newPhone)
+        val (newest, summary) = r.newest()!!
+        assertEquals(name, newest)
+        assertEquals(phone.snapshot(now).expenses.size, summary.expenses)
+        r.restore(newest)
+        assertEquals(phone.snapshot(now), newPhone.snapshot(now))
+    }
+
+    @Test
+    fun aFailedUploadIsRecordedAndDeletesNothing() = runTest {
+        fill(phone)
+        val r = runner(phone)
+        r.backUp()
+        val kept = drive.files.keys.toSet()
+        drive.failUpload = true
+        now += Duration.ofDays(1)
+        val e = runCatching { r.backUp() }.exceptionOrNull()
+        assertTrue(e is IOException)
+        assertEquals(kept, drive.files.keys)
+        val status = r.status()
+        assertEquals("Drive is full", status.lastError)
+        assertEquals(now, status.lastErrorAt)
+
+        drive.failUpload = false
+        r.backUp()
+        assertNull(r.status().lastError)
+    }
+
+    @Test
+    fun oldBackupsThatCantBeDeletedDontFailTheBackup() = runTest {
+        fill(phone)
+        val r = runner(phone)
+        repeat(7) { r.backUp(); now += Duration.ofDays(1) }
+        drive.failDelete = true
+        val out = r.backUp() as BackupOutcome.Done
+        assertEquals(1, out.notDeleted.size)
+        assertEquals(8, drive.files.size)
+        drive.failDelete = false
+        drive.failList = true
+        now += Duration.ofDays(1)
+        assertTrue(r.backUp() is BackupOutcome.Done)
+        drive.failList = false
+        now += Duration.ofDays(1)
+        r.backUp()
+        assertEquals(7, drive.files.size)
+    }
+
+    @Test
+    fun aDamagedFileInDriveIsRefusedAndTheDataStays() = runTest {
+        fill(phone)
+        val before = phone.snapshot(now)
+        drive.files[backupFileName(now)] = "garbage".toByteArray()
+        val r = runner(phone)
+        val e = runCatching { r.restore(backupFileName(now)) }.exceptionOrNull()
+        assertEquals("This isn't a backup file from this app", e?.message)
+        assertEquals(before, phone.snapshot(now))
+    }
+
+    @Test
+    fun withoutDriveNothingHappens() = runTest {
+        fill(phone)
+        val r = runner(phone, target = null)
+        assertEquals(BackupOutcome.NotSetUp, r.backUp())
+        assertNull(r.newest())
+        assertNull(r.status().lastError)
+    }
+
+    // --- the daily job ---
+
+    @Test
+    fun theJobRetriesNetworkTroubleAFewTimesThenWaitsForTomorrow() = runTest {
+        fill(phone)
+        val r = runner(phone)
+        assertEquals(ListenableWorker.Result.success(), runBackup(r, 0))
+        drive.failUpload = true
+        (0 until BackupWorker.MAX_TRIES - 1).forEach { assertEquals(ListenableWorker.Result.retry(), runBackup(r, it)) }
+        assertEquals(ListenableWorker.Result.failure(), runBackup(r, BackupWorker.MAX_TRIES - 1))
+        assertEquals(ListenableWorker.Result.success(), runBackup(runner(phone, target = null), 0))
+    }
+
+    @Test
+    fun theJobIsScheduledOnceADayWithANetwork() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(context)
+        BackupWorker.schedule(context)
+        BackupWorker.schedule(context)
+        val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork(BackupWorker.NAME).get()
+        val info = infos.single()
+        assertEquals(WorkInfo.State.ENQUEUED, info.state)
+        assertEquals(Duration.ofDays(1).toMillis(), info.periodicityInfo!!.repeatIntervalMillis)
+        assertEquals(NetworkType.CONNECTED, info.constraints.requiredNetworkType)
+        assertTrue(info.constraints.requiresBatteryNotLow())
+
+        BackupWorker.cancel(context)
+        val after = WorkManager.getInstance(context).getWorkInfosForUniqueWork(BackupWorker.NAME).get()
+        assertTrue(after.all { it.state == WorkInfo.State.CANCELLED })
+    }
+}
