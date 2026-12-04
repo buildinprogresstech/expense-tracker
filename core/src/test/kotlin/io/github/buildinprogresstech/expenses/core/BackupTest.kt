@@ -150,4 +150,19 @@ class BackupTest {
         assertNull(newestBackup(listOf("notes.txt")))
         assertEquals(listOf(day(1), day(2)).toSet(), backupsToDelete((1..3).map(::day), keep = 1).toSet())
     }
+
+    @Test
+    fun `a phone that isn't set up is not backed up`() {
+        assertEquals(false, shouldBackUp(setUp = false))
+        assertEquals(true, shouldBackUp(setUp = true))
+    }
+
+    @Test
+    fun `a Drive token only counts when it includes the permission asked for`() {
+        val drive = "https://www.googleapis.com/auth/drive.file"
+        assertEquals(true, grantsScope(listOf("email", drive), drive))
+        assertEquals(false, grantsScope(listOf("email"), drive))
+        assertEquals(false, grantsScope(emptyList(), drive))
+        assertEquals(false, grantsScope(null, drive))
+    }
 }

@@ -10,6 +10,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.github.buildinprogresstech.expenses.core.shouldBackUp
 import io.github.buildinprogresstech.expenses.core.BACKUPS_KEPT
 import io.github.buildinprogresstech.expenses.core.BACKUP_META_PREFIX
 import io.github.buildinprogresstech.expenses.core.BackupSummary
@@ -41,6 +42,8 @@ interface BackupTarget {
 sealed interface BackupOutcome {
     /** Backups aren't set up (no Drive account yet): nothing was done. */
     data object NotSetUp : BackupOutcome
+    /** This phone hasn't finished first-run setup (or restored a backup), so there's nothing to back up yet. */
+    data object PhoneEmpty : BackupOutcome
     /** [deleted]: older backups removed to keep [BACKUPS_KEPT]; [notDeleted]: ones that failed, tried again next time. */
     data class Done(val name: String, val deleted: List<String>, val notDeleted: List<String> = emptyList()) : BackupOutcome
 }
@@ -60,6 +63,7 @@ class BackupRunner(
     /** One backup. Throws (IOException for network/Drive problems) after recording the error. */
     suspend fun backUp(): BackupOutcome {
         val t = target() ?: return BackupOutcome.NotSetUp
+        if (!shouldBackUp(repo.isSetUp())) return BackupOutcome.PhoneEmpty
         return recordErrors {
             val now = clock()
             val bytes = encodeBackup(repo.snapshot(now))

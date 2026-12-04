@@ -102,6 +102,16 @@ const val BACKUP_META_PREFIX = "backup."
 
 fun isBackedUpMeta(key: String): Boolean = !key.startsWith(BACKUP_META_PREFIX)
 
+/**
+ * Whether this phone's data is worth uploading. A phone that hasn't finished first-run setup is empty (maybe a new
+ * phone about to restore): backing it up would put an empty backup on top of the real ones, and after a week of
+ * daily runs keep-7 would delete them all.
+ */
+fun shouldBackUp(setUp: Boolean): Boolean = setUp
+
+/** Whether Google's answer includes [scope]: the consent screen lets people untick a permission. */
+fun grantsScope(granted: Collection<String>?, scope: String): Boolean = granted?.contains(scope) == true
+
 private val json = Json {
     ignoreUnknownKeys = true   // a newer app's extra fields in the same version don't break an older one
     encodeDefaults = true

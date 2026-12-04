@@ -266,6 +266,20 @@ class BackupTest {
         assertNull(r.status().lastError)
     }
 
+    @Test
+    fun aPhoneThatIsntSetUpUploadsNothingAndKeepsTheRealBackups() = runTest {
+        fill(phone)
+        val drive = FakeTarget()
+        runner(phone, drive).backUp()
+        val real = drive.files.keys.single()
+
+        val fresh = newRepo()                       // a new phone, connected to the same Drive before restoring
+        assertEquals(BackupOutcome.PhoneEmpty, runner(fresh, drive).backUp())
+        assertEquals(listOf(real), drive.files.keys.toList())
+        assertEquals(real, runner(fresh, drive).newest()?.first)
+        assertNull(fresh.meta(BackupRunner.LAST_ERROR))
+    }
+
     // --- the daily job ---
 
     @Test

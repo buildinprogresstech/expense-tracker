@@ -7,6 +7,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
+import io.github.buildinprogresstech.expenses.core.grantsScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.IOException
 import kotlin.coroutines.resume
@@ -35,11 +36,15 @@ class GoogleDriveTokens(context: Context) : DriveTokens {
             throw IOException("Couldn't reach Google sign-in: ${e.message}", e)
         }
         if (r.hasResolution()) throw IOException("Google Drive needs you to sign in again: open Settings → Backups")
+        if (!granted(r)) throw IOException("Google Drive access wasn't granted: open Settings → Backups and connect again")
         return r.accessToken ?: throw IOException("Google gave no access token")
     }
 
     /** The result of asking Google; [AuthorizationResult.hasResolution] means a consent screen must be shown. */
     suspend fun authorize(): AuthorizationResult = Identity.getAuthorizationClient(appContext).authorize(request).await()
+
+    /** Whether [r] carries a token that includes the Drive permission (it can be unticked on the consent screen). */
+    fun granted(r: AuthorizationResult): Boolean = r.accessToken != null && grantsScope(r.grantedScopes, DriveBackupTarget.SCOPE)
 
     /** The result of the consent screen, from the activity result's [data]. */
     fun fromIntent(data: Intent?): AuthorizationResult = Identity.getAuthorizationClient(appContext).getAuthorizationResultFromIntent(data)

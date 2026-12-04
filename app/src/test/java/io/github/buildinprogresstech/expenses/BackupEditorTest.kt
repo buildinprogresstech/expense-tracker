@@ -18,8 +18,9 @@ import org.robolectric.annotation.Config
 class BackupEditorTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun connectedApp(target: FakeTarget): ExpenseApp {
+    private fun connectedApp(target: FakeTarget, setUp: Boolean = true): ExpenseApp {
         val app = ApplicationProvider.getApplicationContext<ExpenseApp>()
+        if (setUp) kotlinx.coroutines.runBlocking { app.finishSetup() }
         app.getSharedPreferences("drive", android.content.Context.MODE_PRIVATE).edit().putBoolean("connected", true).commit()
         app.connectBackups(target)
         return app
@@ -49,6 +50,27 @@ class BackupEditorTest {
         eventually { compose.onNodeWithText("✓ Backed up").assertExists() }
 
         assertEquals(1, target.files.size)
+    }
+
+    @Test
+    fun aPhoneThatIsntSetUpUploadsNothingAndSaysWhy() {
+        val target = FakeTarget()
+        val app = connectedApp(target, setUp = false)
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Back up now").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Nothing backed up yet", substring = true).assertExists() }
+        assertEquals(0, target.files.size)
+    }
+
+    @Test
+    fun withoutAConnectedTargetItDoesNotClaimSuccess() {
+        val app = connectedApp(FakeTarget())
+        app.disconnectBackups()                     // the screen still thinks Drive is connected; the app has no target
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Back up now").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✗ Google Drive isn't connected").assertExists() }
     }
 
     @Test

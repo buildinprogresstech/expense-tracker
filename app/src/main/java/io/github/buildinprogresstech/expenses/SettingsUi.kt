@@ -430,7 +430,14 @@ fun BackupEditor(app: ExpenseApp) {
     fun backUpNow() = scope.launch {
         busy = true; status = "Backing up…"
         status = runCatching { withContext(Dispatchers.IO) { app.backups.backUp() } }.fold(
-            { "✓ Backed up" }, { "✗ ${it.message ?: it.javaClass.simpleName}" },
+            {
+                when (it) {
+                    is BackupOutcome.Done -> "✓ Backed up"
+                    BackupOutcome.NotSetUp -> "✗ Google Drive isn't connected"
+                    BackupOutcome.PhoneEmpty -> "Nothing backed up yet: this phone isn't set up. Restore a backup, or finish setup first."
+                }
+            },
+            { "✗ ${it.message ?: it.javaClass.simpleName}" },
         )
         refreshLast(); busy = false
     }
@@ -442,7 +449,7 @@ fun BackupEditor(app: ExpenseApp) {
 
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         runCatching { app.driveTokens.fromIntent(result.data) }
-            .onSuccess { if (it.accessToken != null) connected() else status = "✗ Google didn't give access" }
+            .onSuccess { if (app.driveTokens.granted(it)) connected() else status = "✗ Google Drive access wasn't granted. Tick the Drive permission and try again." }
             .onFailure { status = "✗ Not connected (${it.message ?: "cancelled"})" }
     }
 
@@ -459,8 +466,8 @@ fun BackupEditor(app: ExpenseApp) {
                         { r ->
                             val pending = r.pendingIntent
                             if (r.hasResolution() && pending != null) { status = null; consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
-                            else if (r.accessToken != null) connected()
-                            else status = "✗ Google didn't give access"
+                            else if (app.driveTokens.granted(r)) connected()
+                            else status = "✗ Google Drive access wasn't granted. Tick the Drive permission and try again."
                         },
                         { status = "✗ ${it.message ?: "Couldn't start Google sign-in"}" },
                     )
