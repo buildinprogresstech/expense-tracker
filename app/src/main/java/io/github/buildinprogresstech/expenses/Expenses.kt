@@ -1,6 +1,8 @@
 package io.github.buildinprogresstech.expenses
 
 import androidx.room.withTransaction
+import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.DeletePlan
 import io.github.buildinprogresstech.expenses.core.LegacyData
 import io.github.buildinprogresstech.expenses.core.SaveDecision
@@ -8,12 +10,17 @@ import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.SplitPlan
 import io.github.buildinprogresstech.expenses.core.decideSave
+import io.github.buildinprogresstech.expenses.core.editCategories
+import io.github.buildinprogresstech.expenses.core.normalized
+import io.github.buildinprogresstech.expenses.core.settingsFromMeta
+import io.github.buildinprogresstech.expenses.core.validateSettings
 import io.github.buildinprogresstech.expenses.core.planDelete
 import io.github.buildinprogresstech.expenses.core.planSplit
 import io.github.buildinprogresstech.expenses.core.prepareImport
 import io.github.buildinprogresstech.expenses.core.receiptGroup
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -72,6 +79,31 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         )
     }
 
+    /** The user's settings (tax region, currency), kept in the meta table. */
+    val settings: Flow<AppSettings> = dao.observeMeta().map { rows -> settingsFromMeta(rows.associate { it.key to it.value }) }
+
+    suspend fun settings(): AppSettings = settingsFromMeta(dao.allMeta().associate { it.key to it.value })
+
+    /** Saves settings after :core's checks; throws with the reasons they were refused. */
+    suspend fun saveSettings(s: AppSettings) {
+        val n = s.normalized()
+        val errors = validateSettings(n)
+        if (errors.isNotEmpty()) throw IOException(errors.joinToString("\n"))
+        dao.setMetas(n.toMeta().map { (k, v) -> MetaRow(k, v) })
+    }
+
+    /** Changes the category list (:core's editCategories); expenses keep their category. Throws with the reason. */
+    suspend fun editCategories(edit: CategoryEdit): List<String> = db.withTransaction {
+        val next = editCategories(categories(), edit).getOrElse { throw IOException(it.message) }
+        dao.replaceCategories(next)
+        next
+    }
+
+    /** True once first-run setup was finished (or skipped). */
+    suspend fun isSetUp(): Boolean = dao.meta(META_SET_UP) != null
+
+    suspend fun markSetUp() = dao.setMeta(MetaRow(META_SET_UP, Instant.now().toString()))
+
     private suspend fun rows(): List<CoreExpense> = dao.expenses().map { it.toCore() }
     private suspend fun categories(): List<String> = dao.categories().ifEmpty { DEFAULT_CATEGORIES }
 
@@ -101,7 +133,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
 
     /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons it was refused. */
     suspend fun save(req: SaveRequest): String = db.withTransaction {
-        when (val d = decideSave(req, rows(), today(), categories())) {
+        when (val d = decideSave(req, rows(), today(), categories(), settings().currency)) {
             is SaveDecision.Add -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Added" }
             is SaveDecision.Edit -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Saved:\n" + d.changes.joinToString("\n") }
             is SaveDecision.Unchanged -> "Nothing changed"
@@ -158,7 +190,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun saveSplit(fileId: String, items: List<SplitItem>): String = db.withTransaction {
         val baseId = fileId.substringBefore(CoreExpense.SPLIT_SEPARATOR)
         val tax = dao.receiptRead(baseId)?.tax
-        when (val p = planSplit(baseId, rows(), items, tax, categories())) {
+        when (val p = planSplit(baseId, rows(), items, tax, settings().region, categories())) {
             is SplitPlan.Ok -> {
                 dao.upsert(p.upserts.map { ExpenseRow.of(it) })
                 if (p.deleteIds.isNotEmpty()) dao.deleteExpenses(p.deleteIds)
@@ -175,6 +207,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
 
     companion object {
         const val META_IMPORTED = "legacy_imported_at"
+        const val META_SET_UP = "setup_done_at"
     }
 }
 

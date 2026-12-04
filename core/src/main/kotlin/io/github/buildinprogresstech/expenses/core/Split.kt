@@ -39,8 +39,8 @@ const val MAX_ITEMS = 150
 const val MAX_AMOUNT = 100_000.0
 
 /**
- * Splits one receipt across categories. Each item gets its own rate (HST, GST or none), scaled so the items'
- * tax adds up to the tax printed on the receipt (plain rates when no tax was read). Each split-off category is
+ * Splits one receipt across categories. Each item gets its own rate (full, reduced or none, from [region]), scaled
+ * so the items' tax adds up to the tax printed on the receipt (plain rates when no tax was read). Each split-off category is
  * rounded to the cent and the receipt's own category keeps the rest.
  *
  * Ported from the app's splitMath and the n8n Check Split node; both had the same maths.
@@ -52,6 +52,7 @@ fun computeSplit(
     baseCategory: String,
     total: Double,
     receiptTax: Double?,
+    region: TaxRegion,
     categories: Map<String, String>? = null,
 ): SplitResult {
     val errors = mutableListOf<String>()
@@ -65,12 +66,13 @@ fun computeSplit(
             .forEach { errors += "Unknown category: $it" }
     }
     val unknown = items.count { it.tax == null }
-    if (unknown > 0) errors += "Pick HST, GST or no tax for ${if (unknown == 1) "1 item" else "$unknown items"}"
+    if (unknown > 0) errors += "Pick ${region.choiceList()} for ${if (unknown == 1) "1 item" else "$unknown items"}"
 
-    val expected = items.sumOf { it.price * (it.tax?.rate ?: 0.0) }
+    fun rate(it: SplitItem) = it.tax?.let(region::rate) ?: 0.0
+    val expected = items.sumOf { it.price * rate(it) }
     val scaledToReceipt = (receiptTax ?: 0.0) > 0 && expected > 0
     val scale = if (scaledToReceipt) receiptTax!! / expected else 1.0
-    val amounts = items.map { it.price * (1 + (it.tax?.rate ?: 0.0) * scale) }
+    val amounts = items.map { it.price * (1 + rate(it) * scale) }
 
     val byCat = LinkedHashMap<String, Double>()
     items.forEachIndexed { i, it ->
@@ -121,6 +123,7 @@ fun planSplit(
     rows: List<Expense>,
     items: List<SplitItem>,
     receiptTax: Double?,
+    region: TaxRegion,
     defaultCategories: List<String> = DEFAULT_CATEGORIES,
 ): SplitPlan {
     val baseId = fileId.clean().substringBefore(Expense.SPLIT_SEPARATOR)
@@ -132,7 +135,7 @@ fun planSplit(
 
     val categories = knownCategories(defaultCategories, rows)
     val baseCategory = base.category.clean().ifEmpty { "Other" }
-    val result = computeSplit(items, baseCategory, total, receiptTax, categories)
+    val result = computeSplit(items, baseCategory, total, receiptTax, region, categories)
     if (!result.ok) return SplitPlan.Rejected(result.errors)
 
     val namesByCat = items.groupBy { categories[it.category.clean().lowercase()] ?: it.category }

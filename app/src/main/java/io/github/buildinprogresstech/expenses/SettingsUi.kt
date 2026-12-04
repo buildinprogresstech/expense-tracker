@@ -1,0 +1,352 @@
+package io.github.buildinprogresstech.expenses
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.FALLBACK_CATEGORY
+import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.TaxRegion
+import io.github.buildinprogresstech.expenses.core.TaxRegions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.ZoneId
+
+/** All settings on one screen: Gemini key, tax region, currency, categories and the old n8n backend. */
+@Composable
+fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
+            Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Section("Gemini API key") { GeminiKeyEditor(app) }
+            Section("Tax region") { RegionEditor(app) }
+            Section("Currency") { CurrencyEditor(app) }
+            Section("Categories") { CategoryEditor(app) }
+            Section("Old n8n backend") { N8nEditor(app) }
+            Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** First run: the Gemini key, then region and currency, then categories. Each step can be changed later in Settings. */
+@Composable
+fun SetupScreen(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    var step by remember { mutableIntStateOf(0) }
+    val steps = 3
+    Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Step ${step + 1} of $steps", fontSize = 13.sp, color = Muted)
+            when (step) {
+                0 -> {
+                    Text("Welcome", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Text("Photograph a receipt and it's read for you: merchant, date, amount and category. Everything stays on this phone.", fontSize = 15.sp)
+                    Section("Your Gemini API key") {
+                        Text("Receipts are read by Google's Gemini with your own key, so you control the cost (the free tier is plenty for most people). " +
+                            "Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
+                        GeminiKeyEditor(app)
+                    }
+                }
+                1 -> {
+                    Text("Tax and currency", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Section("Where do you shop?") {
+                        Text("Used to work out the tax on each item when you split a receipt by category.", fontSize = 13.sp, color = Muted)
+                        RegionEditor(app)
+                    }
+                    Section("Currency") { CurrencyEditor(app) }
+                }
+                else -> {
+                    Text("Categories", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    Section("Your categories") {
+                        Text("Receipts are sorted into these. Add your own, remove the ones you don't need, or change the order.", fontSize = 13.sp, color = Muted)
+                        CategoryEditor(app)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (step > 0) TextButton(onClick = { step-- }) { Text("Back") }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = { if (step < steps - 1) step++ else scope.launch { app.finishSetup() } },
+                colors = ButtonDefaults.buttonColors(containerColor = Indigo),
+            ) { Text(if (step < steps - 1) "Next" else "Done") }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        content()
+    }
+}
+
+@Composable
+private fun Status(text: String?) {
+    if (text == null) return
+    val color = when {
+        text.startsWith("✓") -> Green
+        text.startsWith("✗") || text.startsWith("⚠") -> Red
+        else -> Muted
+    }
+    Text(text, fontSize = 13.sp, color = color)
+}
+
+/** Enter, show, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key. */
+@Composable
+fun GeminiKeyEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    var saved by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
+    var key by remember { mutableStateOf(saved) }
+    var show by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        key, { key = it.trim(); status = null },
+        label = { Text("Gemini API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show", fontSize = 13.sp) } },
+    )
+    Text(
+        when {
+            saved.isEmpty() -> "No key saved yet."
+            key == saved -> "Key saved (${saved.length} characters), kept encrypted on this phone."
+            else -> "Not saved yet."
+        },
+        fontSize = 12.sp, color = Muted,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            enabled = !busy && key.isNotEmpty(),
+            colors = ButtonDefaults.buttonColors(containerColor = Indigo),
+            onClick = {
+                busy = true
+                status = "Checking the key…"
+                scope.launch {
+                    val failure = runCatching { withContext(Dispatchers.IO) { app.gemini.check(key) } }
+                    status = failure.fold(
+                        { f ->
+                            if (f == null || f !is io.github.buildinprogresstech.expenses.core.GeminiFailure.Key) {
+                                withContext(Dispatchers.IO) { app.geminiKey.set(key) }
+                                saved = key
+                                ReadWorker.enqueue(app)
+                                if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
+                            } else "✗ ${f.message.trimEnd('.')}. Not saved."
+                        },
+                        {
+                            // No connection: keep the key anyway; receipts wait until they can be read.
+                            withContext(Dispatchers.IO) { app.geminiKey.set(key) }
+                            saved = key
+                            ReadWorker.enqueue(app)
+                            "✓ Saved. Couldn't reach Gemini to check it (${it.message})"
+                        },
+                    )
+                    busy = false
+                }
+            },
+        ) { Text("Save key") }
+        if (saved.isNotEmpty()) {
+            OutlinedButton(enabled = !busy, onClick = {
+                app.geminiKey.set(null)
+                saved = ""; key = ""
+                status = "Key removed. New receipts wait until you add one."
+            }) { Text("Remove") }
+        }
+    }
+    Status(status)
+}
+
+/** Pick the province or territory (or custom rates). */
+@Composable
+fun RegionEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var full by remember(settings.customFullRate) { mutableStateOf(pct(settings.customFullRate)) }
+    var reduced by remember(settings.customReducedRate) { mutableStateOf(pct(settings.customReducedRate)) }
+
+    fun save(next: AppSettings) = scope.launch {
+        status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" })
+    }
+
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("${settings.region.name} · ${rateSummary(settings.region)}  ▾", fontSize = 14.sp)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (TaxRegions.all + TaxRegions.custom(settings.customFullRate, settings.customReducedRate)).forEach { r ->
+                DropdownMenuItem(
+                    text = { Text("${r.name} · ${rateSummary(r)}") },
+                    onClick = { open = false; save(settings.copy(regionId = r.id)) },
+                )
+            }
+        }
+    }
+    if (settings.regionId == TaxRegions.CUSTOM) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(full, { full = it }, label = { Text("Tax %") }, singleLine = true, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            OutlinedTextField(reduced, { reduced = it }, label = { Text("Reduced %") }, singleLine = true, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            TextButton(onClick = {
+                val f = full.replace(',', '.').trim().toDoubleOrNull()
+                val r = reduced.replace(',', '.').trim().ifEmpty { "0" }.toDoubleOrNull()
+                if (f == null || r == null) status = "⚠ Type the rates as numbers, e.g. 8.25"
+                else save(settings.copy(customFullRate = f / 100, customReducedRate = r / 100))
+            }) { Text("Apply") }
+        }
+        Text("Reduced: a lower rate some items get; 0 if there is none.", fontSize = 12.sp, color = Muted)
+    }
+    Status(status)
+}
+
+private fun pct(rate: Double) = TaxRegion.percent(rate).removeSuffix("%")
+
+private fun rateSummary(r: TaxRegion) = r.choices.filter { it != Tax.NONE }.joinToString(", ") { r.label(it) }
+
+/** The currency new expenses get when the receipt doesn't print another one. */
+@Composable
+fun CurrencyEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    var text by remember(settings.currency) { mutableStateOf(settings.currency) }
+    var status by remember { mutableStateOf<String?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            text, { text = it.uppercase().take(3); status = null }, label = { Text("Currency code") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.width(160.dp),
+        )
+        if (text != settings.currency) {
+            TextButton(onClick = {
+                scope.launch { status = runCatching { app.saveSettings(settings.copy(currency = text)) }.fold({ "✓ Saved" }, { "⚠ ${it.message}" }) }
+            }) { Text("Save") }
+        }
+    }
+    Text("New expenses use it unless the receipt shows another currency. Expenses already saved keep theirs.", fontSize = 12.sp, color = Muted)
+    Status(status)
+}
+
+/** Add, remove and reorder categories. Expenses keep their category when it's removed from the list. */
+@Composable
+fun CategoryEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val data by app.data.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf<String?>(null) }
+    val used = remember(data.expenses) { data.expenses.groupingBy { it.category.lowercase() }.eachCount() }
+
+    fun edit(e: CategoryEdit, done: String? = null) = scope.launch {
+        status = runCatching { app.editCategories(e) }.fold({ done }, { "⚠ ${it.message}" })
+    }
+
+    data.categories.forEachIndexed { i, c ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
+            val n = used[c.lowercase()] ?: 0
+            if (n > 0) Text("$n", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(end = 4.dp))
+            TextButton(enabled = i > 0, onClick = { edit(CategoryEdit.Move(c, -1)) }) { Text("↑") }
+            TextButton(enabled = i < data.categories.lastIndex, onClick = { edit(CategoryEdit.Move(c, +1)) }) { Text("↓") }
+            TextButton(enabled = !c.equals(FALLBACK_CATEGORY, ignoreCase = true), onClick = {
+                edit(CategoryEdit.Remove(c), if (n > 0) "$c removed from the list. Its $n expense${if (n == 1) "" else "s"} keep it." else null)
+            }) { Text("✕", color = if (c.equals(FALLBACK_CATEGORY, ignoreCase = true)) Color.LightGray else Red) }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(name, { name = it; status = null }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
+        TextButton(enabled = name.isNotBlank(), onClick = {
+            val n = name
+            scope.launch {
+                status = runCatching { app.editCategories(CategoryEdit.Add(n)) }.fold({ name = ""; null }, { "⚠ ${it.message}" })
+            }
+        }) { Text("Add") }
+    }
+    Status(status)
+}
+
+/** Transitional: the old n8n backend, to import its history once and to show receipts it still has. */
+@Composable
+private fun N8nEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val start = remember { app.config.load() }
+    var expanded by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf(start.serverUrl) }
+    var key by remember { mutableStateOf(start.apiKey) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    Text("Only needed to import the history of the old backend and to open receipts logged before this app read them.", fontSize = 12.sp, color = Muted)
+    if (!expanded) {
+        TextButton(onClick = { expanded = true }) { Text(if (start.serverUrl.isBlank()) "Set up" else "Show (${start.serverUrl})") }
+        return
+    }
+    OutlinedTextField(url, { url = it }, label = { Text("n8n address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(key, { key = it }, label = { Text("n8n app key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        visualTransformation = PasswordVisualTransformation())
+    Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = {
+        app.config.update { it.copy(serverUrl = url.trim(), apiKey = key.trim()) }
+        if (url.isBlank() || key.isBlank()) { status = "Saved"; return@Button }
+        busy = true
+        status = "Connecting…"
+        scope.launch {
+            status = runCatching { withContext(Dispatchers.IO) { if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy() } }
+                .fold({ "✓ Connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ ${it.message}" })
+            busy = false
+        }
+    }) { Text("Save and connect") }
+    Status(status)
+}

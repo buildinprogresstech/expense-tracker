@@ -1,0 +1,96 @@
+package io.github.buildinprogresstech.expenses.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class SettingsTest {
+    private fun region(id: String) = TaxRegions.byId(id)!!
+
+    @Test
+    fun `every province and territory is there once, with its rates`() {
+        assertEquals(13, TaxRegions.all.size)
+        assertEquals(TaxRegions.all.size, TaxRegions.all.map { it.id }.toSet().size)
+        val full = TaxRegions.all.associate { it.id to it.fullRate }
+        assertEquals(
+            mapOf("AB" to 0.05, "BC" to 0.12, "MB" to 0.12, "NB" to 0.15, "NL" to 0.15, "NT" to 0.05, "NS" to 0.14,
+                "NU" to 0.05, "ON" to 0.13, "PE" to 0.15, "QC" to 0.14975, "SK" to 0.11, "YT" to 0.05),
+            full,
+        )
+        assertTrue(TaxRegions.all.all { it.reducedRate == 0.05 })
+    }
+
+    @Test
+    fun `labels and choices follow the region`() {
+        val on = TaxRegions.ONTARIO
+        assertEquals(listOf("HST 13%", "GST 5%", "No tax"), on.choices.map(on::label))
+        assertEquals("HST, GST or no tax", on.choiceList())
+        val qc = region("QC")
+        assertEquals("GST+QST 14.975%", qc.label(Tax.HST))
+        val ab = region("AB")
+        assertEquals(listOf(Tax.HST, Tax.NONE), ab.choices)
+        assertEquals("GST 5%", ab.label(Tax.HST))
+        assertEquals("GST or no tax", ab.choiceList())
+        assertEquals(0.05, ab.rate(Tax.GST))
+        val custom = TaxRegions.custom(0.2, 0.0)
+        assertFalse(custom.hasReduced)
+        assertEquals("Tax 20%", custom.label(Tax.HST))
+    }
+
+    @Test
+    fun `settings survive the meta table`() {
+        val s = AppSettings(TaxRegions.CUSTOM, 0.2, 0.07, "EUR")
+        assertEquals(s, settingsFromMeta(s.toMeta()))
+        assertEquals(TaxRegions.custom(0.2, 0.07), s.region)
+    }
+
+    @Test
+    fun `missing or broken settings fall back to the defaults`() {
+        assertEquals(AppSettings(), settingsFromMeta(emptyMap()))
+        val broken = mapOf(AppSettings.KEY_REGION to "XX", AppSettings.KEY_CURRENCY to "dollars", AppSettings.KEY_FULL to "NaN")
+        assertEquals(AppSettings(), settingsFromMeta(broken))
+        assertEquals(TaxRegions.ONTARIO, AppSettings(regionId = "XX").region)
+    }
+
+    @Test
+    fun `settings are checked before saving`() {
+        assertEquals(emptyList(), validateSettings(AppSettings(regionId = "BC", currency = "usd").normalized()))
+        assertEquals(listOf("Currency must be a 3-letter code, like CAD or USD"), validateSettings(AppSettings(currency = "C$")))
+        assertEquals(listOf("Unknown tax region"), validateSettings(AppSettings(regionId = "XX")))
+        assertEquals(listOf("The reduced rate can't be more than the full rate"), validateSettings(AppSettings(TaxRegions.CUSTOM, 0.05, 0.1)))
+        assertEquals(listOf("The tax rate must be between 0 and 50 %"), validateSettings(AppSettings(TaxRegions.CUSTOM, 0.7, 0.0)))
+    }
+
+    // --- categories ---
+
+    private val cats = listOf("Groceries", "Dining", "Other")
+
+    @Test
+    fun `a new category goes above Other`() {
+        assertEquals(listOf("Groceries", "Dining", "Pets", "Other"), editCategories(cats, CategoryEdit.Add("  Pets ")).getOrThrow())
+        // When Other isn't last (the user moved it), a new one simply goes at the end.
+        assertEquals(listOf("Other", "Pets", "Food"), editCategories(listOf("Other", "Pets"), CategoryEdit.Add("Food")).getOrThrow())
+    }
+
+    @Test
+    fun `bad or repeated names are refused`() {
+        fun err(name: String) = editCategories(cats, CategoryEdit.Add(name)).exceptionOrNull()?.message
+        assertEquals("dining is already a category", err("dining"))
+        assertEquals("Type a name for the category", err("   "))
+        assertEquals("Category names can't contain ~", err("Food~Drink"))
+        assertEquals("Category names can be at most 40 characters", err("x".repeat(41)))
+        assertEquals("Category names need at least one letter or digit", err("!!!"))
+        val full = (1..MAX_CATEGORIES).map { "C$it" }
+        assertEquals("At most 30 categories", editCategories(full, CategoryEdit.Add("More")).exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `categories are removed and moved, but Other stays`() {
+        assertEquals(listOf("Groceries", "Other"), editCategories(cats, CategoryEdit.Remove("dining")).getOrThrow())
+        assertTrue(editCategories(cats, CategoryEdit.Remove("Other")).exceptionOrNull()!!.message!!.startsWith("Other can't be removed"))
+        assertEquals(listOf("Dining", "Groceries", "Other"), editCategories(cats, CategoryEdit.Move("Dining", -1)).getOrThrow())
+        assertEquals(cats, editCategories(cats, CategoryEdit.Move("Groceries", -1)).getOrThrow())
+        assertEquals("Pets isn't a category", editCategories(cats, CategoryEdit.Remove("Pets")).exceptionOrNull()?.message)
+    }
+}

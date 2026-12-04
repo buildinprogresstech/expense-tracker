@@ -57,6 +57,7 @@ import kotlinx.coroutines.launch
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.SplitResult
 import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.TaxRegion
 import io.github.buildinprogresstech.expenses.core.computeSplit
 import java.util.Locale
 import kotlin.math.abs
@@ -65,13 +66,6 @@ import kotlin.math.round
 /** One line of a receipt. tax = null: the receipt doesn't say, so the user has to answer before saving. */
 data class ReceiptItem(val name: String, val readName: String, val price: Double, val tax: Tax?, val category: String) {
     fun toCore() = SplitItem(name = name.trim(), price = price, tax = tax, category = category, readName = readName)
-}
-
-/** The chip label of a tax answer. */
-fun taxLabel(t: Tax): String = when (t) {
-    Tax.HST -> "HST 13%"
-    Tax.GST -> "GST 5%"
-    Tax.NONE -> "No tax"
 }
 
 /** A receipt's items as stored on the phone (read by Gemini, then edited in the split screen) and its current split. */
@@ -90,8 +84,8 @@ data class ReceiptItems(
 private fun r2(x: Double) = round(x * 100) / 100.0
 
 /** The split as the screen shows it, worked out by :core's computeSplit (the same maths saveSplit checks). */
-fun splitMath(r: ReceiptItems, items: List<ReceiptItem>): SplitResult =
-    computeSplit(items.map { it.toCore() }, r.category, r.total, r.receiptTax)
+fun splitMath(r: ReceiptItems, items: List<ReceiptItem>, region: TaxRegion): SplitResult =
+    computeSplit(items.map { it.toCore() }, r.category, r.total, r.receiptTax, region)
 
 private sealed interface ItemsState {
     data object Loading : ItemsState
@@ -103,6 +97,8 @@ private sealed interface ItemsState {
 @Composable
 fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Unit) {
     val data by app.data.collectAsStateWithLifecycle()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    val region = settings.region
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ItemsState>(ItemsState.Loading) }
     var reload by remember { mutableStateOf(0) }
@@ -151,13 +147,13 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
                     }
                     is ItemsState.Ready -> {
                         val r = st.data
-                        val math = splitMath(r, items)
+                        val math = splitMath(r, items, region)
                         LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item { HeaderNotes(r, math) }
+                            item { HeaderNotes(r, math, region) }
                             itemsIndexed(items) { i, it ->
                                 ItemCard(
                                     item = it, priceText = priceText.getOrElse(i) { "" }, amount = math.itemAmounts.getOrElse(i) { 0.0 },
-                                    categories = data.categories, baseCategory = r.category,
+                                    categories = data.categories, baseCategory = r.category, region = region,
                                     onChange = { new -> items[i] = new },
                                     onPrice = { t ->
                                         priceText[i] = t
@@ -194,21 +190,22 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
 }
 
 @Composable
-private fun HeaderNotes(r: ReceiptItems, m: SplitResult) {
+private fun HeaderNotes(r: ReceiptItems, m: SplitResult, region: TaxRegion) {
+    val rates = region.choices.filter { it != Tax.NONE }.joinToString(", ") { region.label(it) }
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Receipt total", fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(r.total.money(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
         Text(
-            if (m.scaledToReceipt) "Tax ${r.receiptTax!!.money()} is shared over the taxed items by their rate (HST 13 %, GST 5 %)."
-            else if (r.receiptTax == 0.0) "No tax on the receipt. An item you mark HST or GST gets that rate added."
-            else "No tax line was read, so items get the plain rate: HST 13 %, GST 5 %.",
+            if (m.scaledToReceipt) "Tax ${r.receiptTax!!.money()} is shared over the taxed items by their rate ($rates)."
+            else if (r.receiptTax == 0.0) "No tax on the receipt. An item you mark as taxed gets that rate added."
+            else "No tax line was read, so items get the plain rate: $rates.",
             fontSize = 12.sp, color = Muted,
         )
         if (m.scaleWarning) {
             val expected = r.receiptTax!! / m.scale
-            Text("⚠ Your tax answers add up to ${expected.money()} of tax, but the receipt shows ${r.receiptTax.money()}. Check which items are HST, GST or no tax.",
+            Text("⚠ Your tax answers add up to ${expected.money()} of tax, but the receipt shows ${r.receiptTax.money()}. Check which items are ${region.choiceList()}.",
                 fontSize = 12.sp, color = Amber)
         }
         if (abs(m.itemsTotal - r.total) > 0.05 && m.unknownTax == 0) {
@@ -221,9 +218,11 @@ private fun HeaderNotes(r: ReceiptItems, m: SplitResult) {
 
 @Composable
 private fun ItemCard(
-    item: ReceiptItem, priceText: String, amount: Double, categories: List<String>, baseCategory: String,
+    item: ReceiptItem, priceText: String, amount: Double, categories: List<String>, baseCategory: String, region: TaxRegion,
     onChange: (ReceiptItem) -> Unit, onPrice: (String) -> Unit,
 ) {
+    // In a region without a reduced rate a stored GST answer is the one taxed choice.
+    val answer = item.tax?.let { if (it in region.choices) it else Tax.HST }
     val moved = item.category != baseCategory
     Column(
         Modifier.fillMaxWidth()
@@ -243,14 +242,14 @@ private fun ItemCard(
         CategoryPicker(item.category, categories) { onChange(item.copy(category = it)) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val ask = item.tax == null
-            Tax.entries.forEach { t ->
-                FilterChip(selected = item.tax == t, onClick = { onChange(item.copy(tax = t)) }, label = { Text(taxLabel(t), fontSize = 13.sp) },
+            region.choices.forEach { t ->
+                FilterChip(selected = answer == t, onClick = { onChange(item.copy(tax = t)) }, label = { Text(region.label(t), fontSize = 13.sp) },
                     border = if (ask) FilterChipDefaults.filterChipBorder(enabled = true, selected = false, borderColor = Amber, borderWidth = 2.dp) else null)
             }
         }
         Row {
             Text(if (item.tax == null) "Tax? The receipt doesn't say" else "", fontSize = 11.sp, color = Amber, modifier = Modifier.weight(1f))
-            Text(if ((item.tax?.rate ?: 0.0) > 0) "${amount.money()} with ${item.tax!!.name}" else amount.money(), fontSize = 12.sp, color = Muted)
+            Text(if (answer != null && region.rate(answer) > 0) "${amount.money()} with ${region.shortName(answer)}" else amount.money(), fontSize = 12.sp, color = Muted)
         }
     }
 }

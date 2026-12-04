@@ -1,0 +1,195 @@
+package io.github.buildinprogresstech.expenses.core
+
+import kotlin.math.round
+
+/**
+ * A sales-tax region. Receipt items are taxed at the full rate (HST, or GST plus the provincial tax), at the
+ * reduced rate (GST only, e.g. children's clothing in Ontario), or not at all. In a GST-only region the two rates
+ * are the same and there is no reduced choice. The stored answers keep the keys hst / gst / none ([Tax]).
+ */
+data class TaxRegion(
+    val id: String,
+    val name: String,
+    /** Where receipts come from, for Gemini ("Ontario, Canada"); null for custom rates. */
+    val place: String?,
+    /** What the full rate is called: HST, GST+PST, GST+QST, GST, Tax. */
+    val fullName: String,
+    val fullRate: Double,
+    val reducedName: String = "GST",
+    val reducedRate: Double = 0.05,
+    /** Items that usually get only the reduced rate, as a hint for Gemini. */
+    val reducedExamples: String = "children's clothing, books",
+) {
+    val hasReduced: Boolean get() = reducedRate > 0 && reducedRate != fullRate
+
+    /** The answers a user can pick here: full, reduced (when it exists), none. */
+    val choices: List<Tax> get() = if (hasReduced) listOf(Tax.HST, Tax.GST, Tax.NONE) else listOf(Tax.HST, Tax.NONE)
+
+    fun rate(t: Tax): Double = when (t) {
+        Tax.HST -> fullRate
+        Tax.GST -> if (hasReduced) reducedRate else fullRate
+        Tax.NONE -> 0.0
+    }
+
+    /** "HST", "GST", "no tax": the answer's short name. */
+    fun shortName(t: Tax): String = when (t) {
+        Tax.HST -> fullName
+        Tax.GST -> if (hasReduced) reducedName else fullName
+        Tax.NONE -> "no tax"
+    }
+
+    /** "HST 13%", "GST 5%", "No tax": the answer's chip label. */
+    fun label(t: Tax): String = if (t == Tax.NONE) "No tax" else "${shortName(t)} ${percent(rate(t))}"
+
+    /** "HST, GST or no tax", for the error asking the user to answer. */
+    fun choiceList(): String {
+        val names = choices.map { shortName(it) }
+        return names.dropLast(1).joinToString(", ") + " or " + names.last()
+    }
+
+    companion object {
+        /** A rate as people write it: 0.13 -> "13%", 0.14975 -> "14.975%". */
+        fun percent(rate: Double): String {
+            val p = round(rate * 100_000) / 1000.0
+            return (if (p % 1.0 == 0.0) p.toLong().toString() else p.toString().trimEnd('0').trimEnd('.')) + "%"
+        }
+    }
+}
+
+/** Canada's provinces and territories (rates as of 2026) and custom rates. Ontario is the default. */
+object TaxRegions {
+    private const val ON_EXAMPLES = "children's clothing, diapers, car seats, books"
+    private fun hst(id: String, name: String, rate: Double, examples: String = ON_EXAMPLES) =
+        TaxRegion(id, name, "$name, Canada", "HST", rate, reducedExamples = examples)
+    private fun pst(id: String, name: String, label: String, rate: Double, examples: String) =
+        TaxRegion(id, name, "$name, Canada", label, rate, reducedExamples = examples)
+    private fun gstOnly(id: String, name: String) = TaxRegion(id, name, "$name, Canada", "GST", 0.05)
+
+    val ONTARIO = hst("ON", "Ontario", 0.13)
+
+    val all: List<TaxRegion> = listOf(
+        gstOnly("AB", "Alberta"),
+        pst("BC", "British Columbia", "GST+PST", 0.12, "children's clothing, restaurant meals, bicycles"),
+        pst("MB", "Manitoba", "GST+RST", 0.12, "children's clothing, books"),
+        hst("NB", "New Brunswick", 0.15, "children's clothing, books"),
+        hst("NL", "Newfoundland and Labrador", 0.15, "children's clothing, books"),
+        gstOnly("NT", "Northwest Territories"),
+        hst("NS", "Nova Scotia", 0.14, "children's clothing, diapers, books"),
+        gstOnly("NU", "Nunavut"),
+        ONTARIO,
+        hst("PE", "Prince Edward Island", 0.15, "children's clothing, books"),
+        pst("QC", "Quebec", "GST+QST", 0.14975, "books"),
+        pst("SK", "Saskatchewan", "GST+PST", 0.11, "children's clothing, books"),
+        gstOnly("YT", "Yukon"),
+    )
+
+    fun byId(id: String?): TaxRegion? = all.firstOrNull { it.id == id }
+
+    /** Rates the user types in, for anywhere else. reduced = 0 means there is no reduced rate. */
+    fun custom(fullRate: Double, reducedRate: Double) = TaxRegion(
+        CUSTOM, "Custom rates", null, "Tax", fullRate, reducedName = "Reduced", reducedRate = reducedRate, reducedExamples = "",
+    )
+
+    const val CUSTOM = "custom"
+}
+
+/** The user's settings. Stored as text in the database's meta table ([toMeta] / [settingsFromMeta]). */
+data class AppSettings(
+    val regionId: String = TaxRegions.ONTARIO.id,
+    val customFullRate: Double = 0.13,
+    val customReducedRate: Double = 0.05,
+    val currency: String = "CAD",
+) {
+    val region: TaxRegion
+        get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customFullRate, customReducedRate)
+        else TaxRegions.byId(regionId) ?: TaxRegions.ONTARIO
+
+    fun toMeta(): Map<String, String> = mapOf(
+        KEY_REGION to regionId,
+        KEY_FULL to customFullRate.toString(),
+        KEY_REDUCED to customReducedRate.toString(),
+        KEY_CURRENCY to currency,
+    )
+
+    companion object {
+        const val KEY_REGION = "setting.taxRegion"
+        const val KEY_FULL = "setting.customFullRate"
+        const val KEY_REDUCED = "setting.customReducedRate"
+        const val KEY_CURRENCY = "setting.currency"
+    }
+}
+
+/** Reads settings back; anything missing or unreadable keeps its default. */
+fun settingsFromMeta(meta: Map<String, String>): AppSettings {
+    val d = AppSettings()
+    fun rate(k: String, default: Double) = meta[k]?.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..MAX_RATE } ?: default
+    val region = meta[AppSettings.KEY_REGION]?.takeIf { it == TaxRegions.CUSTOM || TaxRegions.byId(it) != null } ?: d.regionId
+    val currency = meta[AppSettings.KEY_CURRENCY]?.takeIf { CURRENCY_CODE.matches(it) } ?: d.currency
+    return AppSettings(region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency)
+}
+
+private const val MAX_RATE = 0.5
+private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
+
+/** Checks settings before they're saved; empty = fine. The currency is upper-cased first ([normalized]). */
+fun validateSettings(s: AppSettings): List<String> {
+    val errors = mutableListOf<String>()
+    if (!CURRENCY_CODE.matches(s.currency)) errors += "Currency must be a 3-letter code, like CAD or USD"
+    if (s.regionId != TaxRegions.CUSTOM && TaxRegions.byId(s.regionId) == null) errors += "Unknown tax region"
+    if (s.regionId == TaxRegions.CUSTOM) {
+        if (s.customFullRate !in 0.0..MAX_RATE) errors += "The tax rate must be between 0 and 50 %"
+        if (s.customReducedRate !in 0.0..MAX_RATE) errors += "The reduced rate must be between 0 and 50 %"
+        else if (s.customReducedRate > s.customFullRate) errors += "The reduced rate can't be more than the full rate"
+    }
+    return errors
+}
+
+fun AppSettings.normalized(): AppSettings = copy(currency = currency.clean().uppercase())
+
+/** A change to the category list. */
+sealed interface CategoryEdit {
+    data class Add(val name: String) : CategoryEdit
+    data class Remove(val name: String) : CategoryEdit
+    /** Moves a category one place up (-1) or down (+1). */
+    data class Move(val name: String, val by: Int) : CategoryEdit
+}
+
+const val MAX_CATEGORIES = 30
+const val MAX_CATEGORY_LENGTH = 40
+
+/** Receipts whose category isn't on the list land here, so it can't be removed. */
+const val FALLBACK_CATEGORY = "Other"
+
+/**
+ * Applies one change to the category list. Expenses keep whatever category they have: removing a category only
+ * takes it off the list (and out of the choices), it never changes stored rows.
+ */
+fun editCategories(current: List<String>, edit: CategoryEdit): Result<List<String>> = runCatching {
+    fun index(name: String) = current.indexOfFirst { it.equals(name.clean(), ignoreCase = true) }
+    when (edit) {
+        is CategoryEdit.Add -> {
+            val name = edit.name.clean()
+            require(name.isNotEmpty()) { "Type a name for the category" }
+            require(name.length <= MAX_CATEGORY_LENGTH) { "Category names can be at most $MAX_CATEGORY_LENGTH characters" }
+            require(!name.contains(Expense.SPLIT_SEPARATOR)) { "Category names can't contain ${Expense.SPLIT_SEPARATOR}" }
+            require(categorySlug(name).isNotEmpty()) { "Category names need at least one letter or digit" }
+            require(index(name) < 0) { "$name is already a category" }
+            require(current.size < MAX_CATEGORIES) { "At most $MAX_CATEGORIES categories" }
+            // Kept above Other, which stays last.
+            val other = index(FALLBACK_CATEGORY)
+            if (other >= 0 && other == current.lastIndex) current.dropLast(1) + name + current.last() else current + name
+        }
+        is CategoryEdit.Remove -> {
+            val i = index(edit.name)
+            require(i >= 0) { "${edit.name} isn't a category" }
+            require(!current[i].equals(FALLBACK_CATEGORY, ignoreCase = true)) { "$FALLBACK_CATEGORY can't be removed: receipts that fit nothing else go there" }
+            current.filterIndexed { j, _ -> j != i }
+        }
+        is CategoryEdit.Move -> {
+            val i = index(edit.name)
+            require(i >= 0) { "${edit.name} isn't a category" }
+            val j = (i + edit.by).coerceIn(0, current.lastIndex)
+            current.toMutableList().apply { add(j, removeAt(i)) }
+        }
+    }
+}

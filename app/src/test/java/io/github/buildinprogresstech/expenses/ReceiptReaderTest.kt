@@ -145,6 +145,19 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun theUsersCurrencyAndRegionAreUsed() = runTest {
+        repo.saveSettings(io.github.buildinprogresstech.expenses.core.AppSettings(regionId = "QC", currency = "EUR"))
+        server.enqueue(answer(groceries.replace("\"currency\":\"CAD\",", "")))
+        val out = reader.read(meta, photo()) as ReadOutcome.Logged
+        assertEquals("EUR", out.expense.currency)
+        assertTrue("Default to EUR." in server.takeRequest().body!!.utf8())
+
+        server.enqueue(answer(itemsAnswer))
+        reader.readItems(out.expense.fileId, photo())
+        assertTrue("from Quebec, Canada." in server.takeRequest().body!!.utf8())
+    }
+
+    @Test
     fun readingTheSameReceiptTwiceStoresItOnce() = runTest {
         server.enqueue(answer(groceries))
         server.enqueue(answer(groceries.replace("42.17", "99.99")))

@@ -13,7 +13,9 @@ phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go
 in one transaction. Scanned receipts are read on the phone with the user's own Gemini key (`ReceiptReader.kt`,
 `ReadWorker` in `Queue.kt`): the fields when scanned, line items on request; the photo or PDF is kept in
 `files/receipts`. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
-Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
+Tax region (Canadian provinces and territories, or custom rates), currency and categories are settings in
+the database (`AppSettings` and `TaxRegions` in `core/Settings.kt`); new installs get a first-run setup
+(`SettingsUi.kt`). Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
 before this app read them are still fetched from n8n to view or split (`Api.kt` / `Config.serverUrl`). Nothing
 is sent to n8n. `:core` holds the rules, covered by tests.
 
@@ -60,8 +62,9 @@ when a committed schema file changes, which means the database changed without a
 6. **No secrets in the repo.** Keys live in the Android Keystore on the device, signing keys in CI
    secrets. `.gitignore` covers `*.jks`, `*.keystore`, `keystore.properties`, `.env`.
 7. **UI tests run on an emulator, never on someone's real phone.**
-8. **Region-specific values are settings, not constants**: tax rates (Ontario HST 13 % / GST 5 % for
-   now), currency, time zone, categories. Pass them in as parameters in `core/`.
+8. **Region-specific values are settings, not constants**: tax rates (`TaxRegion`), currency, time zone (the
+   phone's), categories. Pass them in as parameters in `core/`. Ontario's items prompt must stay word for word
+   the n8n one (`items-prompt-ontario.txt`).
 9. Keep changes small and the build green: `./gradlew :core:test assembleDebug` before committing.
 
 ## Roadmap
@@ -69,7 +72,7 @@ when a committed schema file changes, which means the database changed without a
 1. ~~Repo, `:core` with the ported rules and tests, CI~~
 2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
-4. Settings and first run: Gemini key, categories, tax region, currency
+4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
 5. Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests
 6. Release signing + tagged GitHub Release with the APK and its SHA-256
 7. Compose UI tests (Robolectric), Maestro flows on an emulator, Gemini evaluation on synthetic receipts

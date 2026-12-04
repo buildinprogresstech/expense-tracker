@@ -1,13 +1,13 @@
 package io.github.buildinprogresstech.expenses.core
 
 /**
- * Tax on one receipt item. The rates are Ontario's (HST 13 %, GST-only 5 %) for now;
- * they become a user setting (province/region) later.
+ * The tax answer for one receipt item: the full rate (key "hst"), the reduced GST-only rate ("gst") or none.
+ * The rates and names come from the user's [TaxRegion]; the keys are what's stored.
  */
-enum class Tax(val key: String, val rate: Double) {
-    HST("hst", 0.13),
-    GST("gst", 0.05),
-    NONE("none", 0.0);
+enum class Tax(val key: String) {
+    HST("hst"),
+    GST("gst"),
+    NONE("none");
 
     companion object {
         fun of(key: String?): Tax? = entries.firstOrNull { it.key == key?.trim()?.lowercase() }

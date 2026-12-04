@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.parseLegacyData
 import java.io.File
@@ -30,6 +32,14 @@ class ExpenseApp : Application() {
     private val _data = MutableStateFlow(ExpenseData())
     val data: StateFlow<ExpenseData> = _data
 
+    /** Tax region and currency; follows the database. */
+    private val _settings = MutableStateFlow(AppSettings())
+    val settings: StateFlow<AppSettings> = _settings
+
+    /** Whether first-run setup is done; null until the database has answered. */
+    private val _setUp = MutableStateFlow<Boolean?>(null)
+    val setUp: StateFlow<Boolean?> = _setUp
+
     override fun onCreate() {
         super.onCreate()
         config = ConfigStore(this)
@@ -41,6 +51,8 @@ class ExpenseApp : Application() {
         gemini = GeminiClient({ geminiKey.get() })
         reader = ReceiptReader(expenses, gemini, File(filesDir, "receipts"))
         scope.launch { expenses.data.collect { _data.value = it } }
+        scope.launch { expenses.settings.collect { _settings.value = it } }
+        scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
         scope.launch {
             _imported.value = withContext(Dispatchers.IO) { expenses.isImported() }
             refreshInBackground()
@@ -107,6 +119,19 @@ class ExpenseApp : Application() {
         scans.add(Scan(id, System.currentTimeMillis(), ScanState.WAITING, kind = kind), source)
         refreshQueueState()
         ReadWorker.enqueue(this@ExpenseApp)
+    }
+
+    /** Saves the tax region and currency; throws with the reasons they were refused. */
+    suspend fun saveSettings(s: AppSettings) = withContext(Dispatchers.IO) { expenses.saveSettings(s) }
+
+    /** Adds, removes or moves a category; throws with the reason it was refused. */
+    suspend fun editCategories(edit: CategoryEdit) = withContext(Dispatchers.IO) { expenses.editCategories(edit) }
+
+    /** Ends first-run setup and starts reading any receipts already waiting. */
+    suspend fun finishSetup() {
+        withContext(Dispatchers.IO) { expenses.markSetUp() }
+        _setUp.value = true
+        ReadWorker.enqueue(this)
     }
 
     /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons. */

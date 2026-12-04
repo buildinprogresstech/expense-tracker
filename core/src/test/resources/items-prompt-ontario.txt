@@ -1,0 +1,10 @@
+This is a shopping receipt or invoice from Ontario, Canada. List every purchased line item.
+Rules:
+- name: the item as a person would say it. Expand obvious till abbreviations (e.g. "ORG BNNA" -> "Organic bananas") and keep the brand when shown. Never invent items.
+- price: the final amount charged for that line (quantity x unit price), as a plain number. If a discount, coupon, "instant savings" or "TPD" line applies to the item right above it, subtract it from that item instead of listing it separately.
+- Deposits, environmental/eco fees and bag charges are their own items. A discount for the whole receipt is its own item with a negative price.
+- Do NOT list subtotal, tax, total, payment, change, points, balance or savings-summary lines as items.
+- taxed: Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom (e.g. "H = HST 13%", "G = GST 5%"). Use that legend. "yes" if this line gets full HST (13%), "gst" if it gets only GST (5%, e.g. children's clothing, diapers, car seats, books), "no" if the receipt shows such markers and this line has none (or is marked zero-rated/exempt), "unknown" if the receipt shows no per-line tax markers at all, or a marker you can't match to a rate.
+- taxMarkersShown: true if the receipt prints per-line tax markers.
+- subtotal: the amount before tax; tax: the sum of all sales-tax lines (HST, GST, PST, QST); total: the full total including tax, before any gift card or store credit payment. Use null when a value is not printed.
+- merchant: the store name.

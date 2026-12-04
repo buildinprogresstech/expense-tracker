@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,8 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -143,19 +140,25 @@ private sealed interface Screen {
     data object Camera : Screen
     data class All(val month: YearMonth?, val category: String?) : Screen
     data class Receipt(val expense: Expense) : Screen
+    data object Settings : Screen
 }
 
 /** Dashboard first; the camera, the list and receipts open from it, and Back returns to where you came from. */
 @Composable
 fun AppRoot(app: ExpenseApp) {
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Dashboard)) }
-    var showSettings by remember { mutableStateOf(app.geminiKey.get() == null) }
     var detail by remember { mutableStateOf<Expense?>(null) }
     var editing by remember { mutableStateOf<Expense?>(null) }
     var splitting by remember { mutableStateOf<Expense?>(null) }
     var adding by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     val data by app.data.collectAsStateWithLifecycle()
+    val setUp by app.setUp.collectAsStateWithLifecycle()
+    when (setUp) {
+        null -> return            // still asking the database
+        false -> { SetupScreen(app); return }
+        true -> {}
+    }
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -168,11 +171,12 @@ fun AppRoot(app: ExpenseApp) {
             onAdd = { adding = true },
             onOpenList = { m, c -> push(Screen.All(m, c)) },
             onOpenExpense = openExpense,
-            onSettings = { showSettings = true },
+            onSettings = { push(Screen.Settings) },
         )
         Screen.Camera -> CaptureScreen(app, onBack = { pop() })
         is Screen.All -> ExpenseListScreen(app, screen.month, screen.category, onBack = { pop() }, onOpenExpense = openExpense)
         is Screen.Receipt -> ReceiptScreen(app, screen.expense, onBack = { pop() })
+        Screen.Settings -> SettingsScreen(app, onBack = { pop() })
     }
 
     detail?.let { e ->
@@ -202,7 +206,6 @@ fun AppRoot(app: ExpenseApp) {
     toast?.let { msg ->
         AlertDialog(onDismissRequest = { toast = null }, confirmButton = { TextButton(onClick = { toast = null }) { Text("OK") } }, text = { Text(msg) })
     }
-    if (showSettings) SettingsDialog(app, onDone = { showSettings = false })
 }
 
 @Composable
@@ -317,63 +320,4 @@ private fun RoundButton(icon: String, label: String, onClick: () -> Unit) {
         }
         Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
     }
-}
-
-@Composable
-fun SettingsDialog(app: ExpenseApp, onDone: () -> Unit) {
-    val start = remember { app.config.load() }
-    var gemini by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
-    var url by remember { mutableStateOf(start.serverUrl) }
-    var key by remember { mutableStateOf(start.apiKey) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var testing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-
-    fun save() {
-        app.geminiKey.set(gemini)
-        app.config.update { it.copy(serverUrl = url.trim(), apiKey = key.trim()) }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDone,
-        title = { Text("Settings") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(gemini, { gemini = it }, label = { Text("Gemini API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                Text(
-                    if (gemini.isBlank()) "Receipts are read with your own key. Create one for free at aistudio.google.com/apikey."
-                    else "Key set (${gemini.trim().length} characters), kept encrypted on this phone.",
-                    fontSize = 13.sp, color = Color.Gray,
-                )
-                Text("Old n8n backend (only to import its history)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-                OutlinedTextField(url, { url = it }, label = { Text("n8n address") }, singleLine = true)
-                OutlinedTextField(key, { key = it }, label = { Text("n8n app key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-                status?.let { Text(it, fontSize = 14.sp) }
-            }
-        },
-        confirmButton = { TextButton(onClick = { save(); ReadWorker.enqueue(app); onDone() }) { Text("Save") } },
-        dismissButton = {
-            TextButton(enabled = !testing, onClick = {
-                save()
-                testing = true
-                status = "Testing…"
-                scope.launch {
-                    val lines = mutableListOf<String>()
-                    withContext(Dispatchers.IO) {
-                        if (gemini.isNotBlank()) {
-                            lines += runCatching { app.gemini.check(gemini) }
-                                .fold({ f -> if (f == null) "✓ Gemini key works" else "✗ ${f.message}" }, { "✗ Gemini: ${it.message}" })
-                        }
-                        if (url.isNotBlank() && key.isNotBlank()) {
-                            lines += runCatching { if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy() }
-                                .fold({ "✓ n8n connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ n8n: ${it.message}" })
-                        }
-                    }
-                    status = lines.ifEmpty { listOf("Nothing to test yet") }.joinToString("\n")
-                    testing = false
-                    ReadWorker.enqueue(app)
-                }
-            }) { Text("Test") }
-        },
-    )
 }

@@ -64,7 +64,7 @@ class GeminiRequestsTest {
 
     @Test
     fun `the items request matches the old backend's settings`() {
-        val r = receiptItemsRequest("QUJD", "application/pdf")
+        val r = receiptItemsRequest("QUJD", "application/pdf", TaxRegions.ONTARIO)
         val config = r.obj("generationConfig")
         assertEquals(12000, config["maxOutputTokens"]!!.jsonPrimitive.int)
         assertEquals(1024, config.obj("thinkingConfig")["thinkingBudget"]!!.jsonPrimitive.int)
@@ -74,6 +74,35 @@ class GeminiRequestsTest {
         val prompt = r["contents"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray[1].jsonObject["text"]!!.jsonPrimitive.content
         assertTrue(prompt.startsWith("This is a shopping receipt or invoice from Ontario, Canada."))
         assertTrue("full HST (13%)" in prompt && "only GST (5%" in prompt)
+    }
+
+    @Test
+    fun `Ontario's items prompt is still word for word the n8n one`() {
+        val n8n = javaClass.getResource("/items-prompt-ontario.txt")!!.readText()
+        assertEquals(n8n, itemsPrompt(TaxRegions.ONTARIO))
+    }
+
+    @Test
+    fun `other regions get their own rates in the items prompt`() {
+        val bc = itemsPrompt(TaxRegions.byId("BC")!!)
+        assertTrue("from British Columbia, Canada." in bc)
+        assertTrue("full GST+PST (12%)" in bc && "only GST (5%, e.g. children's clothing, restaurant meals, bicycles)" in bc)
+        assertTrue("\"P = PST 7%\"" in bc)
+        val qc = itemsPrompt(TaxRegions.byId("QC")!!)
+        assertTrue("full GST+QST (14.975%)" in qc && "\"P = QST 9.975%\"" in qc)
+        val ab = itemsPrompt(TaxRegions.byId("AB")!!)
+        assertTrue("\"yes\" if this line is taxed (GST 5%)" in ab)
+        assertFalse("\"gst\" if" in ab)
+        val custom = itemsPrompt(TaxRegions.custom(0.2, 0.0))
+        assertTrue(custom.startsWith("This is a shopping receipt or invoice. List every"))
+        assertFalse("Canad" in custom)
+    }
+
+    @Test
+    fun `without a reduced rate Gemini can't answer gst`() {
+        val r = receiptItemsRequest("QUJD", "image/jpeg", TaxRegions.byId("AB")!!)
+        val taxed = r.obj("generationConfig", "responseSchema", "properties", "items", "items", "properties", "taxed")
+        assertEquals(listOf("yes", "no", "unknown"), taxed["enum"]!!.jsonArray.map { it.jsonPrimitive.content })
     }
 
     @Test

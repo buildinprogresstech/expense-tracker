@@ -115,34 +115,50 @@ fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>,
     return request(receiptMime(mime), base64, FIELDS_PROMPT, schema, maxTokens = 4096, thinkingBudget = null)
 }
 
-/** The item-reading prompt from the n8n Build Gemini Request node, with the region and rates filled in. */
-internal fun itemsPrompt(region: String): String {
-    val hst = pct(Tax.HST.rate)
-    val gst = pct(Tax.GST.rate)
+/**
+ * The item-reading prompt from the n8n Build Gemini Request node, with the region's rates and names filled in.
+ * For Ontario it is word for word the n8n prompt.
+ */
+internal fun itemsPrompt(region: TaxRegion): String {
+    val full = TaxRegion.percent(region.fullRate)
+    val reduced = TaxRegion.percent(region.reducedRate)
+    val from = region.place?.let { "This is a shopping receipt or invoice from $it." } ?: "This is a shopping receipt or invoice."
+    val legend = if (region.place != null) "Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom"
+    else "Receipts often mark taxable lines with a code such as T, a letter or a star, usually explained near the bottom"
+    val example = when {
+        region.fullName == "HST" -> "(e.g. \"H = HST $full\", \"G = GST $reduced\")"
+        region.hasReduced -> "(e.g. \"G = GST $reduced\", \"P = ${region.fullName.substringAfter('+')} ${TaxRegion.percent(region.fullRate - region.reducedRate)}\")"
+        else -> "(e.g. \"T = ${region.fullName} $full\")"
+    }
+    val answers = if (region.hasReduced) {
+        val eg = if (region.reducedExamples.isNotEmpty()) ", e.g. ${region.reducedExamples}" else ""
+        "\"yes\" if this line gets full ${region.fullName} ($full), \"gst\" if it gets only ${region.reducedName} ($reduced$eg), "
+    } else {
+        "\"yes\" if this line is taxed (${region.fullName} $full), "
+    }
     return listOf(
-        "This is a shopping receipt or invoice from $region. List every purchased line item.",
+        "$from List every purchased line item.",
         "Rules:",
         "- name: the item as a person would say it. Expand obvious till abbreviations (e.g. \"ORG BNNA\" -> \"Organic bananas\") and keep the brand when shown. Never invent items.",
         "- price: the final amount charged for that line (quantity x unit price), as a plain number. If a discount, coupon, \"instant savings\" or \"TPD\" line applies to the item right above it, subtract it from that item instead of listing it separately.",
         "- Deposits, environmental/eco fees and bag charges are their own items. A discount for the whole receipt is its own item with a negative price.",
         "- Do NOT list subtotal, tax, total, payment, change, points, balance or savings-summary lines as items.",
-        "- taxed: Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom (e.g. \"H = HST $hst\", \"G = GST $gst\"). Use that legend. \"yes\" if this line gets full HST ($hst), \"gst\" if it gets only GST ($gst, e.g. children's clothing, diapers, car seats, books), \"no\" if the receipt shows such markers and this line has none (or is marked zero-rated/exempt), \"unknown\" if the receipt shows no per-line tax markers at all, or a marker you can't match to a rate.",
+        "- taxed: $legend $example. Use that legend. " + answers +
+            "\"no\" if the receipt shows such markers and this line has none (or is marked zero-rated/exempt), \"unknown\" if the receipt shows no per-line tax markers at all, or a marker you can't match to a rate.",
         "- taxMarkersShown: true if the receipt prints per-line tax markers.",
         "- subtotal: the amount before tax; tax: the sum of all sales-tax lines (HST, GST, PST, QST); total: the full total including tax, before any gift card or store credit payment. Use null when a value is not printed.",
         "- merchant: the store name.",
     ).joinToString("\n")
 }
 
-private fun pct(rate: Double): String = (Math.round(rate * 1000) / 10.0).let { if (it % 1.0 == 0.0) "${it.toInt()}%" else "$it%" }
-
 /** The generateContent body that reads a receipt's line items (parsed by [parseReadItems]). */
-fun receiptItemsRequest(base64: String, mime: String, region: String = "Ontario, Canada"): JsonObject {
+fun receiptItemsRequest(base64: String, mime: String, region: TaxRegion): JsonObject {
     val item = buildJsonObject {
         put("type", "OBJECT")
         putJsonObject("properties") {
             put("name", prop("STRING"))
             put("price", prop("NUMBER"))
-            put("taxed", prop("STRING", enum = listOf("yes", "gst", "no", "unknown")))
+            put("taxed", prop("STRING", enum = if (region.hasReduced) listOf("yes", "gst", "no", "unknown") else listOf("yes", "no", "unknown")))
         }
         put("required", strings("name", "price", "taxed"))
         put("propertyOrdering", strings("name", "price", "taxed"))

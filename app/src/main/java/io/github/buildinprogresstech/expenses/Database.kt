@@ -178,6 +178,15 @@ abstract class ExpenseDao {
     @Query("SELECT value FROM meta WHERE `key` = :key")
     abstract suspend fun meta(key: String): String?
 
+    @Query("SELECT * FROM meta")
+    abstract fun observeMeta(): Flow<List<MetaRow>>
+
+    @Query("SELECT * FROM meta")
+    abstract suspend fun allMeta(): List<MetaRow>
+
+    @Upsert
+    abstract suspend fun setMetas(rows: List<MetaRow>)
+
     @Upsert
     abstract suspend fun setMeta(row: MetaRow)
 }

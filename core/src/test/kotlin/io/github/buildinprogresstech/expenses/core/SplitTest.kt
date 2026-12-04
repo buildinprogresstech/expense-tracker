@@ -9,6 +9,25 @@ import kotlin.test.assertTrue
 
 class SplitTest {
     private val categories = knownCategories(DEFAULT_CATEGORIES, emptyList())
+    private val ON = TaxRegions.ONTARIO
+
+    @Test
+    fun `the full rate is the region's own`() {
+        val items = listOf(SplitItem("Lamp", 100.0, Tax.HST, "Shopping"), SplitItem("Bread", 50.0, Tax.NONE, "Groceries"))
+        val bc = computeSplit(items, "Groceries", total = 162.0, receiptTax = null, region = TaxRegions.byId("BC")!!)
+        assertEquals(listOf(CategoryAmount("Shopping", 112.0)), bc.others)
+        val qc = computeSplit(items, "Groceries", total = 164.98, receiptTax = null, region = TaxRegions.byId("QC")!!)
+        assertEquals(114.98, qc.others.single().amount)
+    }
+
+    @Test
+    fun `in a GST-only region a stored GST answer is the one rate, and the user is asked for GST or no tax`() {
+        val ab = TaxRegions.byId("AB")!!
+        val items = listOf(SplitItem("Book", 20.0, Tax.GST, "Shopping"), SplitItem("Pen", 10.0, null, "Groceries"))
+        val r = computeSplit(items, "Groceries", total = 31.0, receiptTax = null, region = ab)
+        assertEquals(21.0, r.itemAmounts[0])
+        assertEquals(listOf("Pick GST or no tax for 1 item"), r.errors)
+    }
 
     @Test
     fun `GST and HST items share the printed tax exactly`() {
@@ -18,7 +37,7 @@ class SplitTest {
             SplitItem("Tape", 12.99, Tax.HST, "Shopping"),
             SplitItem("Groceries", 40.00, Tax.NONE, "Groceries"),
         )
-        val r = computeSplit(items, "Groceries", total = 73.57, receiptTax = 2.59, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 73.57, receiptTax = 2.59, region = ON, categories = categories)
         assertTrue(r.ok, r.errors.toString())
         assertEquals(listOf(CategoryAmount("Shopping", 33.57)), r.others)
         assertEquals(40.00, r.remainder)
@@ -34,7 +53,7 @@ class SplitTest {
             SplitItem("Shampoo", 20.00, Tax.HST, "Health"),
             SplitItem("Milk", 10.00, Tax.NONE, "Groceries"),
         )
-        val r = computeSplit(items, "Groceries", total = 58.85, receiptTax = null, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 58.85, receiptTax = null, region = ON, categories = categories)
         assertTrue(r.ok, r.errors.toString())
         assertEquals(1.0, r.scale)
         assertFalse(r.scaledToReceipt)
@@ -46,7 +65,7 @@ class SplitTest {
     fun `printed tax is scaled over the taxed items`() {
         // Expected tax 100 x 13 % = 13.00, printed 13.65 -> scale 1.05.
         val items = listOf(SplitItem("Drill", 100.0, Tax.HST, "Home Improvement"), SplitItem("Bread", 5.0, Tax.NONE, "Groceries"))
-        val r = computeSplit(items, "Groceries", total = 118.65, receiptTax = 13.65, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 118.65, receiptTax = 13.65, region = ON, categories = categories)
         assertEquals(1.05, r2(r.scale))
         assertEquals(113.65, r.others.single().amount)
         assertEquals(5.00, r.remainder)
@@ -55,14 +74,14 @@ class SplitTest {
     @Test
     fun `warns when the tax answers are more than 15 percent off`() {
         val items = listOf(SplitItem("A", 100.0, Tax.HST, "Shopping"), SplitItem("B", 50.0, Tax.NONE, "Groceries"))
-        val r = computeSplit(items, "Groceries", total = 155.0, receiptTax = 5.0, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 155.0, receiptTax = 5.0, region = ON, categories = categories)
         assertTrue(r.scaleWarning)
     }
 
     @Test
     fun `refuses a split larger than the receipt`() {
         val items = listOf(SplitItem("TV", 500.0, Tax.NONE, "Shopping"), SplitItem("Milk", 5.0, Tax.NONE, "Groceries"))
-        val r = computeSplit(items, "Groceries", total = 100.0, receiptTax = null, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 100.0, receiptTax = null, region = ON, categories = categories)
         assertFalse(r.ok)
         assertTrue(r.errors.any { "more than the receipt total" in it })
     }
@@ -70,14 +89,14 @@ class SplitTest {
     @Test
     fun `refuses moving everything out of the receipt's category`() {
         val items = listOf(SplitItem("Shirt", 20.0, Tax.NONE, "Shopping"))
-        val r = computeSplit(items, "Groceries", total = 20.0, receiptTax = null, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 20.0, receiptTax = null, region = ON, categories = categories)
         assertTrue(r.errors.any { "Nothing would be left in Groceries" in it })
     }
 
     @Test
     fun `refuses a split category that only holds a discount`() {
         val items = listOf(SplitItem("Coupon", -3.0, Tax.NONE, "Shopping"), SplitItem("Milk", 10.0, Tax.NONE, "Groceries"))
-        val r = computeSplit(items, "Groceries", total = 7.0, receiptTax = null, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 7.0, receiptTax = null, region = ON, categories = categories)
         assertTrue(r.errors.any { it.startsWith("Shopping would be -$3.00") })
     }
 
@@ -89,7 +108,7 @@ class SplitTest {
             SplitItem("Gadget", 10.0, null, "Gizmos"),
             SplitItem("Other gadget", 10.0, null, "Groceries"),
         )
-        val r = computeSplit(items, "Groceries", total = 50.0, receiptTax = null, categories = categories)
+        val r = computeSplit(items, "Groceries", total = 50.0, receiptTax = null, region = ON, categories = categories)
         assertEquals(2, r.unknownTax)
         assertTrue("Every item needs a name" in r.errors)
         assertTrue("An item has no price" in r.errors)
@@ -118,7 +137,7 @@ class SplitTest {
             SplitItem("Tape", 12.99, Tax.HST, "Shopping"),
             SplitItem("Groceries", 40.00, Tax.NONE, "Groceries"),
         )
-        val plan = assertIs<SplitPlan.Ok>(planSplit("app-abc", listOf(receipt), items, receiptTax = 2.59))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-abc", listOf(receipt), items, receiptTax = 2.59, region = ON))
         assertEquals(listOf("app-abc", "app-abc~shopping"), plan.upserts.map { it.fileId })
         assertEquals(40.00, plan.upserts[0].amount)
         val part = plan.upserts[1]
@@ -140,7 +159,7 @@ class SplitTest {
             receipt.copy(fileId = "app-abcd", amount = 5.00), // a different receipt that shares the prefix
         )
         val items = listOf(SplitItem("Everything", 73.57, Tax.NONE, "Groceries"))
-        val plan = assertIs<SplitPlan.Ok>(planSplit("app-abc~shopping", rows, items, receiptTax = null))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-abc~shopping", rows, items, receiptTax = null, region = ON))
         assertEquals(listOf("app-abc"), plan.upserts.map { it.fileId })
         assertEquals(73.57, plan.upserts.single().amount)
         assertEquals(listOf("app-abc~shopping", "app-abc~health"), plan.deleteIds)
@@ -150,9 +169,9 @@ class SplitTest {
     fun `refunds and unknown receipts can't be split`() {
         val refund = receipt.copy(amount = -10.0)
         val items = listOf(SplitItem("x", 1.0, Tax.NONE, "Shopping"))
-        assertIs<SplitPlan.Rejected>(planSplit("app-abc", listOf(refund), items, null))
-        assertIs<SplitPlan.NotFound>(planSplit("app-zzz", listOf(receipt), items, null))
-        assertIs<SplitPlan.Rejected>(planSplit("  ", listOf(receipt), items, null))
+        assertIs<SplitPlan.Rejected>(planSplit("app-abc", listOf(refund), items, null, ON))
+        assertIs<SplitPlan.NotFound>(planSplit("app-zzz", listOf(receipt), items, null, ON))
+        assertIs<SplitPlan.Rejected>(planSplit("  ", listOf(receipt), items, null, ON))
     }
 
     @Test

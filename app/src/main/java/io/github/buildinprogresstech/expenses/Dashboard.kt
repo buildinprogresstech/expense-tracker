@@ -112,6 +112,7 @@ fun DashboardScreen(
     onSettings: () -> Unit,
 ) {
     val data by app.data.collectAsStateWithLifecycle()
+    val settings by app.settings.collectAsStateWithLifecycle()
     val queue by app.queueState.collectAsStateWithLifecycle()
     val (loading, refresh) = rememberRefresher(app)
     val refreshError by app.refreshError.collectAsStateWithLifecycle()
@@ -210,7 +211,7 @@ fun DashboardScreen(
                     if (monthExpenses.isEmpty()) Text(if (loading) "Loading…" else "Nothing logged this month.", color = Muted)
                     monthExpenses.take(6).forEachIndexed { i, e ->
                         if (i > 0) HorizontalDivider(color = Color(0xFFEDEDED))
-                        ExpenseRow(e) { onOpenExpense(e) }
+                        ExpenseRow(e, settings.currency) { onOpenExpense(e) }
                     }
                 }
             }
@@ -256,7 +257,7 @@ private fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal:
 }
 
 @Composable
-fun ExpenseRow(e: Expense, onClick: () -> Unit) {
+fun ExpenseRow(e: Expense, homeCurrency: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp).background(categoryColor(e.category).copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
             Text(categoryEmoji(e.category), fontSize = 18.sp)
@@ -271,7 +272,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(e.amount.money(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Color(0xFF1C1C1C))
-            if (e.currency != "CAD") Text(e.currency, fontSize = 11.sp, color = Amber)
+            if (e.currency != homeCurrency) Text(e.currency, fontSize = 11.sp, color = Amber)
         }
     }
 }
@@ -281,6 +282,7 @@ fun ExpenseRow(e: Expense, onClick: () -> Unit) {
 @Composable
 fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: String?, onBack: () -> Unit, onOpenExpense: (Expense) -> Unit) {
     val data by app.data.collectAsStateWithLifecycle()
+    val settings by app.settings.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var category by rememberSaveable { mutableStateOf(startCategory) }
     var month by rememberSaveable { mutableStateOf(startMonth?.toString()) }
@@ -327,7 +329,7 @@ fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: St
                         Text(shown.filter { it.month == e.month }.sumOf { it.amount }.money(), color = Indigo, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                ExpenseRow(e) { onOpenExpense(e) }
+                ExpenseRow(e, settings.currency) { onOpenExpense(e) }
                 HorizontalDivider(color = Color(0xFFEDEDED))
             }
         }

@@ -37,7 +37,6 @@ class ReceiptReader(
     private val gemini: GeminiClient,
     private val receiptsDir: File,
     private val zone: () -> ZoneId = { ZoneId.systemDefault() },
-    private val defaultCurrency: String = "CAD",
 ) {
     /** The kept receipt file of an expense (photo or PDF), or null when it isn't on the phone. */
     fun storedFile(fileId: String): File? {
@@ -54,7 +53,8 @@ class ReceiptReader(
     @Throws(IOException::class)
     suspend fun read(meta: QueuedReceipt, file: File): ReadOutcome {
         val pdf = meta.mimeType == "application/pdf"
-        val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), defaultCurrency)
+        val currency = repo.settings().currency
+        val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), currency)
         val response = when (val a = gemini.generate(GeminiModels.FIELDS, body)) {
             is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure)
             is GeminiClient.Answer.Ok -> a.body
@@ -62,7 +62,7 @@ class ReceiptReader(
         val fields = parseReceiptFields(response).getOrElse { return ReadOutcome.BadAnswer(it.message ?: "unreadable answer") }
         val fileId = "app-${meta.clientId}"
         val sourceFile = "Expense app ${meta.clientId}." + if (pdf) "pdf" else "jpg"
-        return when (val out = finishReceipt(fileId, fields, capturedDay(meta.takenAt), sourceFile, repo.categoryList(), defaultCurrency)) {
+        return when (val out = finishReceipt(fileId, fields, capturedDay(meta.takenAt), sourceFile, repo.categoryList(), currency)) {
             ReceiptOutcome.Unreadable -> ReadOutcome.Unreadable
             is ReceiptOutcome.Logged -> {
                 receiptsDir.mkdirs()
@@ -85,7 +85,7 @@ class ReceiptReader(
     @Throws(IOException::class)
     suspend fun readItems(baseFileId: String, file: File): ReceiptItems {
         val base = repo.expense(baseFileId) ?: throw IOException("This expense no longer exists")
-        val body = receiptItemsRequest(base64(file), fileType(file))
+        val body = receiptItemsRequest(base64(file), fileType(file), repo.settings().region)
         val response = when (val a = gemini.generate(GeminiModels.ITEMS, body)) {
             is GeminiClient.Answer.Failed -> throw IOException(a.failure.message)
             is GeminiClient.Answer.Ok -> a.body
