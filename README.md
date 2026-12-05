@@ -15,7 +15,7 @@ category and month against budgets, and split one receipt across categories item
 Requirements: JDK 21 and the Android SDK.
 
 ```bash
-./gradlew :core:test      # unit tests
+./gradlew test            # all JVM tests (core and app)
 ./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 
@@ -23,7 +23,7 @@ Requirements: JDK 21 and the Android SDK.
 
 | Module | What |
 |---|---|
-| `core/` | Pure Kotlin rules: split and tax maths, save/delete checks, receipt dates, Gemini parsing. Unit tested. |
+| `core/` | Pure Kotlin rules: split and tax maths, save/delete checks, settings and tax regions, backup format, receipt files and clean-up, receipt dates, Gemini requests and parsing, the old backend's import. Unit tested. |
 | `app/` | The Android app (Jetpack Compose). |
 
 Contributors and AI agents: see [AGENTS.md](AGENTS.md).
