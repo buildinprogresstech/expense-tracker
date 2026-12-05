@@ -51,13 +51,21 @@ data class BackupExpense(
     val sourceFile: String = "",
     val source: String = "",
     val hasReceipt: Boolean = false,
+    /** Home-currency amount, currency, rate and where they came from; see [Expense]. Missing in version 1 backups. */
+    val homeAmount: Double? = null,
+    val homeCurrency: String? = null,
+    val fxRate: Double? = null,
+    val fxSource: String = "",
 ) {
-    fun toExpense() = Expense(fileId, LocalDate.parse(date), merchant, category, amount, currency, paymentMethod, description, sourceFile, source, hasReceipt)
+    fun toExpense() = Expense(
+        fileId, LocalDate.parse(date), merchant, category, amount, currency, paymentMethod, description, sourceFile, source, hasReceipt,
+        homeAmount, homeCurrency, fxRate, fxSource,
+    )
 
     companion object {
         fun of(e: Expense) = BackupExpense(
             e.fileId, e.date.toString(), e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description,
-            e.sourceFile, e.source, e.hasReceipt,
+            e.sourceFile, e.source, e.hasReceipt, e.homeAmount, e.homeCurrency, e.fxRate, e.fxSource,
         )
     }
 }
@@ -92,7 +100,12 @@ data class BackupItem(
 }
 
 const val BACKUP_FORMAT = "expense-tracker-backup"
-const val BACKUP_VERSION = 1
+/**
+ * 2: expenses carry their home amount, rate and its source. Version 1 backups restore as they are (their foreign
+ * rows get a rate fetched again); an app that only knows version 1 refuses a version 2 file instead of silently
+ * dropping the amounts a user typed from a card statement.
+ */
+const val BACKUP_VERSION = 2
 
 /** How many backups are kept in the user's Drive; older ones are deleted after a new one is uploaded. */
 const val BACKUPS_KEPT = 7
@@ -159,6 +172,7 @@ fun checkBackup(b: Backup): List<String> {
         if (e.fileId.isBlank()) errors += "an expense has no id"
         if (runCatching { LocalDate.parse(e.date) }.isFailure) errors += "${e.fileId} has no valid date"
         if (!e.amount.isFinite()) errors += "${e.fileId} has no valid amount"
+        if (e.homeAmount?.isFinite() == false || e.fxRate?.let { !it.isFinite() || it <= 0 } == true) errors += "${e.fileId} has no valid home amount"
     }
     dup("expenses", b.expenses.map { it.fileId })
     dup("budgets", b.budgets.map { it.category })

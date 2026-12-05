@@ -16,6 +16,8 @@ class BackupTest {
             BackupExpense("app-1", "2026-11-30", "Corner Grocer", "Groceries", 38.70, "CAD", "Visa", "weekly shop", "", "app", true),
             BackupExpense("app-1~shopping", "2026-11-30", "Corner Grocer", "Shopping", 11.30, "CAD", source = "app"),
             BackupExpense("manual-7", "2026-11-02", "Bookshop", "Shopping", -12.5, "USD"),
+            BackupExpense("app-3", "2026-11-20", "Ramen Shop", "Dining", 2200.0, "JPY", homeAmount = 20.24, homeCurrency = "CAD", fxRate = 0.0092, fxSource = FX_FETCHED),
+            BackupExpense("app-4", "2026-11-21", "Pho Place", "Dining", 98765.0, "VND", homeAmount = 5.5, homeCurrency = "CAD", fxRate = 5.5 / 98765, fxSource = FX_MANUAL),
         ),
         budgets = listOf(BackupBudget("Groceries", 600.0), BackupBudget("Dining", 0.1 + 0.2)),
         categories = listOf("Groceries", "Shopping", "Pets", "Other"),
@@ -52,6 +54,8 @@ class BackupTest {
     fun `expenses and items convert to and from the core types unchanged`() {
         val e = Expense("app-9", LocalDate.of(2026, 1, 31), "Cafe", "Dining", 4.5, "EUR", "Cash", "latte", "IMG_1.jpg", "app", true)
         assertEquals(e, BackupExpense.of(e).toExpense())
+        val fx = applyRate(Expense("app-8", LocalDate.of(2026, 1, 31), "Ramen", "Dining", 1500.0, "JPY"), "CAD", 0.0092, FX_FETCHED)
+        assertEquals(fx, BackupExpense.of(fx).toExpense())
         val i = SplitItem("Diapers", 24.99, Tax.GST, "Baby", readName = "DIAPR SZ3")
         assertEquals(i, BackupItem.of(i).toSplitItem())
     }
@@ -64,6 +68,24 @@ class BackupTest {
         assertEquals(1, b.expenses.size)
         assertEquals(false, b.expenses[0].hasReceipt)
         assertEquals(emptyList(), b.categories)
+    }
+
+    @Test
+    fun `a version 1 backup, without the home amounts, still restores`() {
+        val text = """{"format":"$BACKUP_FORMAT","version":1,"createdAt":"2026-12-04T03:15:00Z",
+            "expenses":[{"fileId":"app-1","date":"2026-11-30","merchant":"Ramen","category":"Dining","amount":1500.0,"currency":"JPY"}]}"""
+        val b = decodeBackup(gz(text)).getOrThrow()
+        val e = b.expenses.single().toExpense()
+        assertTrue(e.homeAmount == null && e.homeCurrency == null && e.fxRate == null && e.fxSource == "")
+    }
+
+    @Test
+    fun `an impossible home amount or rate is refused`() {
+        val ok = sample.expenses.last()
+        assertTrue(checkBackup(sample.copy(expenses = listOf(ok.copy(fxRate = 0.0)))).isNotEmpty())
+        assertTrue(checkBackup(sample.copy(expenses = listOf(ok.copy(fxRate = -1.0)))).isNotEmpty())
+        assertTrue(checkBackup(sample.copy(expenses = listOf(ok.copy(homeAmount = Double.POSITIVE_INFINITY)))).isNotEmpty())
+        assertEquals(emptyList(), checkBackup(sample.copy(expenses = listOf(ok))))
     }
 
     @Test
@@ -111,7 +133,7 @@ class BackupTest {
     @Test
     fun `the summary tells what a restore brings back`() {
         val s = sample.summary()
-        assertEquals(BackupSummary(Instant.parse("2026-12-04T03:15:00Z"), 3, LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 2)), s)
+        assertEquals(BackupSummary(Instant.parse("2026-12-04T03:15:00Z"), 5, LocalDate.of(2026, 11, 30), LocalDate.of(2026, 11, 2)), s)
     }
 
     // --- file names and keeping the newest ---

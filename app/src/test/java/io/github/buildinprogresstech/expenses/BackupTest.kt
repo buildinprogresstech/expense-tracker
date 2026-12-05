@@ -123,6 +123,25 @@ class BackupTest {
     }
 
     @Test
+    fun foreignAmountsKeepTheirHomeAmountAndWhereItCameFrom() = runTest {
+        fill(phone)
+        val fetched = io.github.buildinprogresstech.expenses.core.applyRate(
+            CoreExpense("app-yen", day, "Ramen Shop", "Dining", 2200.0, "JPY", source = "app"), "CAD", 0.0092, io.github.buildinprogresstech.expenses.core.FX_FETCHED,
+        )
+        phone.addRead(fetched)
+        phone.save(SaveRequest(clientId = "client-pho1", date = "2026-12-01", merchant = "Pho Place", category = "Dining", amount = 98_765.0, currency = "VND", homeAmount = 5.5))
+        phone.save(SaveRequest(clientId = "client-wait", date = "2026-12-01", merchant = "Tea", category = "Dining", amount = 500.0, currency = "THB", homeAmount = null))
+
+        val newPhone = newRepo()
+        newPhone.restore(decodeBackup(encodeBackup(phone.snapshot(now))).getOrThrow())
+        val rows = newPhone.data.first().expenses.associateBy { it.merchant }
+        assertEquals(phone.data.first().expenses.associateBy { it.merchant }, rows)
+        assertEquals(io.github.buildinprogresstech.expenses.core.FX_FETCHED, rows.getValue("Ramen Shop").fxSource)
+        assertEquals(io.github.buildinprogresstech.expenses.core.FX_MANUAL, rows.getValue("Pho Place").fxSource)
+        assertEquals(5.5, rows.getValue("Pho Place").homeAmount!!, 0.0)
+    }
+
+    @Test
     fun backupBookkeepingIsNotInTheBackupAndSurvivesARestore() = runTest {
         fill(phone)
         val b = phone.snapshot(now)
