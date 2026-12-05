@@ -25,6 +25,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -229,6 +230,7 @@ fun RegionEditor(app: ExpenseApp) {
     var status by remember { mutableStateOf<String?>(null) }
     var full by remember(settings.customFullRate) { mutableStateOf(pct(settings.customFullRate)) }
     var reduced by remember(settings.customReducedRate) { mutableStateOf(pct(settings.customReducedRate)) }
+    var name by remember(settings.customRegionName) { mutableStateOf(settings.customRegionName) }
 
     fun save(next: AppSettings) = scope.launch {
         status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" })
@@ -239,28 +241,45 @@ fun RegionEditor(app: ExpenseApp) {
             Text("${settings.region.name} · ${rateSummary(settings.region)}  ▾", fontSize = 14.sp)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (TaxRegions.all + TaxRegions.custom(settings.customFullRate, settings.customReducedRate)).forEach { r ->
+            TaxRegions.all.forEach { r ->
                 DropdownMenuItem(
                     text = { Text("${r.name} · ${rateSummary(r)}") },
                     onClick = { open = false; save(settings.copy(regionId = r.id)) },
                 )
             }
+            HorizontalDivider()
+            val other = TaxRegions.custom(settings.customRegionName, settings.customFullRate, settings.customReducedRate)
+            DropdownMenuItem(
+                text = { Text(if (settings.customRegionName.isBlank()) "Other region…" else "${other.name} · ${rateSummary(other)}") },
+                onClick = { open = false; save(settings.copy(regionId = TaxRegions.CUSTOM)) },
+            )
         }
     }
     if (settings.regionId == TaxRegions.CUSTOM) {
+        OutlinedTextField(
+            name, { name = it }, label = { Text("Region (optional, e.g. Washington, USA)") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(full, { full = it }, label = { Text("Tax %") }, singleLine = true, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             OutlinedTextField(reduced, { reduced = it }, label = { Text("Reduced %") }, singleLine = true, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-            TextButton(onClick = {
-                val f = full.replace(',', '.').trim().toDoubleOrNull()
-                val r = reduced.replace(',', '.').trim().ifEmpty { "0" }.toDoubleOrNull()
-                if (f == null || r == null) status = "⚠ Type the rates as numbers, e.g. 8.25"
-                else save(settings.copy(customFullRate = f / 100, customReducedRate = r / 100))
-            }) { Text("Apply") }
         }
-        Text("Reduced: a lower rate some items get; 0 if there is none.", fontSize = 12.sp, color = Muted)
+        val f = full.replace(',', '.').trim().toDoubleOrNull()
+        val r = reduced.replace(',', '.').trim().ifEmpty { "0" }.toDoubleOrNull()
+        val changed = name.trim() != settings.customRegionName || full.trim() != pct(settings.customFullRate) ||
+            reduced.trim() != pct(settings.customReducedRate)
+        if (changed) {
+            TextButton(onClick = {
+                if (f == null || r == null) status = "⚠ Type the rates as numbers, e.g. 8.25"
+                else save(settings.copy(customRegionName = name, customFullRate = f / 100, customReducedRate = r / 100))
+            }) { Text("Save") }
+        }
+        Text(
+            "Used to tell Gemini where the receipt is from. Reduced: a lower rate some items get; leave blank if there is none.",
+            fontSize = 12.sp, color = Muted,
+        )
     }
     Status(status)
 }

@@ -19,6 +19,8 @@ data class TaxRegion(
     val reducedRate: Double = 0.05,
     /** Items that usually get only the reduced rate, as a hint for Gemini. */
     val reducedExamples: String = "children's clothing, books",
+    /** Canadian receipts: Gemini is told about their tax codes. False for the user's own "Other region". */
+    val canadian: Boolean = true,
 ) {
     val hasReduced: Boolean get() = reducedRate > 0 && reducedRate != fullRate
 
@@ -85,12 +87,23 @@ object TaxRegions {
 
     fun byId(id: String?): TaxRegion? = all.firstOrNull { it.id == id }
 
-    /** Rates the user types in, for anywhere else. reduced = 0 means there is no reduced rate. */
-    fun custom(fullRate: Double, reducedRate: Double) = TaxRegion(
-        CUSTOM, "Custom rates", null, "Tax", fullRate, reducedName = "Reduced", reducedRate = reducedRate, reducedExamples = "",
-    )
+    /**
+     * "Other region": a name (optional) and the rates the user types in, for anywhere else. reduced = 0 means there
+     * is no reduced rate. With a name, Gemini is told where the receipt is from; without, it isn't.
+     */
+    fun custom(name: String, fullRate: Double, reducedRate: Double): TaxRegion {
+        val place = name.clean().takeIf { it.isNotEmpty() }
+        return TaxRegion(
+            CUSTOM, place ?: OTHER_NAME, place, "Tax", fullRate, reducedName = "Reduced", reducedRate = reducedRate,
+            reducedExamples = "", canadian = false,
+        )
+    }
+
+    fun custom(fullRate: Double, reducedRate: Double) = custom("", fullRate, reducedRate)
 
     const val CUSTOM = "custom"
+    const val OTHER_NAME = "Other region"
+    const val MAX_NAME = 60
 }
 
 /** The user's settings. Stored as text in the database's meta table ([toMeta] / [settingsFromMeta]). */
@@ -103,9 +116,11 @@ data class AppSettings(
     val photoDays: Int = DEFAULT_PHOTO_DAYS,
     /** The clean-up runs by itself once a day (otherwise only from the button in Settings). */
     val autoPhotoCleanup: Boolean = false,
+    /** What the user calls their "Other region" ("Washington, USA"); empty = no name. */
+    val customRegionName: String = "",
 ) {
     val region: TaxRegion
-        get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customFullRate, customReducedRate)
+        get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customRegionName, customFullRate, customReducedRate)
         else TaxRegions.byId(regionId) ?: TaxRegions.ONTARIO
 
     fun toMeta(): Map<String, String> = mapOf(
@@ -115,9 +130,11 @@ data class AppSettings(
         KEY_CURRENCY to currency,
         KEY_PHOTO_DAYS to photoDays.toString(),
         KEY_AUTO_CLEANUP to autoPhotoCleanup.toString(),
+        KEY_CUSTOM_NAME to customRegionName,
     )
 
     companion object {
+        const val KEY_CUSTOM_NAME = "setting.customRegionName"
         const val KEY_REGION = "setting.taxRegion"
         const val KEY_FULL = "setting.customFullRate"
         const val KEY_REDUCED = "setting.customReducedRate"
@@ -135,9 +152,10 @@ fun settingsFromMeta(meta: Map<String, String>): AppSettings {
     val currency = meta[AppSettings.KEY_CURRENCY]?.takeIf { CURRENCY_CODE.matches(it) } ?: d.currency
     val days = meta[AppSettings.KEY_PHOTO_DAYS]?.toIntOrNull()?.takeIf { it in 0..MAX_PHOTO_DAYS } ?: d.photoDays
     val auto = meta[AppSettings.KEY_AUTO_CLEANUP]?.toBooleanStrictOrNull() ?: d.autoPhotoCleanup
+    val name = meta[AppSettings.KEY_CUSTOM_NAME].clean().take(TaxRegions.MAX_NAME).trim()
     return AppSettings(
         region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency,
-        photoDays = days, autoPhotoCleanup = auto,
+        photoDays = days, autoPhotoCleanup = auto, customRegionName = name,
     )
 }
 
@@ -151,6 +169,7 @@ fun validateSettings(s: AppSettings): List<String> {
     if (s.regionId != TaxRegions.CUSTOM && TaxRegions.byId(s.regionId) == null) errors += "Unknown tax region"
     if (s.photoDays !in 0..MAX_PHOTO_DAYS) errors += "Photos can be kept for at most $MAX_PHOTO_DAYS days"
     if (s.regionId == TaxRegions.CUSTOM) {
+        if (s.customRegionName.clean().length > TaxRegions.MAX_NAME) errors += "The region name can be at most ${TaxRegions.MAX_NAME} characters"
         if (s.customFullRate !in 0.0..MAX_RATE) errors += "The tax rate must be between 0 and 50 %"
         if (s.customReducedRate !in 0.0..MAX_RATE) errors += "The reduced rate must be between 0 and 50 %"
         else if (s.customReducedRate > s.customFullRate) errors += "The reduced rate can't be more than the full rate"
@@ -158,7 +177,7 @@ fun validateSettings(s: AppSettings): List<String> {
     return errors
 }
 
-fun AppSettings.normalized(): AppSettings = copy(currency = currency.clean().uppercase())
+fun AppSettings.normalized(): AppSettings = copy(currency = currency.clean().uppercase(), customRegionName = customRegionName.clean())
 
 /** A change to the category list. */
 sealed interface CategoryEdit {

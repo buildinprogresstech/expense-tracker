@@ -123,7 +123,7 @@ internal fun itemsPrompt(region: TaxRegion): String {
     val full = TaxRegion.percent(region.fullRate)
     val reduced = TaxRegion.percent(region.reducedRate)
     val from = region.place?.let { "This is a shopping receipt or invoice from $it." } ?: "This is a shopping receipt or invoice."
-    val legend = if (region.place != null) "Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom"
+    val legend = if (region.canadian) "Canadian receipts mark taxable lines with a code such as H, HST, T, G, P, a letter or a star, usually explained near the bottom"
     else "Receipts often mark taxable lines with a code such as T, a letter or a star, usually explained near the bottom"
     val example = when {
         region.fullName == "HST" -> "(e.g. \"H = HST $full\", \"G = GST $reduced\")"

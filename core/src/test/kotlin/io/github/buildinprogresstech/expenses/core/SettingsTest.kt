@@ -3,6 +3,7 @@ package io.github.buildinprogresstech.expenses.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SettingsTest {
@@ -44,6 +45,42 @@ class SettingsTest {
         assertEquals(s, settingsFromMeta(s.toMeta()))
         assertEquals(AppSettings(photoDays = 90), settingsFromMeta(AppSettings(photoDays = 90).toMeta()))
         assertEquals(TaxRegions.custom(0.2, 0.07), s.region)
+    }
+
+    @Test
+    fun `the other region's name survives the meta table`() {
+        val s = AppSettings(TaxRegions.CUSTOM, 0.1025, 0.0, "USD", customRegionName = "Washington, USA")
+        assertEquals(s, settingsFromMeta(s.toMeta()))
+        assertEquals("Washington, USA", s.region.name)
+        assertEquals("Washington, USA", s.region.place)
+        assertFalse(s.region.canadian)
+        // an old install has no such key
+        assertEquals("", settingsFromMeta(AppSettings(TaxRegions.CUSTOM).toMeta() - AppSettings.KEY_CUSTOM_NAME).customRegionName)
+    }
+
+    @Test
+    fun `an unnamed other region is called Other region and has no place`() {
+        val r = AppSettings(TaxRegions.CUSTOM).region
+        assertEquals("Other region", r.name)
+        assertNull(r.place)
+        assertFalse(r.canadian)
+        assertTrue(TaxRegions.all.all { it.canadian })
+    }
+
+    @Test
+    fun `the other region's name is trimmed and at most 60 characters`() {
+        assertEquals("Washington, USA", AppSettings(customRegionName = "  Washington,   USA ").normalized().customRegionName)
+        val long = "x".repeat(61)
+        assertEquals(
+            listOf("The region name can be at most 60 characters"),
+            validateSettings(AppSettings(TaxRegions.CUSTOM, customRegionName = long)),
+        )
+        assertEquals(emptyList(), validateSettings(AppSettings(TaxRegions.CUSTOM, customRegionName = "x".repeat(60))))
+        // a listed region ignores the name
+        assertEquals(emptyList(), validateSettings(AppSettings(regionId = "ON", customRegionName = long)))
+        // a too-long saved name is cut, not lost
+        val loaded = settingsFromMeta(mapOf(AppSettings.KEY_CUSTOM_NAME to long))
+        assertEquals(60, loaded.customRegionName.length)
     }
 
     @Test

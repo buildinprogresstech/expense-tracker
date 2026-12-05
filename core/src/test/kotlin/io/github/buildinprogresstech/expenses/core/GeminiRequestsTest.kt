@@ -99,6 +99,13 @@ class GeminiRequestsTest {
     }
 
     @Test
+    fun `a named other region tells Gemini where the receipt is from, not that it's Canadian`() {
+        val named = itemsPrompt(TaxRegions.custom("Washington, USA", 0.1025, 0.0))
+        assertTrue("from Washington, USA." in named)
+        assertFalse("Canad" in named)
+    }
+
+    @Test
     fun `without a reduced rate Gemini can't answer gst`() {
         val r = receiptItemsRequest("QUJD", "image/jpeg", TaxRegions.byId("AB")!!)
         val taxed = r.obj("generationConfig", "responseSchema", "properties", "items", "items", "properties", "taxed")
