@@ -96,16 +96,18 @@ fun receiptMime(mime: String?): String {
  * The generateContent body that reads a receipt's fields (merchant, date, category, amount, return, currency,
  * payment, description). [categories] are the user's; [defaultCurrency] is used when none is printed.
  */
-fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String): JsonObject {
+fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String, timeZone: String? = null): JsonObject {
+    // Where the phone is gives a hint for receipts that show no currency; the receipt itself still wins.
+    val zoneHint = timeZone?.takeIf { it.isNotBlank() }?.let { " The phone's time zone is $it, so a receipt with no currency printed was probably paid in that region's currency, if it differs from $defaultCurrency." } ?: ""
     val schema = buildJsonObject {
         put("type", "OBJECT")
         putJsonObject("properties") {
-            put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date.", nullable = true))
+            put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date. Always write the year in the Gregorian calendar (e.g. 2026, never a Buddhist-era or other calendar year such as 2569).", nullable = true))
             put("merchant", prop("STRING", "Name of the store, restaurant, or vendor"))
             put("category", prop("STRING", categoryDescription(categories), enum = categories))
             put("amount", prop("NUMBER", "Total amount paid, as a plain positive number with no currency symbol. Use the full total including taxes BEFORE any gift card, store credit or rewards points were applied (those are payment methods, not discounts), e.g. if the total was 35.41 and a gift card covered 21.21, amount is 35.41, not 14.20. For a return or refund, the total refunded, also as a positive number."))
             put("isReturn", prop("BOOLEAN", "true if this is a return or refund receipt (money given back to the customer, e.g. RETURN/REFUND printed, or a negative total); false for a normal purchase. Paying for a purchase with a gift card or store credit is still a normal purchase (false)."))
-            put("currency", prop("STRING", "Default to $defaultCurrency. Only use a different 3-letter currency code (e.g. USD, EUR, GBP) if the receipt explicitly states or clearly shows a different currency."))
+            put("currency", prop("STRING", "Default to $defaultCurrency. Only use a different 3-letter currency code (e.g. USD, EUR, GBP) if the receipt explicitly states or clearly shows a different currency.$zoneHint"))
             put("paymentMethod", prop("STRING", "Payment method used, e.g. Cash, Visa, Mastercard, Debit Card. If a gift card or store credit covered part of it, give the split, e.g. \"Gift card \$21.21 + Visa \$14.20\". Use \"Unknown\" if not shown."))
             put("description", prop("STRING", "Short one-line summary of what was purchased (or, for a return, what was returned)"))
         }

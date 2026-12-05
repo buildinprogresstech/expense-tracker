@@ -49,7 +49,7 @@ class ReceiptReader(
     suspend fun read(meta: QueuedReceipt, file: File): ReadOutcome {
         val pdf = meta.mimeType == "application/pdf"
         val currency = repo.settings().currency
-        val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), currency)
+        val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), currency, zone().id)
         val response = when (val a = gemini.generate(GeminiModels.FIELDS, body)) {
             is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure)
             is GeminiClient.Answer.Ok -> a.body

@@ -48,6 +48,15 @@ class GeminiRequestsTest {
     }
 
     @Test
+    fun `the time zone is a hint for the currency and dates are Gregorian`() {
+        fun props(zone: String?) = receiptFieldsRequest("QUJD", "image/jpeg", listOf("Other"), "CAD", zone).obj("generationConfig", "responseSchema", "properties")
+        val withZone = props("Asia/Tokyo").obj("currency")["description"]!!.jsonPrimitive.content
+        assertTrue("Asia/Tokyo" in withZone && withZone.startsWith("Default to CAD."))
+        assertFalse("time zone" in props(null).obj("currency")["description"]!!.jsonPrimitive.content)
+        assertTrue("Gregorian" in props(null).obj("date")["description"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `the Home Improvement guidance is only given when that category exists`() {
         assertTrue("Home Depot" in categoryDescription(DEFAULT_CATEGORIES))
         assertFalse("Home Depot" in categoryDescription(listOf("Groceries", "Other")))
