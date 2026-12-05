@@ -77,7 +77,7 @@ private fun ScanRow(app: ExpenseApp, s: Scan, dark: Boolean, onOpen: (Scan) -> U
         ScanState.SENT -> Triple(what, "Sent to n8n", Muted)
         ScanState.LOGGED -> Triple(
             "${categoryEmoji(s.category)} ${s.merchant.ifBlank { "Logged" }}",
-            "✓ " + listOf(s.amount.toDoubleOrNull()?.money() ?: s.amount, s.category, s.date).filter { it.isNotBlank() }.joinToString(" · "),
+            "✓ " + listOf(s.amount.toDoubleOrNull()?.money() ?: s.amount /* older scans stored a plain number; newer ones the formatted text */, s.category, s.date).filter { it.isNotBlank() }.joinToString(" · "),
             Green,
         )
         ScanState.UNREADABLE -> Triple(what, "⚠ Couldn't read it: retake, or add it by hand", Red)

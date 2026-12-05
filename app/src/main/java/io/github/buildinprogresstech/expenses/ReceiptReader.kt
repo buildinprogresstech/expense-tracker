@@ -20,7 +20,8 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
 /** What became of one scanned receipt. */
 sealed interface ReadOutcome {
     /** Stored (or already stored by an earlier, interrupted run). */
-    data class Logged(val expense: CoreExpense, val dateNote: String) : ReadOutcome
+    /** [amountText] is the amount as the user sees it, in the receipt's currency, formatted against the home currency this read used. */
+    data class Logged(val expense: CoreExpense, val dateNote: String, val amountText: String) : ReadOutcome
     /** Gemini found no merchant or no amount: nothing is stored. */
     data object Unreadable : ReadOutcome
     data class Failed(val failure: GeminiFailure) : ReadOutcome
@@ -64,7 +65,8 @@ class ReceiptReader(
                 // its own copy until this returns.
                 store.save(fileId, file, pdf, clock())
                 repo.addRead(out.expense)
-                ReadOutcome.Logged(repo.expense(fileId) ?: out.expense, out.dateNote)
+                val logged = repo.expense(fileId) ?: out.expense
+                ReadOutcome.Logged(logged, out.dateNote, io.github.buildinprogresstech.expenses.core.formatMoney(logged.amount, logged.currency, currency))
             }
         }
     }

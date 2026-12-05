@@ -150,7 +150,7 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     app.queue.remove(file)
                     val e = out.expense
                     app.scans.update(meta.clientId) {
-                        it.copy(state = ScanState.LOGGED, merchant = e.merchant, category = e.category, amount = io.github.buildinprogresstech.expenses.core.formatMoney(e.amount, e.currency, app.settings.value.currency),
+                        it.copy(state = ScanState.LOGGED, merchant = e.merchant, category = e.category, amount = out.amountText,
                             date = e.date.toString(), detail = out.dateNote)
                     }
                     app.onRead()

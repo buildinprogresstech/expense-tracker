@@ -130,6 +130,15 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun theScanRowTextUsesTheReceiptsCurrencyAgainstTheHomeOne() = runTest {
+        // Home is CAD (the default): a yen receipt reads as yen, a home receipt keeps the dollar look.
+        server.enqueue(answer(groceries.replace("42.17", "2530").replace("\"CAD\"", "\"JPY\"")))
+        assertEquals("¥2,530", (reader.read(meta, photo()) as ReadOutcome.Logged).amountText)
+        server.enqueue(answer(groceries.replace("42.17", "1234.5")))
+        assertEquals("$1,234.50", (reader.read(meta.copy(clientId = "other-scan-1"), photo()) as ReadOutcome.Logged).amountText)
+    }
+
+    @Test
     fun theCaptureDayIsTheUsersDayNotUtc() = runTest {
         // Taken 23:30 in Toronto on Nov 30 (04:30 UTC on Dec 1). Dec 25 is in the future and can't be swapped, so the
         // capture day is used: Nov 30 in Toronto, not Dec 1 in UTC.
