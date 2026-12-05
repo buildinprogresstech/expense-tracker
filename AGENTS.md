@@ -82,11 +82,17 @@ when a committed schema file changes, which means the database changed without a
 2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
-5. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
-   (tried on a real phone with a Google account: connect and first backup work)
-6. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
-   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone)
-7. Compose UI tests (Robolectric; setup screen and Backups section done, incl. restore and disconnect; Maestro flows in `.maestro/` done), Gemini evaluation on synthetic receipts (fields done: `eval/`; line items not yet)
+5. Preview-first UI: shared theme, made-up sample data, `@Preview`s, Roborazzi PNGs (not started)
+6. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
+   (tried on a real phone with a Google account: connect and first backup work; restore on a real phone not yet tried)
+7. Travel: foreign currencies converted to home (ECB rates), the phone's time zone as a currency hint, split by share for foreign receipts
+8. Tax region "Other region" with a name and its own rates
+9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
+10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet)
+11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields (`eval/`). Left: line-item evaluation, synthetic JPY/THB/VND receipts, screenshot verification (needs step 5)
+
+The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 
 ## Maestro flows
 
