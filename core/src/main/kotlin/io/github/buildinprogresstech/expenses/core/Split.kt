@@ -140,8 +140,9 @@ fun planSplit(
 
     val namesByCat = items.groupBy { categories[it.category.clean().lowercase()] ?: it.category }
         .mapValues { (_, l) -> l.map { it.name.clean() } }
+    val noFx = base.copy(homeAmount = null, homeCurrency = null, fxRate = null, fxSource = "")
     val splitRows = result.others.map { o ->
-        base.copy(
+        noFx.copy(
             fileId = baseId + Expense.SPLIT_SEPARATOR + categorySlug(o.category),
             category = o.category,
             amount = o.amount,
@@ -150,5 +151,20 @@ fun planSplit(
     }
     val keep = splitRows.map { it.fileId }.toSet()
     val stale = group.map { it.fileId }.filter { it !in keep }
-    return SplitPlan.Ok(listOf(base.copy(amount = result.remainder)) + splitRows, stale, result)
+    val rows = listOf(noFx.copy(amount = result.remainder)) + splitRows
+    return SplitPlan.Ok(shareHomeAmount(base, group, total, rows), stale, result)
+}
+
+/**
+ * A foreign receipt that already has its home amount keeps it when split: the home total (the receipt's rows
+ * together) is shared between the new rows in proportion to their amounts, and they add up to it. Without a home
+ * amount on every row (or in different currencies) the new rows start with none and wait for a rate.
+ */
+private fun shareHomeAmount(base: Expense, group: List<Expense>, total: Double, rows: List<Expense>): List<Expense> {
+    val all = listOf(base) + group
+    val home = base.homeCurrency ?: return rows
+    if (all.any { it.homeCurrency != home || it.homeAmount == null }) return rows
+    val homeTotal = r2(all.sumOf { it.homeAmount!! })
+    if (homeTotal <= 0) return rows
+    return convertSplit(rows, home, homeTotal / total, base.fxSource)
 }

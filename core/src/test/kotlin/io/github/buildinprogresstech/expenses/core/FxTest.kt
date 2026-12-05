@@ -180,3 +180,48 @@ class FxRateTextTest {
         assertEquals("1 VND = 0.000054 CAD", fxRateLine("VND", 0.000054, "CAD"))
     }
 }
+
+class TypedRateChangeTest {
+    private val d = LocalDate.of(2026, 11, 21)
+    private val vnd = Expense("v1", d, "Pho", "Dining", 2_500_000.0, "VND")
+    private val typed = applyRate(vnd, "CAD", 0.000054, FX_MANUAL_RATE)
+    private val fetched = applyRate(vnd.copy(fileId = "v2"), "CAD", 0.000055, FX_FETCHED)
+    private val cad = Expense("c1", d, "Cafe", "Dining", 5.0)
+
+    @Test
+    fun `rows converted with a typed rate are redone when it is corrected or removed`() {
+        val rows = listOf(typed, fetched, cad)
+        assertEquals(emptyList(), staleTypedRateRows(rows, AppSettings(fxManual = mapOf("VND" to 0.000054))))
+        val fixed = staleTypedRateRows(rows, AppSettings(fxManual = mapOf("VND" to 0.0000541)))
+        assertEquals(listOf("v1"), fixed.map { it.fileId })
+        assertTrue(needsRate(fixed.single(), "CAD"))
+        assertEquals("", fixed.single().fxSource)
+        assertEquals(listOf("v1"), staleTypedRateRows(rows, AppSettings()).map { it.fileId })
+    }
+
+    @Test
+    fun `fetched rows and typed statement amounts are never touched`() {
+        val statement = vnd.copy(fileId = "v3", homeAmount = 140.0, homeCurrency = "CAD", fxRate = 140.0 / 2_500_000, fxSource = FX_MANUAL)
+        assertEquals(emptyList(), staleTypedRateRows(listOf(fetched, statement), AppSettings()))
+    }
+
+    @Test
+    fun `typed rates typed for the old home currency are dropped when it changes`() {
+        val old = AppSettings(currency = "CAD", fxManual = mapOf("VND" to 0.000054, "USD" to 1.37))
+        // the screen sends back the same rates with the new home currency
+        val same = reconcileFx(old, old.copy(currency = "USD"))
+        assertEquals(emptyMap(), same.fxManual)
+        // a rate typed in the same save is kept
+        val typedNow = reconcileFx(old, old.copy(currency = "EUR", fxManual = old.fxManual + ("THB" to 0.025)))
+        assertEquals(mapOf("THB" to 0.025), typedNow.fxManual)
+        // no change of currency, no change of rates
+        assertEquals(old, reconcileFx(old, old))
+    }
+
+    @Test
+    fun `a typed rate for the new home currency is dropped, not refused`() {
+        val s = AppSettings(currency = "USD", fxManual = mapOf("USD" to 1.37, "VND" to 0.00004)).normalized()
+        assertEquals(mapOf("VND" to 0.00004), s.fxManual)
+        assertEquals(emptyList(), validateSettings(s))
+    }
+}

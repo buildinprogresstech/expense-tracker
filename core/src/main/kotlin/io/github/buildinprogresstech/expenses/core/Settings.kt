@@ -200,7 +200,7 @@ fun validateSettings(s: AppSettings): List<String> {
 fun AppSettings.normalized(): AppSettings = copy(
     currency = currency.clean().uppercase(),
     customRegionName = customRegionName.clean(),
-    fxManual = fxManual.mapKeys { (code, _) -> code.clean().uppercase() },
+    fxManual = (fxManual.mapKeys { (code, _) -> code.clean().uppercase() } - currency.clean().uppercase()),
 )
 
 /** A change to the category list. */

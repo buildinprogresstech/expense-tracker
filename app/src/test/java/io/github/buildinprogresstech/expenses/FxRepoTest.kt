@@ -97,7 +97,7 @@ class FxRepoTest {
         assertEquals(135.0, row("v1").homeAmount)
         assertEquals(FX_MANUAL_RATE, row("v1").fxSource)
         put(jpy("j1", 1500.0))
-        repo.saveSettings(AppSettings(fxManual = mapOf("JPY" to 0.01)))
+        repo.saveSettings(AppSettings(fxManual = mapOf("VND" to 0.000054, "JPY" to 0.01)))
         repo.fillRates(fetch)
         assertEquals(15.0, row("j1").homeAmount)
         assertEquals(emptyList<Any>(), calls)
@@ -151,5 +151,29 @@ class FxRepoTest {
         repo.fillRates(fetch)
         assertEquals("USD", row("j1").homeCurrency)
         assertEquals(10.05, row("j1").homeAmount)
+    }
+
+    @Test
+    fun correctingATypedRateRedoesTheRowsItConverted() = runTest {
+        put(CoreExpense("v1", day, "Pho", "Dining", 2_500_000.0, "VND"))
+        repo.saveSettings(AppSettings(fxManual = mapOf("VND" to 0.54)))
+        repo.fillRates(null)
+        assertEquals(1_350_000.0, row("v1").homeAmount)
+        repo.saveSettings(repo.settings().copy(fxManual = mapOf("VND" to 0.000054)))
+        assertNull(row("v1").homeAmount) // waits again
+        repo.fillRates(null)
+        assertEquals(135.0, row("v1").homeAmount)
+        repo.saveSettings(repo.settings().copy(fxManual = emptyMap()))
+        assertNull(row("v1").homeAmount)
+        assertEquals(1, repo.waitingForRate.first())
+    }
+
+    @Test
+    fun aTypedRateIsForTheHomeCurrencyItWasTypedIn() = runTest {
+        repo.saveSettings(AppSettings(fxManual = mapOf("VND" to 0.000054, "USD" to 1.37)))
+        repo.saveSettings(repo.settings().copy(currency = "USD"))
+        assertEquals(emptyMap<String, Double>(), repo.settings().fxManual)
+        assertNull(db.dao().meta("setting.fx.manual.VND"))
+        assertNull(db.dao().meta("setting.fx.manual.USD"))
     }
 }

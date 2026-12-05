@@ -179,4 +179,50 @@ class SplitTest {
         assertEquals("home-improvement", categorySlug("Home Improvement"))
         assertEquals("kids-stuff", categorySlug(" Kids' Stuff! "))
     }
+
+    // --- a foreign receipt that already has its home amount ---
+
+    private val yen = Expense("app-yen", day, "Don Quijote", "Groceries", 1500.0, "JPY")
+    private val yenItems = listOf(SplitItem("Shirt", 500.0, Tax.NONE, "Shopping"), SplitItem("Snack", 1000.0, Tax.NONE, "Groceries"))
+
+    @Test
+    fun `splitting a converted receipt shares its home amount between the rows`() {
+        val done = applyRate(yen, "CAD", 0.0092, FX_FETCHED)
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(done), yenItems, null, ON))
+        assertEquals(listOf(1000.0, 500.0), plan.upserts.map { it.amount })
+        assertEquals(13.8, r2(plan.upserts.sumOf { it.homeAmount!! }))
+        assertEquals(listOf(9.2, 4.6), plan.upserts.map { it.homeAmount })
+        assertTrue(plan.upserts.all { it.homeCurrency == "CAD" && it.fxSource == FX_FETCHED && it.fxRate == 0.0092 })
+    }
+
+    @Test
+    fun `a typed statement amount is shared too and still adds up`() {
+        val typed = yen.copy(homeAmount = 14.57, homeCurrency = "CAD", fxRate = 14.57 / 1500, fxSource = FX_MANUAL)
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(typed), yenItems, null, ON))
+        assertEquals(14.57, r2(plan.upserts.sumOf { it.homeAmount!! }))
+        assertTrue(plan.upserts.all { it.fxSource == FX_MANUAL })
+    }
+
+    @Test
+    fun `a receipt without a home amount splits without one`() {
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(yen), yenItems, null, ON))
+        assertTrue(plan.upserts.all { it.homeAmount == null && it.homeCurrency == null && it.fxRate == null && it.fxSource == "" })
+    }
+
+    @Test
+    fun `a split that is split again keeps the total`() {
+        val done = applyRate(yen, "CAD", 0.0092, FX_FETCHED)
+        val first = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(done), yenItems, null, ON)).upserts
+        val again = listOf(SplitItem("Shirt", 700.0, Tax.NONE, "Shopping"), SplitItem("Snack", 800.0, Tax.NONE, "Groceries"))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", first, again, null, ON))
+        assertEquals(listOf(800.0, 700.0), plan.upserts.map { it.amount })
+        assertEquals(13.8, r2(plan.upserts.sumOf { it.homeAmount!! }))
+    }
+
+    @Test
+    fun `if a row of the receipt has no home amount none is kept`() {
+        val rows = listOf(applyRate(yen.copy(amount = 1000.0), "CAD", 0.0092, FX_FETCHED), yen.copy(fileId = "app-yen~shopping", amount = 500.0))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", rows, yenItems, null, ON))
+        assertTrue(plan.upserts.all { it.homeAmount == null && it.fxSource == "" })
+    }
 }

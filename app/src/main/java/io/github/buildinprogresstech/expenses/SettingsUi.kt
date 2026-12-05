@@ -330,7 +330,11 @@ fun FxEditor(app: ExpenseApp) {
     FxContent(settings, used, waiting, status, { status = it }) { next ->
         scope.launch {
             status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" })
-            if (status == null) FxWorker.enqueue(app)
+            if (status == null) {
+                // A typed rate needs no network: use it now, and let the worker fetch the rest.
+                withContext(Dispatchers.IO) { runCatching { app.expenses.fillRates(null) } }
+                FxWorker.enqueue(app)
+            }
         }
     }
 }
@@ -386,6 +390,7 @@ fun FxContent(settings: AppSettings, used: List<String>, waiting: Int, status: S
             val r = parseFxRate(rate)
             when {
                 code.length != 3 -> onStatus("⚠ Type the 3-letter currency code, like VND")
+                code == settings.currency -> onStatus("⚠ $code is your own currency, it needs no rate")
                 r == null -> onStatus("⚠ Type the rate as a number above 0, e.g. 0.000054")
                 else -> { save(settings.copy(fxManual = settings.fxManual + (code to r))); code = ""; rate = "" }
             }

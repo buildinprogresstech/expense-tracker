@@ -17,6 +17,8 @@ import io.github.buildinprogresstech.expenses.core.FX_MANUAL_RATE
 import io.github.buildinprogresstech.expenses.core.FxQuote
 import io.github.buildinprogresstech.expenses.core.fillRates
 import io.github.buildinprogresstech.expenses.core.needsRate
+import io.github.buildinprogresstech.expenses.core.reconcileFx
+import io.github.buildinprogresstech.expenses.core.staleTypedRateRows
 import io.github.buildinprogresstech.expenses.core.SaveDecision
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
@@ -105,10 +107,12 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
 
     /** Saves settings after :core's checks; throws with the reasons they were refused. */
     suspend fun saveSettings(s: AppSettings) {
-        val n = s.normalized()
+        val n = reconcileFx(settings(), s.normalized())
         val errors = validateSettings(n)
         if (errors.isNotEmpty()) throw IOException(errors.joinToString("\n"))
         db.withTransaction {
+            // Rows converted with a typed rate that was corrected or removed wait for a rate again.
+            dao.upsert(staleTypedRateRows(dao.expenses().map { it.toCore() }, n).map(ExpenseRow::of))
             // A manual rate the user removed is gone from the settings, so its key goes too.
             dao.deleteMetaLikeExcept(AppSettings.KEY_FX_MANUAL + "%", n.fxManual.keys.map { AppSettings.KEY_FX_MANUAL + it })
             dao.setMetas(n.toMeta().map { (k, v) -> MetaRow(k, v) })

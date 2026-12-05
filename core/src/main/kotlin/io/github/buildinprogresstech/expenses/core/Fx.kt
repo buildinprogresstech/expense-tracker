@@ -73,3 +73,21 @@ fun fxRateText(rate: Double): String = java.math.BigDecimal(rate.toString()).str
 
 /** "1 VND = 0.000054 CAD". */
 fun fxRateLine(currency: String, rate: Double, home: String): String = "1 $currency = ${fxRateText(rate)} $home"
+
+/**
+ * Settings as they should be saved after changing from [old]. Typed rates are "1 unit = n home currency", so when the
+ * home currency changes, the rates the screen sent back unchanged were typed for the old one and are dropped; a rate
+ * typed in the same save is kept. A rate for the home currency itself means nothing and is dropped too.
+ */
+fun reconcileFx(old: AppSettings, new: AppSettings): AppSettings {
+    val kept = if (new.currency == old.currency) new.fxManual else new.fxManual.filter { (code, rate) -> old.fxManual[code] != rate }
+    return new.copy(fxManual = kept - new.currency)
+}
+
+/**
+ * The converted rows whose typed rate was removed or changed in [s]: the same rows with the conversion cleared, so
+ * they wait for a rate again (a corrected rate then applies to them). Fetched rows and typed statement amounts stay.
+ */
+fun staleTypedRateRows(rows: List<Expense>, s: AppSettings): List<Expense> =
+    rows.filter { it.fxSource == FX_MANUAL_RATE && s.fxManual[it.currency] != it.fxRate }
+        .map { it.copy(homeAmount = null, homeCurrency = null, fxRate = null, fxSource = "") }
