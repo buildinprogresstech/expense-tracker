@@ -65,7 +65,7 @@ fun ReceiptScreen(app: ExpenseApp, expense: Expense, onBack: () -> Unit) {
     } else "No receipt file for this expense."
     ReceiptViewer(
         key = expense.fileId,
-        title = "${expense.merchant} · ${expense.amount.money()}",
+        title = "${expense.merchant} · ${expense.amountText(settings.currency)}",
         subtitle = expense.date.toString(),
         missing = missing,
         load = { app.receiptFile(expense.fileId) },

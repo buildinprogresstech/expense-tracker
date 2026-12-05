@@ -34,6 +34,8 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import io.github.buildinprogresstech.expenses.core.FX_MANUAL
+import io.github.buildinprogresstech.expenses.core.spendTotal
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -122,10 +124,12 @@ fun DashboardScreen(
     val ym = YearMonth.parse(month)
     var pie by rememberSaveable { mutableStateOf(false) }
 
-    val spend = remember(data, ym) { monthSpend(data, ym) }
+    val home = settings.currency
+    val spend = remember(data, ym, home) { monthSpend(data, ym, home) }
     val total = spend.sumOf { it.spent }
     val budget = data.budgets.values.sum()
-    val prevTotal = remember(data, ym) { data.expenses.filter { it.month == ym.minusMonths(1) }.sumOf { it.amount } }
+    val prevTotal = remember(data, ym, home) { spendTotal(data.expenses.filter { it.month == ym.minusMonths(1) }.map { it.toCore() }, home) }
+    val waiting = remember(data, home) { data.expenses.count { it.waiting(home) } }
     val monthExpenses = remember(data, ym) { data.expenses.filter { it.month == ym }.sortedByDescending { it.date } }
     // Up to 12 months, starting at the first month with data (at least 6 bars so they don't get too wide).
     val months = remember(data) {
@@ -188,6 +192,8 @@ fun DashboardScreen(
 
             item { SummaryCard(ym, total, budget, prevTotal, monthExpenses.size) }
 
+            if (waiting > 0) item { WaitingNote(waiting, onSettings) }
+
             item {
                 SectionCard("By category", action = {
                     SingleChoiceSegmentedButtonRow {
@@ -201,7 +207,7 @@ fun DashboardScreen(
 
             item {
                 SectionCard("By month") {
-                    TrendChart(data, months, ym) { month = it.toString() }
+                    TrendChart(data, months, ym, home) { month = it.toString() }
                     if (budget > 0) Text("Dashed line: total monthly budget ${budget.money()}", fontSize = 11.sp, color = Muted)
                 }
             }
@@ -258,6 +264,19 @@ internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal
     }
 }
 
+/** Foreign expenses that aren't in the totals yet because no exchange rate is known. */
+@Composable
+fun WaitingNote(count: Int, onSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onSettings).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            (if (count == 1) "1 expense is" else "$count expenses are") + " waiting for a rate, not counted yet.",
+            fontSize = 12.sp, color = Amber, modifier = Modifier.weight(1f),
+        )
+        Text("Set rates ›", fontSize = 12.sp, color = Indigo, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** An expense in a list: its own amount, and for another currency what it counts as at home (or that it waits for a rate). */
 @Composable
 fun ExpenseRow(e: Expense, homeCurrency: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -273,8 +292,12 @@ fun ExpenseRow(e: Expense, homeCurrency: String, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(e.amount.money(), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Color(0xFF1C1C1C))
-            if (e.currency != homeCurrency) Text(e.currency, fontSize = 11.sp, color = Amber)
+            Text(e.amountText(homeCurrency), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Color(0xFF1C1C1C))
+            if (!e.currency.equals(homeCurrency, ignoreCase = true)) {
+                val home = e.spend(homeCurrency)
+                if (home == null) Text("rate pending", fontSize = 11.sp, color = Amber)
+                else Text((if (e.fxSource == FX_MANUAL) "" else "≈ ") + home.money(), fontSize = 11.sp, color = Muted)
+            }
         }
     }
 }
@@ -304,7 +327,12 @@ fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: St
                 title = {
                     Column {
                         Text("All expenses", fontWeight = FontWeight.Bold)
-                        Text("${shown.size} shown · ${shown.sumOf { it.amount }.money()}", fontSize = 12.sp, color = Muted)
+                        val waiting = shown.count { it.waiting(settings.currency) }
+                        Text(
+                            "${shown.size} shown · ${spendTotal(shown.map { it.toCore() }, settings.currency).money()}" +
+                                (if (waiting > 0) " · $waiting waiting for a rate" else ""),
+                            fontSize = 12.sp, color = Muted,
+                        )
                     }
                 },
             )
@@ -328,7 +356,7 @@ fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: St
                 if (i == 0 || shown[i - 1].month != e.month) {
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 2.dp)) {
                         Text(e.month.format(MonthTitle).uppercase(), color = Indigo, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(shown.filter { it.month == e.month }.sumOf { it.amount }.money(), color = Indigo, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(spendTotal(shown.filter { it.month == e.month }.map { it.toCore() }, settings.currency).money(), color = Indigo, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 ExpenseRow(e, settings.currency) { onOpenExpense(e) }

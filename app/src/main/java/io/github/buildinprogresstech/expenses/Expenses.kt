@@ -16,7 +16,9 @@ import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL_RATE
 import io.github.buildinprogresstech.expenses.core.FxQuote
 import io.github.buildinprogresstech.expenses.core.fillRates
+import io.github.buildinprogresstech.expenses.core.formatMoney
 import io.github.buildinprogresstech.expenses.core.needsRate
+import io.github.buildinprogresstech.expenses.core.spendAmount
 import io.github.buildinprogresstech.expenses.core.reconcileFx
 import io.github.buildinprogresstech.expenses.core.staleTypedRateRows
 import io.github.buildinprogresstech.expenses.core.SaveDecision
@@ -54,6 +56,11 @@ data class Expense(
     val fileId: String,
     val source: String,      // app, drive, slack, manual, none
     val hasReceipt: Boolean,
+    /** In [homeCurrency], once an exchange rate is known; see :core's Fx.kt. */
+    val homeAmount: Double? = null,
+    val homeCurrency: String? = null,
+    val fxRate: Double? = null,
+    val fxSource: String = "",
 ) {
     val month: YearMonth get() = YearMonth.from(date)
     val editable get() = fileId.isNotBlank()
@@ -64,11 +71,24 @@ data class Expense(
     val splittable get() = hasReceipt && fileId.isNotBlank() && amount > 0
 
     /** For :core's rules (sourceFile isn't shown, so it's left empty). */
-    fun toCore() = CoreExpense(fileId, date, merchant, category, amount, currency, payment, description, "", source, hasReceipt)
+    fun toCore() = CoreExpense(
+        fileId, date, merchant, category, amount, currency, payment, description, "", source, hasReceipt,
+        homeAmount, homeCurrency, fxRate, fxSource,
+    )
+
+    /** What it counts as in totals, in the [home] currency; null while it waits for an exchange rate. */
+    fun spend(home: String): Double? = spendAmount(toCore(), home)
+
+    /** A foreign expense still waiting for an exchange rate. */
+    fun waiting(home: String): Boolean = needsRate(toCore(), home)
+
+    /** Its own amount in its own currency ("¥15,000"); the home currency looks like "$1,234.50". */
+    fun amountText(home: String): String = formatMoney(amount, currency, home)
 
     companion object {
         fun of(e: CoreExpense) = Expense(
             e.date, e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description, e.fileId, e.source, e.hasReceipt,
+            e.homeAmount, e.homeCurrency, e.fxRate, e.fxSource,
         )
     }
 }
@@ -353,8 +373,9 @@ data class CategorySpend(val category: String, val spent: Double, val budget: Do
     val pct: Double get() = if (budget > 0) spent / budget else 0.0
 }
 
-fun monthSpend(data: ExpenseData, month: YearMonth): List<CategorySpend> {
-    val byCat = data.expenses.filter { it.month == month }.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.amount } }
+/** In the [home] currency; foreign expenses count at their home amount and are left out while they wait for a rate. */
+fun monthSpend(data: ExpenseData, month: YearMonth, home: String): List<CategorySpend> {
+    val byCat = data.expenses.filter { it.month == month }.groupBy { it.category }.mapValues { (_, l) -> l.sumOf { it.spend(home) ?: 0.0 } }
     val cats = (data.budgets.keys + byCat.keys).distinct()
     return cats.map { CategorySpend(it, byCat[it] ?: 0.0, data.budgets[it] ?: 0.0) }
         .filter { it.budget > 0 || it.spent != 0.0 }

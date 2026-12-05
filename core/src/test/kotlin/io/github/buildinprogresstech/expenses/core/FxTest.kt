@@ -225,3 +225,31 @@ class TypedRateChangeTest {
         assertEquals(emptyList(), validateSettings(s))
     }
 }
+
+class SpendTotalTest {
+    private val d = LocalDate.of(2026, 11, 21)
+    private val cad = Expense("c1", d, "Cafe", "Dining", 5.5)
+    private val refund = Expense("c2", d, "Shop", "Shopping", -2.25)
+    private val yen = Expense("j1", d, "Ramen", "Dining", 1500.0, "JPY")
+
+    @Test
+    fun `a waiting foreign row is not counted and is reported`() {
+        val rows = listOf(cad, refund, yen)
+        assertEquals(3.25, spendTotal(rows, "CAD"))
+        assertEquals(1, waitingCount(rows, "CAD"))
+    }
+
+    @Test
+    fun `a converted row counts at its home amount, not its own`() {
+        val rows = listOf(cad, applyRate(yen, "CAD", 0.0092, FX_FETCHED))
+        assertEquals(19.3, spendTotal(rows, "CAD"))
+        assertEquals(0, waitingCount(rows, "CAD"))
+    }
+
+    @Test
+    fun `amounts in an old home currency wait again`() {
+        val rows = listOf(applyRate(yen, "CAD", 0.0092, FX_FETCHED))
+        assertEquals(0.0, spendTotal(rows, "USD"))
+        assertEquals(1, waitingCount(rows, "USD"))
+    }
+}

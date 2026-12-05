@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.fxRateText
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -49,7 +51,7 @@ private val LongDate = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.CA
 /** Everything about one expense, with View receipt and Edit. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExpenseDetailSheet(e: Expense, onViewReceipt: () -> Unit, onEdit: () -> Unit, onSplit: () -> Unit, onDismiss: () -> Unit) {
+fun ExpenseDetailSheet(e: Expense, home: String, onViewReceipt: () -> Unit, onEdit: () -> Unit, onSplit: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -59,12 +61,24 @@ fun ExpenseDetailSheet(e: Expense, onViewReceipt: () -> Unit, onEdit: () -> Unit
                     Text(e.merchant.ifBlank { "Unknown" }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(e.date.format(LongDate), color = Muted, fontSize = 13.sp)
                 }
-                Text(e.amount.money(), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Indigo)
+                Text(e.amountText(home), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Indigo)
             }
             Spacer(Modifier.height(14.dp))
             Field("Category", e.category)
             if (e.amount < 0) Field("Type", "Refund / return (deducted from ${e.category})")
             Field("Currency", e.currency)
+            if (!e.currency.equals(home, ignoreCase = true)) {
+                val counted = e.spend(home)
+                Field(
+                    "Counts as",
+                    if (counted == null) "Waiting for an exchange rate: not in the totals yet (Settings → Exchange rates)"
+                    else counted.money() + when {
+                        e.fxSource == FX_MANUAL -> " (the amount you typed)"
+                        e.fxRate != null -> " (1 ${e.currency} = ${fxRateText(e.fxRate)} $home)"
+                        else -> ""
+                    },
+                )
+            }
             Field("Payment", e.payment.ifBlank { "—" })
             Field("Description", e.description.ifBlank { "—" })
             Field("Source", when (e.source) {

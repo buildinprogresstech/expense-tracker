@@ -1,6 +1,8 @@
 package io.github.buildinprogresstech.expenses
 
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.FX_FETCHED
+import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.TaxRegions
 import java.time.LocalDate
 import java.time.YearMonth
@@ -9,17 +11,25 @@ import java.time.YearMonth
 object SampleData {
     val month: YearMonth = YearMonth.of(2026, 11)
 
-    private fun e(id: String, day: Int, merchant: String, category: String, amount: Double, currency: String = "CAD", receipt: Boolean = false) =
-        Expense(LocalDate.of(2026, 11, day), merchant, category, amount, currency, "Card", "", id, "app", receipt)
+    private fun e(
+        id: String, day: Int, merchant: String, category: String, amount: Double, currency: String = "CAD", receipt: Boolean = false,
+        home: Double? = null, source: String = FX_FETCHED,
+    ) = Expense(
+        LocalDate.of(2026, 11, day), merchant, category, amount, currency, "Card", "", id, "app", receipt,
+        home, if (home != null) "CAD" else null, home?.let { it / amount }, if (home != null) source else "",
+    )
 
     val expenses: List<Expense> = listOf(
         e("s1", 28, "Maple Market", "Groceries", 84.19, receipt = true),
         e("s2", 26, "Corner Cafe", "Dining", 14.75),
         e("s3", 24, "Metro Transit", "Transport", 3.35),
         e("s4", 20, "Northern Hardware", "Home Improvement", 126.40, receipt = true),
-        e("s5", 17, "Harbour Hotel", "Travel", 212.00, "USD"),
+        e("s5", 17, "Harbour Hotel", "Travel", 212.00, "USD", home = 291.50),
         e("s6", 12, "Refund: Pet Store", "Shopping", -18.50),
         e("s7", 5, "Cinema 9", "Entertainment", 31.00),
+        e("s8", 22, "Ichiran Ramen", "Dining", 1500.0, "JPY", home = 13.80),
+        e("s9", 21, "Pho Hanoi", "Dining", 2_500_000.0, "VND"),
+        e("s10", 19, "Night Market", "Shopping", 640.0, "THB", home = 25.00, source = FX_MANUAL),
     )
 
     val data = ExpenseData(
@@ -28,7 +38,7 @@ object SampleData {
         budgets = mapOf("Groceries" to 400.0, "Dining" to 100.0, "Transport" to 80.0, "Home Improvement" to 150.0),
     )
 
-    val spend: List<CategorySpend> = monthSpend(data, month)
+    val spend: List<CategorySpend> = monthSpend(data, month, "CAD")
 
     val queue = QueueState(pending = 2)
     val named = AppSettings(TaxRegions.CUSTOM, 0.1025, 0.0, "USD", customRegionName = "Washington, USA")

@@ -137,6 +137,7 @@ fun AppRoot(app: ExpenseApp) {
     var adding by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     val data by app.data.collectAsStateWithLifecycle()
+    val settings by app.settings.collectAsStateWithLifecycle()
     val setUp by app.setUp.collectAsStateWithLifecycle()
     when (setUp) {
         null -> return            // still asking the database
@@ -171,6 +172,7 @@ fun AppRoot(app: ExpenseApp) {
         val cur = data.expenses.firstOrNull { e.fileId.isNotBlank() && it.fileId == e.fileId } ?: e
         ExpenseDetailSheet(
             cur,
+            home = settings.currency,
             onViewReceipt = { detail = null; push(Screen.Receipt(cur)) },
             onEdit = { detail = null; editing = cur },
             onSplit = { detail = null; splitting = cur },

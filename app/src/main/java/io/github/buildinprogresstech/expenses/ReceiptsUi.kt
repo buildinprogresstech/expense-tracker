@@ -186,7 +186,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
                     val stem = receiptStemOf(t.file.name)
                     val left = daysUntilCleanup(t.file.name, t.file.savedAt, now, settings.photoDays, kept)
                     ReceiptTile(
-                        t, isKept = stem != null && stem in kept, daysLeft = left?.takeIf { it <= CLEANUP_WARNING_DAYS },
+                        t, home = settings.currency, isKept = stem != null && stem in kept, daysLeft = left?.takeIf { it <= CLEANUP_WARNING_DAYS },
                         isSelected = t.file.name in selected,
                         modifier = Modifier.combinedClickable(
                             onClick = {
@@ -223,7 +223,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
 }
 
 @Composable
-private fun ReceiptTile(t: Tile, isKept: Boolean, daysLeft: Long?, isSelected: Boolean, modifier: Modifier) {
+private fun ReceiptTile(t: Tile, home: String, isKept: Boolean, daysLeft: Long?, isSelected: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val thumb by produceState<Bitmap?>(null, t.file.uri) { value = thumbnail(context, t.file, 320) }
     Box(
@@ -241,7 +241,7 @@ private fun ReceiptTile(t: Tile, isKept: Boolean, daysLeft: Long?, isSelected: B
         if (isSelected) Badge("✓", Indigo, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 6.dp, vertical = 4.dp)) {
             Text(
-                t.expense?.let { "${it.merchant} · ${it.amount.money()}" } ?: "Not linked",
+                t.expense?.let { "${it.merchant} · ${it.amountText(home)}" } ?: "Not linked",
                 color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             Text(t.label, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp, maxLines = 1)
@@ -272,7 +272,7 @@ fun GalleryFileScreen(app: ExpenseApp, file: ReceiptFile, onBack: () -> Unit, on
 
     ReceiptViewer(
         key = file.uri,
-        title = expense?.let { "${it.merchant} · ${it.amount.money()}" } ?: "Not linked to an expense",
+        title = expense?.let { "${it.merchant} · ${it.amountText(app.settings.value.currency)}" } ?: "Not linked to an expense",
         subtitle = note ?: expense?.date?.toString() ?: file.name,
         missing = "This file can't be opened any more.",
         load = { app.localCopy(file) },

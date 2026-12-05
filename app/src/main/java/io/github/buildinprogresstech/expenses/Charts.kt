@@ -151,12 +151,12 @@ fun BudgetBars(spend: List<CategorySpend>, onCategory: (String) -> Unit) {
  * green at or under), and the total monthly budget as a dashed line. Tap a bar to pick that month.
  */
 @Composable
-fun TrendChart(data: ExpenseData, months: List<YearMonth>, selected: YearMonth, onSelect: (YearMonth) -> Unit) {
+fun TrendChart(data: ExpenseData, months: List<YearMonth>, selected: YearMonth, home: String, onSelect: (YearMonth) -> Unit) {
     val measurer = rememberTextMeasurer()
     val budget = data.budgets.values.sum()
     val stacks = months.map { m ->
         data.expenses.filter { it.month == m }.groupBy { it.category }
-            .mapValues { (_, l) -> l.sumOf { it.amount } }.filterValues { it > 0 }
+            .mapValues { (_, l) -> l.sumOf { it.spend(home) ?: 0.0 } }.filterValues { it > 0 }
             .entries.sortedByDescending { it.value }
     }
     val totals = stacks.map { s -> s.sumOf { it.value } }

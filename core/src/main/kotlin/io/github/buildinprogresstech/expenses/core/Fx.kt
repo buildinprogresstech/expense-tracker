@@ -91,3 +91,9 @@ fun reconcileFx(old: AppSettings, new: AppSettings): AppSettings {
 fun staleTypedRateRows(rows: List<Expense>, s: AppSettings): List<Expense> =
     rows.filter { it.fxSource == FX_MANUAL_RATE && s.fxManual[it.currency] != it.fxRate }
         .map { it.copy(homeAmount = null, homeCurrency = null, fxRate = null, fxSource = "") }
+
+/** What [rows] add up to in the [home] currency. Rows still waiting for a rate are left out (see [waitingCount]). */
+fun spendTotal(rows: List<Expense>, home: String): Double = r2(rows.sumOf { spendAmount(it, home) ?: 0.0 })
+
+/** How many of [rows] are foreign and still wait for an exchange rate, so aren't in any total. */
+fun waitingCount(rows: List<Expense>, home: String): Int = rows.count { needsRate(it, home) }
