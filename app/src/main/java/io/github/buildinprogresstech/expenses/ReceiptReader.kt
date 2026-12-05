@@ -77,7 +77,7 @@ class ReceiptReader(
     suspend fun readItems(baseFileId: String, file: File): ReceiptItems {
         val base = repo.expense(baseFileId) ?: throw IOException("This expense no longer exists")
         val settings = repo.settings()
-        val body = receiptItemsRequest(base64(file), fileType(file), settings.region, base.currency, settings.currency)
+        val body = receiptItemsRequest(base64(file), fileType(file), settings.region, base.currency.ifBlank { settings.currency }, settings.currency)
         val response = when (val a = gemini.generate(GeminiModels.ITEMS, body)) {
             is GeminiClient.Answer.Failed -> throw IOException(a.failure.message)
             is GeminiClient.Answer.Ok -> a.body

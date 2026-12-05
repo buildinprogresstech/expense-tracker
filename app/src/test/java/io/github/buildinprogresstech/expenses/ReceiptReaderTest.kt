@@ -228,6 +228,16 @@ class ReceiptReaderTest {
         {"name":"Subtotal","price":0,"taxed":"no"}],"subtotal":7.48,"tax":0.65,"total":8.13}"""
 
     @Test
+    fun aForeignReceiptsItemsAreReadWithTheNeutralPrompt() = runTest {
+        repo.addRead(CoreExpense("app-1", LocalDate.of(2026, 11, 30), "Ramen Shop", "Dining", 2200.0, "JPY", source = "app", hasReceipt = true))
+        server.enqueue(answer(itemsAnswer))
+        reader.readItems("app-1", photo())
+        val sent = server.takeRequest().body!!.utf8()
+        assertTrue("printed in JPY" in sent)
+        assertTrue("HST" !in sent)
+    }
+
+    @Test
     fun lineItemsAreReadOnceAndStored() = runTest {
         repo.addRead(CoreExpense("app-1", LocalDate.of(2026, 11, 30), "Maple Market", "Groceries", 8.13, source = "app", hasReceipt = true))
         server.enqueue(answer(itemsAnswer))

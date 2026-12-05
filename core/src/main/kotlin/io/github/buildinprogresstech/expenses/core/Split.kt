@@ -160,7 +160,11 @@ fun computeShareSplit(
 
     others.filter { it.amount <= 0 }
         .forEach { errors += "${it.category} would be ${fmt(it.amount)}: move its discounts back with their items" }
-    if (splitSum > total + half) {
+    // The items always cover the whole total, so "nothing left" is a question of which categories they are in,
+    // not of rounding dust.
+    if (others.isNotEmpty() && !byCat.containsKey(baseCategory)) {
+        errors += "Nothing would be left in $baseCategory. If the whole receipt is another category, change it with Edit instead"
+    } else if (splitSum > total + half) {
         errors += "The split (${fmt(splitSum)}) is more than the receipt total (${fmt(total)})"
     } else if (others.isNotEmpty() && splitSum >= total - half) {
         errors += "Nothing would be left in $baseCategory. If the whole receipt is another category, change it with Edit instead"
@@ -208,12 +212,13 @@ fun planSplit(
     val base = rows.firstOrNull { it.fileId == baseId } ?: return SplitPlan.NotFound(baseId)
     val group = receiptGroup(baseId, rows).filter { it.fileId != baseId }
     val total = r2(base.amount + group.sumOf { it.amount })
-    if (total <= 0) return SplitPlan.Rejected(listOf("Refunds and \$0 receipts can't be split"))
+    if (total <= 0) return SplitPlan.Rejected(listOf("Refunds and zero receipts can't be split"))
 
     val categories = knownCategories(defaultCategories, rows)
     val baseCategory = base.category.clean().ifEmpty { "Other" }
-    val result = if (home != null && !base.currency.equals(home, ignoreCase = true)) {
-        computeShareSplit(items, baseCategory, total, base.currency, home, categories)
+    val currency = base.currency.ifBlank { home.orEmpty() }
+    val result = if (home != null && !currency.equals(home, ignoreCase = true)) {
+        computeShareSplit(items, baseCategory, total, currency, home, categories)
     } else {
         computeSplit(items, baseCategory, total, receiptTax, region, categories)
     }

@@ -38,3 +38,19 @@ fun amountTooLarge(amount: Double, currency: String, home: String): Boolean =
 
 /** Collapses whitespace (including line breaks and tabs) to single spaces and trims. */
 internal fun String?.clean(): String = (this ?: "").replace(Regex("\\s+"), " ").trim()
+
+/**
+ * A price typed in a field, for [currency]: currency symbols and spaces are ignored; in a currency without decimals
+ * (JPY, KRW, VND) commas are thousands separators ("25,000"); otherwise a lone comma is a decimal comma ("4,50")
+ * and "1,234.50" keeps its point. Rounded to the currency's decimals; null when it isn't a number.
+ */
+fun parsePrice(text: String, currency: String): Double? {
+    var t = text.filter { it.isDigit() || it == '.' || it == ',' || it == '-' }
+    t = when {
+        fractionDigits(currency) == 0 || (',' in t && '.' in t) -> t.replace(",", "")
+        else -> t.replace(',', '.')
+    }
+    val v = t.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    val f = Math.pow(10.0, fractionDigits(currency).toDouble())
+    return round(v * f) / f
+}

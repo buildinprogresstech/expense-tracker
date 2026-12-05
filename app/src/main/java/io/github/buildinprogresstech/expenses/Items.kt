@@ -62,9 +62,9 @@ import io.github.buildinprogresstech.expenses.core.computeShareSplit
 import io.github.buildinprogresstech.expenses.core.computeSplit
 import io.github.buildinprogresstech.expenses.core.formatMoney
 import io.github.buildinprogresstech.expenses.core.fractionDigits
+import io.github.buildinprogresstech.expenses.core.parsePrice
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.round
 
 /** One line of a receipt. tax = null: the receipt doesn't say, so the user has to answer before saving. */
 data class ReceiptItem(val name: String, val readName: String, val price: Double, val tax: Tax?, val category: String) {
@@ -90,7 +90,6 @@ data class ReceiptItems(
     fun money(x: Double): String = formatMoney(x, currency, home)
 }
 
-private fun r2(x: Double) = round(x * 100) / 100.0
 
 /** The split as the screen shows it, worked out by :core's computeSplit (the same maths saveSplit checks). */
 fun splitMath(r: ReceiptItems, items: List<ReceiptItem>, region: TaxRegion): SplitResult =
@@ -167,7 +166,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
                                     onChange = { new -> items[i] = new },
                                     onPrice = { t ->
                                         priceText[i] = t
-                                        items[i] = items[i].copy(price = t.replace(',', '.').replace("$", "").trim().toDoubleOrNull()?.let { p -> r2(p) } ?: 0.0)
+                                        items[i] = items[i].copy(price = parsePrice(t, r.currency) ?: 0.0)
                                     },
                                 )
                             }
@@ -192,7 +191,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
         AlertDialog(
             onDismissRequest = { confirmReread = false },
             title = { Text("Read the receipt again?") },
-            text = { Text("Gemini reads the items again and your names, prices, tax answers and categories are reset here. The current split stays until you save.") },
+            text = { Text("Gemini reads the items again and your names, prices, categories and any tax answers are reset here. The current split stays until you save.") },
             confirmButton = { TextButton(onClick = { confirmReread = false; refresh = true; reload++ }) { Text("Re-read") } },
             dismissButton = { TextButton(onClick = { confirmReread = false }) { Text("Cancel") } },
         )

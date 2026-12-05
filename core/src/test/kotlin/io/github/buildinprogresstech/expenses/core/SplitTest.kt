@@ -270,12 +270,31 @@ class SplitTest {
     }
 
     @Test
-    fun `a share split rounds yen to whole numbers and keeps the total`() {
+    fun `a share split rounds yen to whole numbers`() {
         val items = listOf(SplitItem("A", 333.0, null, "Dining"), SplitItem("B", 333.0, null, "Shopping"), SplitItem("C", 334.0, null, "Dining"))
         val r = computeShareSplit(items, "Dining", 1001.0, "JPY", "CAD")
         assertEquals(333.0, r.others.single().amount)
         assertEquals(668.0, r.remainder)
-        assertEquals(1001.0, r.splitSum + r.remainder)
+    }
+
+    @Test
+    fun `rounding dust is never a reason to keep a row with no items in the receipt's own category`() {
+        // 1000 over three equal items, none in Dining: 333 + 333 + 333 = 999 leaves 1 of dust ...
+        val under = listOf("Shopping", "Travel", "Gifts").map { SplitItem(it, 100.0, null, it) }
+        assertEquals(
+            "Nothing would be left in Dining. If the whole receipt is another category, change it with Edit instead",
+            computeShareSplit(under, "Dining", 1000.0, "JPY", "CAD").errors.single(),
+        )
+        // ... and shares of 333.6 / 333.6 / 332.8 round to 1001, which is not "more than the total" either.
+        val over = listOf(SplitItem("A", 417.0, null, "Shopping"), SplitItem("B", 417.0, null, "Travel"), SplitItem("C", 416.0, null, "Gifts"))
+        assertEquals(
+            "Nothing would be left in Dining. If the whole receipt is another category, change it with Edit instead",
+            computeShareSplit(over, "Dining", 1000.5, "JPY", "CAD").errors.single(),
+        )
+        // With an item in Dining the dust stays there and the rows add up.
+        val ok = computeShareSplit(under + SplitItem("Tea", 100.0, null, "Dining"), "Dining", 1001.0, "JPY", "CAD")
+        assertTrue(ok.ok)
+        assertEquals(1001.0, ok.others.sumOf { it.amount } + ok.remainder)
     }
 
     @Test
@@ -310,5 +329,13 @@ class SplitTest {
         // the same items for a home-currency receipt still need the tax answers
         val cad = usd.copy(currency = "CAD")
         assertIs<SplitPlan.Rejected>(planSplit("app-usd", listOf(cad), items, null, ON, home = "CAD"))
+    }
+
+    @Test
+    fun `a blank currency on the receipt counts as the home currency`() {
+        val cad = Expense("app-b", day, "Shop", "Dining", 22.0, "")
+        val items = listOf(SplitItem("Meal", 10.0, Tax.NONE, "Dining"), SplitItem("Hat", 10.0, Tax.NONE, "Shopping"))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-b", listOf(cad), items, null, ON, home = "CAD"))
+        assertFalse(plan.result.shared)
     }
 }
