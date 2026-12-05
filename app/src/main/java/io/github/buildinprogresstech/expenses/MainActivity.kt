@@ -2,11 +2,9 @@ package io.github.buildinprogresstech.expenses
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,10 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -87,7 +83,9 @@ class MainActivity : ComponentActivity() {
 /** Copies a picked/shared photo or PDF and queues it. Returns a message for the user. */
 suspend fun importUri(context: Context, app: ExpenseApp, uri: Uri): String = withContext(Dispatchers.IO) {
     runCatching {
-        val type = context.contentResolver.getType(uri) ?: "image/jpeg"
+        // Only content from other apps: a file:// or this app's own provider would let a share read the app's private files.
+        if (uri.scheme != "content" || uri.authority?.startsWith(context.packageName) == true) return@runCatching "Only photos and PDFs can be added"
+        val type = context.contentResolver.getType(uri) ?: return@runCatching "Only photos and PDFs can be added"
         val pdf = type == "application/pdf"
         if (!pdf && !type.startsWith("image/")) return@runCatching "Only photos and PDFs can be added"
         val tmp = File(context.cacheDir, "import-${System.currentTimeMillis()}." + if (pdf) "pdf" else "jpg")
@@ -97,7 +95,7 @@ suspend fun importUri(context: Context, app: ExpenseApp, uri: Uri): String = wit
             app.queueReceipt(tmp, if (pdf) "application/pdf" else "image/jpeg", OffsetDateTime.now().toString())
         } finally { tmp.delete() }
         if (pdf) "PDF receipt added, reading it" else "Receipt added, reading it"
-    }.getOrElse { "Couldn't add it: ${it.message}" }
+    }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it; "Couldn't add it: ${it.message}" }
 }
 
 private sealed interface Screen {
