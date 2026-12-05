@@ -93,6 +93,10 @@ when a committed schema file changes, which means the database changed without a
    the n8n one (`items-prompt-ontario.txt`).
 9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`).
 
+## Lasting decisions
+
+- Foreign expenses keep their own amount and currency. Totals use a home amount from rates fetched from frankfurter.dev (blended central-bank reference rates, not ECB only; only currency codes and dates are sent), a rate the user typed, or a statement amount the user typed. The rates cache (`fx_rates`) is not backed up; backup format 2 carries each expense's home amount, rate and source.
+
 ## Roadmap
 
 1. ~~Repo, `:core` with the ported rules and tests, CI~~
@@ -103,7 +107,7 @@ when a committed schema file changes, which means the database changed without a
    (`Gallery` has the plain-data pieces and `RegionContent`; the other `app: ExpenseApp` screens are converted when next touched)
 6. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
    (tried on a real phone with a Google account: connect and first backup work; restore on a real phone not yet tried)
-7. Travel: foreign currencies converted to home (ECB rates), the phone's time zone as a currency hint, split by share for foreign receipts
+7. ~~Travel: foreign currencies converted to home (frankfurter.dev rates), the phone's time zone as a currency hint, split by share for foreign receipts~~
 8. ~~Tax region "Other region" with a name and its own rates~~ (name saved in meta, `TaxRegion.canadian` decides the Canadian prompt legend; tried on an emulator with `.maestro/other-region.yaml`)
 9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
