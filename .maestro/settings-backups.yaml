@@ -1,0 +1,13 @@
+# After setup, Settings shows the Backups section offering Google Drive. Does not sign in. Run on an emulator.
+appId: io.github.buildinprogresstech.expenses
+---
+- launchApp:
+    clearState: true
+- tapOn: "Next"
+- tapOn: "Next"
+- tapOn: "Done"
+- tapOn: "⚙"
+- assertVisible: "Settings"
+- scrollUntilVisible:
+    element: "Connect Google Drive"
+- assertVisible: "Connect Google Drive"

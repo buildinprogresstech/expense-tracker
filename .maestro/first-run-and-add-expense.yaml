@@ -1,0 +1,21 @@
+# First run on a clean install: setup, then add an expense by hand. Synthetic data only. Run on an emulator.
+appId: io.github.buildinprogresstech.expenses
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Welcome"
+- tapOn: "Next"
+- assertVisible: "Tax and currency"
+- tapOn: "Next"
+- assertVisible: "Categories"
+- tapOn: "Done"
+- assertVisible: "＋  Add without receipt"
+- tapOn: "＋  Add without receipt"
+- assertVisible: "Add an expense"
+- tapOn: "Amount (CAD)"
+- inputText: "12.34"
+- tapOn: "Merchant"
+- inputText: "Test Cafe"
+- hideKeyboard
+- tapOn: "Save"
+- assertVisible: "Test Cafe"
