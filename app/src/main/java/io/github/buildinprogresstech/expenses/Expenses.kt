@@ -332,6 +332,8 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         val parts = receiptGroup(baseFileId, rows).filter { it.fileId != baseFileId }
         return ReceiptItems(
             fileId = baseFileId,
+            currency = base.currency.ifBlank { settings().currency },
+            home = settings().currency,
             merchant = base.merchant,
             date = base.date.toString(),
             category = base.category.ifBlank { "Other" },
@@ -347,15 +349,17 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun saveSplit(fileId: String, items: List<SplitItem>): String = db.withTransaction {
         val baseId = fileId.substringBefore(CoreExpense.SPLIT_SEPARATOR)
         val tax = dao.receiptRead(baseId)?.tax
-        when (val p = planSplit(baseId, rows(), items, tax, settings().region, categories())) {
+        when (val p = planSplit(baseId, rows(), items, tax, settings().region, categories(), settings().currency)) {
             is SplitPlan.Ok -> {
                 dao.upsert(p.upserts.map { ExpenseRow.of(it) })
                 if (p.deleteIds.isNotEmpty()) dao.deleteExpenses(p.deleteIds)
                 dao.saveReceiptItems(baseId, items)
                 val base = p.upserts.first()
+                val home = settings().currency
+                fun fmt(x: Double) = formatMoney(x, base.currency, home)
                 if (p.result.others.isEmpty()) "Split removed: the whole receipt is back in ${base.category}"
-                else "Split saved:\n" + (listOf("${base.category} ${p.result.remainder.money()}") +
-                    p.result.others.map { "${it.category} ${it.amount.money()}" }).joinToString("\n")
+                else "Split saved:\n" + (listOf("${base.category} ${fmt(p.result.remainder)}") +
+                    p.result.others.map { "${it.category} ${fmt(it.amount)}" }).joinToString("\n")
             }
             is SplitPlan.NotFound -> throw IOException("This expense no longer exists")
             is SplitPlan.Rejected -> throw IOException(p.errors.joinToString("\n"))

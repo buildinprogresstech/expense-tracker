@@ -103,7 +103,7 @@ fun decideSave(
         text("Date", existing.date.toString(), row.date.toString())
         text("Merchant", existing.merchant.clean(), row.merchant)
         text("Category", existing.category.clean(), row.category)
-        if (r2(existing.amount) != row.amount) add("Amount: ${r2(existing.amount).money()} → ${row.amount.money()}")
+        if (r2(existing.amount) != row.amount) add("Amount: ${formatMoney(r2(existing.amount), existing.currency.ifBlank { defaultCurrency }, defaultCurrency)} → ${formatMoney(row.amount, row.currency, defaultCurrency)}")
         text("Currency", existing.currency.clean(), row.currency)
         if (row.fxSource == "manual" && row.homeAmount != existing.homeAmount) {
             add("Home amount: ${existing.homeAmount?.money() ?: "—"} → ${row.homeAmount?.money() ?: "—"}")

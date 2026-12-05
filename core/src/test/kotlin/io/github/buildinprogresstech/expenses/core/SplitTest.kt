@@ -250,4 +250,65 @@ class SplitTest {
         val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(done, odd), yenItems, null, ON))
         assertTrue(plan.upserts.all { it.homeAmount == null })
     }
+
+    // --- a receipt in another currency is split by share ---
+
+    private val share = listOf(
+        SplitItem("Ramen", 800.0, null, "Dining"),
+        SplitItem("Gyoza", 300.0, null, "Dining"),
+        SplitItem("Umbrella", 900.0, null, "Shopping"),
+    )
+
+    @Test
+    fun `a foreign receipt shares the paid total by price, in its own decimals`() {
+        val r = computeShareSplit(share, "Dining", 2200.0, "JPY", "CAD")
+        assertTrue(r.ok)
+        assertEquals(2200.0 / 2000.0, r.scale)
+        assertEquals(listOf(CategoryAmount("Shopping", 990.0)), r.others)
+        assertEquals(1210.0, r.remainder)
+        assertEquals(listOf(880.0, 330.0, 990.0), r.itemAmounts)
+    }
+
+    @Test
+    fun `a share split rounds yen to whole numbers and keeps the total`() {
+        val items = listOf(SplitItem("A", 333.0, null, "Dining"), SplitItem("B", 333.0, null, "Shopping"), SplitItem("C", 334.0, null, "Dining"))
+        val r = computeShareSplit(items, "Dining", 1001.0, "JPY", "CAD")
+        assertEquals(333.0, r.others.single().amount)
+        assertEquals(668.0, r.remainder)
+        assertEquals(1001.0, r.splitSum + r.remainder)
+    }
+
+    @Test
+    fun `a share split limits and messages use the receipt's currency`() {
+        val big = listOf(SplitItem("Tour", 150_000.0, null, "Shopping"), SplitItem("Tea", 500.0, null, "Dining"))
+        assertTrue(computeShareSplit(big, "Dining", 150_500.0, "KRW", "CAD").ok)
+        val tooBig = listOf(SplitItem("Tour", 2e10, null, "Shopping"))
+        assertTrue(computeShareSplit(tooBig, "Dining", 2e10, "KRW", "CAD").errors.contains("An item's price is too large"))
+        val all = listOf(SplitItem("Tea", 500.0, null, "Shopping"))
+        assertEquals(
+            "Nothing would be left in Dining. If the whole receipt is another category, change it with Edit instead",
+            computeShareSplit(all, "Dining", 500.0, "KRW", "CAD").errors.single(),
+        )
+        val over = computeShareSplit(listOf(SplitItem("Tea", 500.0, null, "Shopping"), SplitItem("Refund", -600.0, null, "Dining")), "Dining", 500.0, "THB", "CAD")
+        assertTrue(over.errors.any { it.contains("฿") })
+        assertTrue(over.errors.none { it.contains("$") })
+    }
+
+    @Test
+    fun `a share split warns when the items are far from what was paid`() {
+        assertFalse(computeShareSplit(share, "Dining", 2200.0, "JPY", "CAD").scaleWarning)
+        assertTrue(computeShareSplit(share, "Dining", 3500.0, "JPY", "CAD").scaleWarning)
+    }
+
+    @Test
+    fun `planSplit uses the share split for a foreign receipt, and tax rates for the home currency`() {
+        val usd = Expense("app-usd", day, "Shop", "Dining", 22.0, "USD")
+        val items = listOf(SplitItem("Meal", 10.0, null, "Dining"), SplitItem("Hat", 10.0, null, "Shopping"))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-usd", listOf(usd), items, null, ON, home = "CAD"))
+        assertEquals(listOf(11.0, 11.0), plan.upserts.map { it.amount })
+        assertTrue(plan.upserts.all { it.currency == "USD" })
+        // the same items for a home-currency receipt still need the tax answers
+        val cad = usd.copy(currency = "CAD")
+        assertIs<SplitPlan.Rejected>(planSplit("app-usd", listOf(cad), items, null, ON, home = "CAD"))
+    }
 }

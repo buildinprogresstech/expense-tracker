@@ -159,8 +159,29 @@ internal fun itemsPrompt(region: TaxRegion): String {
     ).joinToString("\n")
 }
 
-/** The generateContent body that reads a receipt's line items (parsed by [parseReadItems]). */
-fun receiptItemsRequest(base64: String, mime: String, region: TaxRegion): JsonObject {
+/**
+ * The item-reading prompt for a receipt in another currency: no home-region tax legend (the split there is by share
+ * of the paid total, see [computeShareSplit]), so only names, prices and the printed totals are asked for.
+ */
+internal fun foreignItemsPrompt(currency: String): String = listOf(
+    "This is a shopping receipt or invoice, printed in $currency or in the local language. List every purchased line item.",
+    "Rules:",
+    "- name: the item as a person would say it, in English. Translate or romanise names in another language and keep the brand when shown. Never invent items.",
+    "- price: the final amount charged for that line (quantity x unit price), as a plain number in the receipt's own currency with no currency symbol. If a discount, coupon or savings line applies to the item right above it, subtract it from that item instead of listing it separately.",
+    "- Deposits, service charges and bag charges are their own items. A discount for the whole receipt is its own item with a negative price.",
+    "- Do NOT list subtotal, tax, total, payment, change, points, balance or savings-summary lines as items.",
+    "- taxed: always \"unknown\".",
+    "- taxMarkersShown: false.",
+    "- subtotal: the amount before tax; tax: the sum of all tax lines; total: the full total including tax, before any gift card or store credit payment. Use null when a value is not printed.",
+    "- merchant: the store name.",
+).joinToString("\n")
+
+/**
+ * The generateContent body that reads a receipt's line items (parsed by [parseReadItems]). A receipt in a currency
+ * other than [home] uses [foreignItemsPrompt] instead of the region's tax prompt.
+ */
+fun receiptItemsRequest(base64: String, mime: String, region: TaxRegion, currency: String? = null, home: String? = null): JsonObject {
+    val foreign = currency != null && home != null && !currency.equals(home, ignoreCase = true)
     val item = buildJsonObject {
         put("type", "OBJECT")
         putJsonObject("properties") {
@@ -184,7 +205,7 @@ fun receiptItemsRequest(base64: String, mime: String, region: TaxRegion): JsonOb
         put("required", strings("merchant", "taxMarkersShown", "items", "subtotal", "tax", "total"))
         put("propertyOrdering", strings("merchant", "taxMarkersShown", "items", "subtotal", "tax", "total"))
     }
-    return request(receiptMime(mime), base64, itemsPrompt(region), schema, maxTokens = 12000, thinkingBudget = 1024)
+    return request(receiptMime(mime), base64, if (foreign) foreignItemsPrompt(currency!!) else itemsPrompt(region), schema, maxTokens = 12000, thinkingBudget = 1024)
 }
 
 /**

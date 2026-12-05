@@ -187,4 +187,16 @@ class GeminiRequestsTest {
         assertIs<GeminiFailure.Refused>(f)
         assertEquals("Gemini refused the request (HTTP 400): Request payload size exceeds the limit.", f.message)
     }
+
+    @Test
+    fun `a foreign receipt gets the neutral items prompt, a home one the region's`() {
+        fun prompt(r: JsonObject) = r["contents"]!!.jsonArray[0].jsonObject["parts"]!!.jsonArray.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }.joinToString("\n")
+        val on = TaxRegions.ONTARIO
+        assertEquals(itemsPrompt(on), prompt(receiptItemsRequest("QUJD", "image/jpeg", on, "CAD", "CAD")))
+        assertEquals(itemsPrompt(on), prompt(receiptItemsRequest("QUJD", "image/jpeg", on)))
+        val foreign = prompt(receiptItemsRequest("QUJD", "image/jpeg", on, "JPY", "CAD"))
+        assertEquals(foreignItemsPrompt("JPY"), foreign)
+        assertTrue("JPY" in foreign)
+        assertFalse("HST" in foreign || "Canadian" in foreign)
+    }
 }

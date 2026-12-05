@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses.core
 
 import kotlin.math.abs
+import kotlin.math.round
 
 /** One line item of a receipt as the user left it in the split screen. tax == null means not answered yet. */
 data class SplitItem(
@@ -28,12 +29,17 @@ data class SplitResult(
     val itemsTotal: Double,
     val unknownTax: Int,
     val errors: List<String>,
+    /** Worked out by [computeShareSplit] (a foreign receipt): the paid total shared by price, not tax rates. */
+    val shared: Boolean = false,
 ) {
     val ok: Boolean get() = errors.isEmpty()
 
     /** The tax answers don't match the printed tax well (more than 15 % off): worth a warning, not an error. */
-    val scaleWarning: Boolean get() = scaledToReceipt && unknownTax == 0 && abs(scale - 1) > 0.15
+    val scaleWarning: Boolean get() = scaledToReceipt && unknownTax == 0 && abs(scale - 1) > if (shared) SHARE_WARN else 0.15
 }
+
+/** A foreign receipt's paid total can be this far from the items' sum (tax, service) before it's worth a warning. */
+const val SHARE_WARN = 0.3
 
 const val MAX_ITEMS = 150
 const val MAX_AMOUNT = 100_000.0
@@ -105,6 +111,75 @@ fun computeSplit(
     )
 }
 
+private fun roundTo(x: Double, digits: Int): Double {
+    val f = Math.pow(10.0, digits.toDouble())
+    return round(x * f) / f
+}
+
+/**
+ * Splits a receipt in another currency by share: the home region's tax rates mean nothing there, so each item
+ * gets its share of the paid [total] in proportion to its printed price (tax, service and rounding included).
+ * Amounts are in [currency] and rounded to its own decimals. The split-off categories are limited like in
+ * [computeSplit]: they must leave something in [baseCategory], and the receipt total never changes.
+ */
+fun computeShareSplit(
+    items: List<SplitItem>,
+    baseCategory: String,
+    total: Double,
+    currency: String,
+    home: String,
+    categories: Map<String, String>? = null,
+): SplitResult {
+    fun fmt(x: Double) = formatMoney(x, currency, home)
+    val digits = fractionDigits(currency)
+    val errors = mutableListOf<String>()
+    if (items.isEmpty()) errors += "No items"
+    if (items.size > MAX_ITEMS) errors += "Too many items (at most $MAX_ITEMS)"
+    if (items.any { it.name.isBlank() }) errors += "Every item needs a name"
+    if (items.any { it.price == 0.0 }) errors += "An item has no price"
+    if (items.any { amountTooLarge(it.price, currency, home) }) errors += "An item's price is too large"
+    if (categories != null) {
+        items.map { it.category }.distinct().filter { categories[it.clean().lowercase()] == null }
+            .forEach { errors += "Unknown category: $it" }
+    }
+    val sum = items.sumOf { it.price }
+    if (items.isNotEmpty() && sum <= 0) errors += "The items add up to ${fmt(sum)}, so there is nothing to share the total over"
+    val scale = if (sum > 0) total / sum else 1.0
+    val amounts = items.map { it.price * scale }
+
+    val byCat = LinkedHashMap<String, Double>()
+    items.forEachIndexed { i, it ->
+        val cat = categories?.get(it.category.clean().lowercase()) ?: it.category
+        byCat[cat] = (byCat[cat] ?: 0.0) + amounts[i]
+    }
+    val others = byCat.filterKeys { it != baseCategory }
+        .map { (c, a) -> CategoryAmount(c, roundTo(a, digits)) }
+        .sortedByDescending { it.amount }
+    val splitSum = roundTo(others.sumOf { it.amount }, digits)
+    val half = 0.5 / Math.pow(10.0, digits.toDouble())
+
+    others.filter { it.amount <= 0 }
+        .forEach { errors += "${it.category} would be ${fmt(it.amount)}: move its discounts back with their items" }
+    if (splitSum > total + half) {
+        errors += "The split (${fmt(splitSum)}) is more than the receipt total (${fmt(total)})"
+    } else if (others.isNotEmpty() && splitSum >= total - half) {
+        errors += "Nothing would be left in $baseCategory. If the whole receipt is another category, change it with Edit instead"
+    }
+
+    return SplitResult(
+        scale = scale,
+        scaledToReceipt = sum > 0,
+        itemAmounts = amounts.map { roundTo(it, digits) },
+        others = others,
+        splitSum = splitSum,
+        remainder = roundTo(total - splitSum, digits),
+        itemsTotal = roundTo(amounts.sum(), digits),
+        unknownTax = 0,
+        errors = errors,
+        shared = true,
+    )
+}
+
 sealed interface SplitPlan {
     data class Rejected(val errors: List<String>) : SplitPlan
     data class NotFound(val fileId: String) : SplitPlan
@@ -117,6 +192,7 @@ sealed interface SplitPlan {
  * Turns a split into row changes: the receipt's own row keeps the remainder in its category, each other
  * category gets (or updates) a row "<fileId>~<slug>", and split rows of categories no longer used are deleted.
  * The sum of the receipt's rows (its total) stays the same. Moving every item back removes the split.
+ * With [home] given, a receipt in another currency is split by share ([computeShareSplit]) in its own currency.
  */
 fun planSplit(
     fileId: String,
@@ -125,6 +201,7 @@ fun planSplit(
     receiptTax: Double?,
     region: TaxRegion,
     defaultCategories: List<String> = DEFAULT_CATEGORIES,
+    home: String? = null,
 ): SplitPlan {
     val baseId = fileId.clean().substringBefore(Expense.SPLIT_SEPARATOR)
     if (baseId.isEmpty()) return SplitPlan.Rejected(listOf("fileId is required"))
@@ -135,7 +212,11 @@ fun planSplit(
 
     val categories = knownCategories(defaultCategories, rows)
     val baseCategory = base.category.clean().ifEmpty { "Other" }
-    val result = computeSplit(items, baseCategory, total, receiptTax, region, categories)
+    val result = if (home != null && !base.currency.equals(home, ignoreCase = true)) {
+        computeShareSplit(items, baseCategory, total, base.currency, home, categories)
+    } else {
+        computeSplit(items, baseCategory, total, receiptTax, region, categories)
+    }
     if (!result.ok) return SplitPlan.Rejected(result.errors)
 
     val namesByCat = items.groupBy { categories[it.category.clean().lowercase()] ?: it.category }

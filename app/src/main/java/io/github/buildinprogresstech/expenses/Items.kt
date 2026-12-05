@@ -58,7 +58,10 @@ import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.SplitResult
 import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.TaxRegion
+import io.github.buildinprogresstech.expenses.core.computeShareSplit
 import io.github.buildinprogresstech.expenses.core.computeSplit
+import io.github.buildinprogresstech.expenses.core.formatMoney
+import io.github.buildinprogresstech.expenses.core.fractionDigits
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.round
@@ -79,13 +82,20 @@ data class ReceiptItems(
     val receiptTax: Double?,               // printed tax; shared over the taxed items. null = not read (13 % HST)
     val items: List<ReceiptItem>,
     val split: List<Pair<String, Double>>, // current split rows (category, amount)
-)
+    val currency: String,                  // the receipt's currency; every amount here is in it
+    val home: String,                      // the home currency (from settings)
+) {
+    /** In another currency the home tax rates mean nothing: the paid total is shared by price instead. */
+    val foreign: Boolean get() = !currency.equals(home, ignoreCase = true)
+    fun money(x: Double): String = formatMoney(x, currency, home)
+}
 
 private fun r2(x: Double) = round(x * 100) / 100.0
 
 /** The split as the screen shows it, worked out by :core's computeSplit (the same maths saveSplit checks). */
 fun splitMath(r: ReceiptItems, items: List<ReceiptItem>, region: TaxRegion): SplitResult =
-    computeSplit(items.map { it.toCore() }, r.category, r.total, r.receiptTax, region)
+    if (r.foreign) computeShareSplit(items.map { it.toCore() }, r.category, r.total, r.currency, r.home)
+    else computeSplit(items.map { it.toCore() }, r.category, r.total, r.receiptTax, region)
 
 private sealed interface ItemsState {
     data object Loading : ItemsState
@@ -114,7 +124,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
         state = runCatching { app.receiptItems(expense.baseFileId, refresh) }.fold(
             { r ->
                 items.clear(); items.addAll(r.items)
-                priceText.clear(); priceText.addAll(r.items.map { String.format(Locale.US, "%.2f", it.price) })
+                priceText.clear(); priceText.addAll(r.items.map { String.format(Locale.US, "%.${fractionDigits(r.currency)}f", it.price) })
                 ItemsState.Ready(r)
             },
             { ItemsState.Error(it.message ?: "Couldn't load the items") },
@@ -152,7 +162,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
                             item { HeaderNotes(r, math, region) }
                             itemsIndexed(items) { i, it ->
                                 ItemCard(
-                                    item = it, priceText = priceText.getOrElse(i) { "" }, amount = math.itemAmounts.getOrElse(i) { 0.0 },
+                                    item = it, priceText = priceText.getOrElse(i) { "" }, amount = math.itemAmounts.getOrElse(i) { 0.0 }, fmt = r::money, shared = r.foreign,
                                     categories = data.categories, baseCategory = r.category, region = region,
                                     onChange = { new -> items[i] = new },
                                     onPrice = { t ->
@@ -195,21 +205,27 @@ private fun HeaderNotes(r: ReceiptItems, m: SplitResult, region: TaxRegion) {
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Receipt total", fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Text(r.total.money(), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(r.money(r.total), fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
-        Text(
-            if (m.scaledToReceipt) "Tax ${r.receiptTax!!.money()} is shared over the taxed items by their rate ($rates)."
+        if (r.foreign) Text(
+            "This receipt is in ${r.currency}, so ${r.home} tax rates don't apply. What you paid is shared over the items in proportion to their prices.",
+            fontSize = 12.sp, color = Muted,
+        ) else Text(
+            if (m.scaledToReceipt) "Tax ${r.money(r.receiptTax!!)} is shared over the taxed items by their rate ($rates)."
             else if (r.receiptTax == 0.0) "No tax on the receipt. An item you mark as taxed gets that rate added."
             else "No tax line was read, so items get the plain rate: $rates.",
             fontSize = 12.sp, color = Muted,
         )
-        if (m.scaleWarning) {
+        if (m.scaleWarning && r.foreign) {
+            Text("⚠ The items add up to ${r.money(r.total / m.scale)} but you paid ${r.money(r.total)}. Check that no price was misread.",
+                fontSize = 12.sp, color = Amber)
+        } else if (m.scaleWarning) {
             val expected = r.receiptTax!! / m.scale
-            Text("⚠ Your tax answers add up to ${expected.money()} of tax, but the receipt shows ${r.receiptTax.money()}. Check which items are ${region.choiceList()}.",
+            Text("⚠ Your tax answers add up to ${r.money(expected)} of tax, but the receipt shows ${r.money(r.receiptTax)}. Check which items are ${region.choiceList()}.",
                 fontSize = 12.sp, color = Amber)
         }
-        if (abs(m.itemsTotal - r.total) > 0.05 && m.unknownTax == 0) {
-            Text("⚠ The items add up to ${m.itemsTotal.money()}, not ${r.total.money()}. The difference stays in ${r.category}. Fix a price if one was misread.",
+        if (!r.foreign && abs(m.itemsTotal - r.total) > 0.05 && m.unknownTax == 0) {
+            Text("⚠ The items add up to ${r.money(m.itemsTotal)}, not ${r.money(r.total)}. The difference stays in ${r.category}. Fix a price if one was misread.",
                 fontSize = 12.sp, color = Amber)
         }
         Text("Pick another category for items that aren't ${r.category}. Everything else stays in ${r.category}.", fontSize = 12.sp, color = Muted)
@@ -218,7 +234,7 @@ private fun HeaderNotes(r: ReceiptItems, m: SplitResult, region: TaxRegion) {
 
 @Composable
 private fun ItemCard(
-    item: ReceiptItem, priceText: String, amount: Double, categories: List<String>, baseCategory: String, region: TaxRegion,
+    item: ReceiptItem, priceText: String, amount: Double, fmt: (Double) -> String, shared: Boolean, categories: List<String>, baseCategory: String, region: TaxRegion,
     onChange: (ReceiptItem) -> Unit, onPrice: (String) -> Unit,
 ) {
     // In a region without a reduced rate a stored GST answer is the one taxed choice.
@@ -240,7 +256,7 @@ private fun ItemCard(
             Text("Read as: ${item.readName}", fontSize = 11.sp, color = Muted)
         }
         CategoryPicker(item.category, categories) { onChange(item.copy(category = it)) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!shared) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val ask = item.tax == null
             region.choices.forEach { t ->
                 FilterChip(selected = answer == t, onClick = { onChange(item.copy(tax = t)) }, label = { Text(region.label(t), fontSize = 13.sp) },
@@ -248,8 +264,8 @@ private fun ItemCard(
             }
         }
         Row {
-            Text(if (item.tax == null) "Tax? The receipt doesn't say" else "", fontSize = 11.sp, color = Amber, modifier = Modifier.weight(1f))
-            Text(if (answer != null && region.rate(answer) > 0) "${amount.money()} with ${region.shortName(answer)}" else amount.money(), fontSize = 12.sp, color = Muted)
+            Text(if (!shared && item.tax == null) "Tax? The receipt doesn't say" else "", fontSize = 11.sp, color = Amber, modifier = Modifier.weight(1f))
+            Text(if (!shared && answer != null && region.rate(answer) > 0) "${fmt(amount)} with ${region.shortName(answer)}" else if (shared) "${fmt(amount)} of what you paid" else fmt(amount), fontSize = 12.sp, color = Muted)
         }
     }
 }
@@ -278,11 +294,11 @@ private fun SplitSummary(r: ReceiptItems, m: SplitResult, saving: Boolean, saveE
         Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        SummaryLine("${categoryEmoji(r.category)} ${r.category} (stays)", m.remainder, if (m.remainder <= 0) Red else Color.Unspecified)
-        m.others.forEach { (c, a) -> SummaryLine("${categoryEmoji(c)} $c", a, if (a <= 0) Red else Color.Unspecified) }
+        SummaryLine("${categoryEmoji(r.category)} ${r.category} (stays)", r.money(m.remainder), if (m.remainder <= 0) Red else Color.Unspecified)
+        m.others.forEach { (c, a) -> SummaryLine("${categoryEmoji(c)} $c", r.money(a), if (a <= 0) Red else Color.Unspecified) }
         HorizontalDivider(Modifier.padding(vertical = 3.dp), color = Color(0xFFEDEDED))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Split off ${m.splitSum.money()} of ${r.total.money()}", fontSize = 13.sp, color = if (over) Red else Muted, modifier = Modifier.weight(1f))
+            Text("Split off ${r.money(m.splitSum)} of ${r.money(r.total)}", fontSize = 13.sp, color = if (over) Red else Muted, modifier = Modifier.weight(1f))
             if (r.split.isNotEmpty() && m.others.isEmpty()) Text("removes the split", fontSize = 12.sp, color = Amber)
         }
         (m.errors + listOfNotNull(saveError)).distinct().forEach { Text("⚠ $it", fontSize = 13.sp, color = Red) }
@@ -294,10 +310,10 @@ private fun SplitSummary(r: ReceiptItems, m: SplitResult, saving: Boolean, saveE
 }
 
 @Composable
-private fun SummaryLine(label: String, amount: Double, color: Color) {
+private fun SummaryLine(label: String, amount: String, color: Color) {
     Row {
         Text(label, fontSize = 14.sp, modifier = Modifier.weight(1f), color = color)
-        Text(amount.money(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
+        Text(amount, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
 }
 

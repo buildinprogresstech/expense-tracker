@@ -146,6 +146,23 @@ class ExpenseRepoTest {
     }
 
     @Test
+    fun aForeignReceiptIsSplitByShareInItsOwnCurrency() = runTest {
+        repo.save(SaveRequest(clientId = "yen-ramen-1", date = "2026-12-01", merchant = "Ramen Shop", category = "Dining", amount = 2200.0, currency = "JPY"))
+        val id = data().expenses.single { it.merchant == "Ramen Shop" }.fileId
+        val yen = listOf(SplitItem("Ramen", 1100.0, null, "Dining"), SplitItem("Umbrella", 900.0, null, "Shopping"))
+        repo.storeReadItems(id, yen.map { it.copy(category = "Dining") }, subtotal = 2000.0, tax = 200.0, total = 2200.0)
+        val read = repo.receiptItems(id)!!
+        assertEquals("JPY", read.currency)
+        assertEquals("CAD", read.home)
+        assertTrue(read.foreign)
+
+        assertEquals("Split saved:\nDining ¥1,210\nShopping ¥990", repo.saveSplit(id, yen))
+        assertEquals(1210.0, row(id)!!.amount, 0.0)
+        assertEquals(990.0, row("$id~shopping")!!.amount, 0.0)
+        assertEquals("JPY", row("$id~shopping")!!.currency)
+    }
+
+    @Test
     fun deletingAReceiptDropsItsStoredItems() = runTest {
         repo.importLegacy(legacy)
         repo.storeReadItems("app-1", items, subtotal = null, tax = null, total = null)

@@ -137,4 +137,12 @@ class ExpenseRulesTest {
         assertIs<DeletePlan.Invalid>(planDelete(" ", rows))
         assertIs<DeletePlan.Invalid>(planDelete(null, rows))
     }
+
+    @Test
+    fun `an edit of a foreign amount shows it in its own currency`() {
+        val yen = Expense("app-9", LocalDate.of(2026, 12, 1), "Ramen", "Dining", 1500.0, "JPY")
+        val req = SaveRequest(fileId = "app-9", date = "2026-12-01", merchant = "Ramen", category = "Dining", amount = 1800.0)
+        val d = assertIs<SaveDecision.Edit>(decideSave(req, listOf(yen), today))
+        assertEquals(listOf("Amount: ¥1,500 → ¥1,800"), d.changes)
+    }
 }
