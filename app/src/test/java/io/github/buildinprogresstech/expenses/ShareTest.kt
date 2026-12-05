@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import android.content.ContentProvider
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.database.Cursor
@@ -9,9 +10,11 @@ import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.testing.WorkManagerTestInitHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,7 +45,10 @@ class ShareTest {
 
     @Before
     fun serve() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
         Robolectric.setupContentProvider(TestReceiptProvider::class.java, "test.receipts")
+        // Same provider under this app's own authority, and with a user id in front: only the authority rule can refuse these.
+        Robolectric.setupContentProvider(TestReceiptProvider::class.java, "${app.packageName}.testshare")
     }
 
     private fun share(name: String) = Intent(Intent.ACTION_SEND).setClass(app, ShareActivity::class.java)
@@ -50,32 +56,40 @@ class ShareTest {
         .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://test.receipts/$name"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    private fun waitForScans(n: Int) {
-        repeat(200) {
-            if (app.scans.scans.value.size >= n) return
-            shadowOf(android.os.Looper.getMainLooper()).idle()
-            Thread.sleep(25)
+    /** Launches a share and waits until the activity has finished itself, i.e. the copy is done. */
+    private fun shareAndWait(name: String) {
+        ActivityScenario.launch<ShareActivity>(share(name)).use { scenario ->
+            repeat(200) {
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                var done = false
+                scenario.onActivity { done = it.isFinishing }
+                if (done) return
+                Thread.sleep(25)
+            }
+            fail("share '$name' did not finish within 5 s (state ${scenario.state}, scans ${app.scans.scans.value.size})")
         }
     }
 
     @Test
     fun twoSharesOneAfterTheOtherAreBothQueued() {
         val before = app.scans.scans.value.size
-        ActivityScenario.launch<ShareActivity>(share("one")).close()
-        waitForScans(before + 1)
-        ActivityScenario.launch<ShareActivity>(share("two")).close()
-        waitForScans(before + 2)
-        assertEquals(before + 2, app.scans.scans.value.size)
+        shareAndWait("one")
+        assertEquals("after the first share", before + 1, app.scans.scans.value.size)
+        shareAndWait("two")
+        assertEquals("after the second share", before + 2, app.scans.scans.value.size)
     }
 
     @Test
-    fun aFileUriOrThisAppsOwnContentIsRefused() = runBlocking {
+    fun eachRefusedKindOfUriIsRefusedByItsOwnRule() = runBlocking {
         val before = app.scans.scans.value.size
-        val own = Uri.parse("content://${app.packageName}.provider/private")
         val file = Uri.fromFile(File(app.cacheDir, "secret.png").apply { writeBytes(byteArrayOf(1)) })
-        for (uri in listOf(file, own, Uri.parse("content://test.receipts/untyped"))) {
-            assertEquals("Only photos and PDFs can be added", importUri(app, app, uri))
-        }
+        val refused = mapOf(
+            "file:// (typed)" to file,
+            "own authority (typed png)" to Uri.parse("content://${app.packageName}.testshare/x"),
+            "own authority behind a user id" to Uri.parse("content://0@${app.packageName}.testshare/x"),
+            "no type" to Uri.parse("content://test.receipts/untyped"),
+        )
+        for ((why, uri) in refused) assertEquals(why, "Only photos and PDFs can be added", importUri(app, app, uri))
         assertEquals(before, app.scans.scans.value.size)
     }
 
@@ -83,5 +97,17 @@ class ShareTest {
     fun anotherAppsPhotoIsAccepted() = runBlocking {
         val message = importUri(app, app, Uri.parse("content://test.receipts/ok"))
         assertTrue(message, message.startsWith("Receipt added"))
+    }
+
+    @Test
+    fun shareActivityHasItsOwnTaskAndIsTheOnlyShareTarget() {
+        val pm = app.packageManager
+        val info = pm.getActivityInfo(ComponentName(app, ShareActivity::class.java), 0)
+        assertTrue("taskAffinity is ${info.taskAffinity}", info.taskAffinity.isNullOrEmpty())
+        for (type in listOf("image/png", "application/pdf")) {
+            val send = Intent(Intent.ACTION_SEND).setType(type).setPackage(app.packageName)
+            val names = pm.queryIntentActivities(send, 0).map { it.activityInfo.name }
+            assertEquals("SEND $type", listOf(ShareActivity::class.java.name), names)
+        }
     }
 }

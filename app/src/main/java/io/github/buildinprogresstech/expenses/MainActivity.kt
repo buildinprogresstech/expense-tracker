@@ -63,6 +63,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.buildinprogresstech.expenses.core.bareAuthority
+import io.github.buildinprogresstech.expenses.core.isShareableSource
 import java.io.File
 import java.time.OffsetDateTime
 import java.time.YearMonth
@@ -84,7 +86,9 @@ class MainActivity : ComponentActivity() {
 suspend fun importUri(context: Context, app: ExpenseApp, uri: Uri): String = withContext(Dispatchers.IO) {
     runCatching {
         // Only content from other apps: a file:// or this app's own provider would let a share read the app's private files.
-        if (uri.scheme != "content" || uri.authority?.startsWith(context.packageName) == true) return@runCatching "Only photos and PDFs can be added"
+        // The owner lookup only matters for this app's own providers (always visible to it); another app's may come back null.
+        val owner = bareAuthority(uri.authority)?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName }
+        if (!isShareableSource(uri.scheme, uri.authority, owner, context.packageName)) return@runCatching "Only photos and PDFs can be added"
         val type = context.contentResolver.getType(uri) ?: return@runCatching "Only photos and PDFs can be added"
         val pdf = type == "application/pdf"
         if (!pdf && !type.startsWith("image/")) return@runCatching "Only photos and PDFs can be added"

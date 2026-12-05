@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
@@ -20,6 +21,8 @@ class ShareActivity : ComponentActivity() {
         val uri = if (intent?.action == Intent.ACTION_SEND) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) else null
         if (uri == null || savedInstanceState != null) { finish(); return }
         val app = application as ExpenseApp
+        // Back during the copy would cancel it and lose the share without a message.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) { override fun handleOnBackPressed() {} })
         lifecycleScope.launch {
             val message = importUri(this@ShareActivity, app, uri)
             Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
