@@ -93,6 +93,11 @@ class GeminiRequestsTest {
     }
 
     @Test
+    fun `the fields prompt is still word for word the n8n one`() {
+        assertEquals(javaClass.getResource("/fields-prompt.txt")!!.readText(), FIELDS_PROMPT)
+    }
+
+    @Test
     fun `other regions get their own rates in the items prompt`() {
         val bc = itemsPrompt(TaxRegions.byId("BC")!!)
         assertTrue("from British Columbia, Canada." in bc)
