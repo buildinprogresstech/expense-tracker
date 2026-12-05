@@ -75,6 +75,17 @@ class ExpenseRulesTest {
     }
 
     @Test
+    fun `large amounts in a foreign currency are allowed, the home limit stays`() {
+        fun req(amount: Double, currency: String) = add("amount" to amount).copy(currency = currency)
+        val vnd = assertIs<SaveDecision.Add>(decideSave(req(2_500_000.0, "VND"), rows, today))
+        assertEquals("VND", vnd.row.currency)
+        assertIs<SaveDecision.Add>(decideSave(req(150_000.0, "KRW"), rows, today))
+        assertIs<SaveDecision.Invalid>(decideSave(req(150_000.0, "CAD"), rows, today))
+        assertIs<SaveDecision.Invalid>(decideSave(req(150_000.0, "USD"), rows, today, defaultCurrency = "USD"))
+        assertIs<SaveDecision.Invalid>(decideSave(req(1e10, "VND"), rows, today))
+    }
+
+    @Test
     fun `editing an unknown fileId is not found`() {
         val req = add().copy(fileId = "app-404")
         assertEquals(SaveDecision.NotFound("app-404"), decideSave(req, rows, today))

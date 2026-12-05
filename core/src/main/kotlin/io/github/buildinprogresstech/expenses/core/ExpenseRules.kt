@@ -72,10 +72,10 @@ fun decideSave(
 
     val amount = req.amount?.takeIf { it.isFinite() }?.let { r2(it) }
     if (amount == null || amount == 0.0) errors += "amount must be a non-zero number (negative for a refund)"
-    else if (kotlin.math.abs(amount) >= MAX_AMOUNT) errors += "amount is too large"
 
     val currency = (req.currency.clean().ifEmpty { existing?.currency.clean() }.ifEmpty { defaultCurrency }).uppercase()
     if (!CURRENCY.matches(currency)) errors += "currency must be a 3-letter code"
+    if (amount != null && amount != 0.0 && amountTooLarge(amount, currency, defaultCurrency)) errors += "amount is too large"
 
     if (errors.isNotEmpty()) return SaveDecision.Invalid(errors)
 
