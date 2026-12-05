@@ -27,6 +27,14 @@ CASES = {
         expect=dict(merchant="Corner Cafe", date=None, amount=9.00, category="Dining", isReturn=False, currency="CAD")),
 }
 
+# Line items (read as an Ontario receipt). "tax" is only given where the receipt makes it clear.
+ITEMS = {
+    "grocery-cad": dict(items=[dict(name="Milk", price=5.49), dict(name="Bread", price=3.99), dict(name="Apples", price=4.80)], subtotal=14.28, tax=1.86, total=16.14),
+    "usd-restaurant": dict(items=[dict(name="Fish tacos", price=18.00), dict(name="Lemonade", price=4.50)], subtotal=22.50, tax=1.80, total=24.30),
+    "gift-card-split": dict(items=[dict(name="USB-C cable", price=19.99), dict(name="Phone case", price=11.00)], subtotal=30.99, tax=4.03, total=35.02),
+    "no-date-cafe": dict(items=[dict(name="Latte", price=5.25), dict(name="Muffin", price=3.75)], total=9.00),
+}
+
 for name, c in CASES.items():
     h = 60 + 34 * len(c["lines"])
     img = Image.new("RGB", (560, h), "white")
@@ -36,4 +44,7 @@ for name, c in CASES.items():
     img.save(os.path.join(OUT, name + ".png"))
     with open(os.path.join(OUT, name + ".expected.json"), "w") as f:
         json.dump(c["expect"], f, indent=2); f.write("\n")
+for name, it in ITEMS.items():
+    with open(os.path.join(OUT, name + ".items.json"), "w") as f:
+        json.dump(it, f, indent=2); f.write("\n")
 print("wrote", len(CASES), "receipts")

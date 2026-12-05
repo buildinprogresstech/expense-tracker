@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "name": "Fish tacos",
+      "price": 18.0
+    },
+    {
+      "name": "Lemonade",
+      "price": 4.5
+    }
+  ],
+  "subtotal": 22.5,
+  "tax": 1.8,
+  "total": 24.3
+}

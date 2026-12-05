@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "name": "Milk",
+      "price": 5.49
+    },
+    {
+      "name": "Bread",
+      "price": 3.99
+    },
+    {
+      "name": "Apples",
+      "price": 4.8
+    }
+  ],
+  "subtotal": 14.28,
+  "tax": 1.86,
+  "total": 16.14
+}

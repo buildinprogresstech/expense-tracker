@@ -90,7 +90,7 @@ when a committed schema file changes, which means the database changed without a
 9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
-11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields (`eval/`). Left: line-item evaluation, synthetic JPY/THB/VND receipts, screenshot verification (needs step 5)
+11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`). Left: synthetic JPY/THB/VND receipts, screenshot verification (needs step 5)
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 
@@ -105,7 +105,7 @@ The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per ste
 ## Gemini evaluation
 
 `eval/receipts/` holds made-up receipt images with their expected answers (drawn by `eval/make_receipts.py`).
-`:core:evalGemini` reads them with the app's own request and parser through the real Gemini API and lists wrong fields.
+`:core:evalGemini` reads them with the app's own requests and parsers through the real Gemini API (fields, and line items from each `*.items.json`, read as Ontario) and lists wrong values.
 It is not part of `test` or CI (it needs a key and costs a few calls). The key comes from the environment, never the repo:
 
 ```bash

@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "name": "USB-C cable",
+      "price": 19.99
+    },
+    {
+      "name": "Phone case",
+      "price": 11.0
+    }
+  ],
+  "subtotal": 30.99,
+  "tax": 4.03,
+  "total": 35.02
+}

@@ -1,4 +1,9 @@
 import io.github.buildinprogresstech.expenses.core.GeminiModels
+import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.TaxRegions
+import io.github.buildinprogresstech.expenses.core.parseReadItems
+import io.github.buildinprogresstech.expenses.core.receiptItemsRequest
+import kotlinx.serialization.json.JsonArray
 import io.github.buildinprogresstech.expenses.core.parseReceiptFields
 import io.github.buildinprogresstech.expenses.core.receiptFieldsRequest
 import kotlinx.serialization.json.Json
@@ -48,7 +53,41 @@ fun main(args: Array<String>) {
         println("${if (bad.isEmpty()) "ok   " else "WRONG"} ${img.nameWithoutExtension}" + bad.joinToString("") { "\n         $it: expected ${expected[it]}, got ${actual[it]}" })
     }
     println("\n${files.size - wrong - errors}/${files.size} receipts fully right, $wrong with wrong fields, $errors failed to read")
-    if (wrong + errors > 0) exitProcess(1)
+
+    // Line items: <name>.items.json = {"items":[{"name","price","tax"?}],"subtotal","tax","total"}, read as an Ontario receipt.
+    var itemWrong = 0
+    val itemFiles = dir.listFiles { f -> f.name.endsWith(".items.json") }.orEmpty().sortedBy { it.name }
+    println()
+    for (f in itemFiles) {
+        val base = f.name.removeSuffix(".items.json")
+        val want = Json.parseToJsonElement(f.readText()).jsonObject
+        val body = receiptItemsRequest(Base64.getEncoder().encodeToString(File(dir, "$base.png").readBytes()), "image/png", TaxRegions.ONTARIO)
+        val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/${GeminiModels.ITEMS}:generateContent"))
+            .header("x-goog-api-key", key).header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build()
+        val res = http.send(req, HttpResponse.BodyHandlers.ofString())
+        if (res.statusCode() != 200) { println("$base items: HTTP ${res.statusCode()}"); errors++; continue }
+        val got = parseReadItems(res.body(), "Other").getOrElse { println("$base items: ${it.message}"); errors++; continue }
+        val problems = mutableListOf<String>()
+        val wantItems = want["items"] as JsonArray
+        if (got.items.size != wantItems.size) problems += "expected ${wantItems.size} items, got ${got.items.size}: ${got.items.map { it.name }}"
+        wantItems.map { it.jsonObject }.forEachIndexed { i, w ->
+            val g = got.items.getOrNull(i) ?: return@forEachIndexed
+            val name = (w["name"] as JsonPrimitive).content
+            if (!g.name.contains(name, ignoreCase = true)) problems += "item ${i + 1}: expected name $name, got ${g.name}"
+            val price = (w["price"] as JsonPrimitive).doubleOrNull!!
+            if (kotlin.math.abs(g.price - price) > 0.005) problems += "item ${i + 1} ($name): expected price $price, got ${g.price}"
+            (w["tax"] as? JsonPrimitive)?.contentOrNull?.let { if (g.tax?.name != it) problems += "item ${i + 1} ($name): expected tax $it, got ${g.tax}" }
+        }
+        for ((k, v) in mapOf("subtotal" to got.subtotal, "tax" to got.tax, "total" to got.total)) {
+            val w = (want[k] as? JsonPrimitive)?.doubleOrNull ?: continue
+            if (v == null || kotlin.math.abs(v - w) > 0.005) problems += "$k: expected $w, got $v"
+        }
+        if (problems.isNotEmpty()) itemWrong++
+        println("${if (problems.isEmpty()) "ok   " else "WRONG"} $base items" + problems.joinToString("") { "\n         $it" })
+    }
+    println("\n${itemFiles.size - itemWrong}/${itemFiles.size} item lists fully right")
+    if (wrong + errors + itemWrong > 0) exitProcess(1)
 }
 
 private fun matches(key: String, want: Any, got: Any?): Boolean {

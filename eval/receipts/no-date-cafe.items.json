@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "name": "Latte",
+      "price": 5.25
+    },
+    {
+      "name": "Muffin",
+      "price": 3.75
+    }
+  ],
+  "total": 9.0
+}
