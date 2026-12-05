@@ -21,6 +21,14 @@ data class Expense(
     val source: String = "",
     /** A receipt file is attached (it can be opened and split item by item). */
     val hasReceipt: Boolean = false,
+    /** [amount] in [homeCurrency]; null while waiting for an exchange rate. Always null for home-currency rows. */
+    val homeAmount: Double? = null,
+    /** The home currency [homeAmount] is in (the user can change the home currency later). */
+    val homeCurrency: String? = null,
+    /** Home units per 1 unit of [currency]. */
+    val fxRate: Double? = null,
+    /** "ecb" (fetched), "manual-rate" (a rate the user typed) or "manual" (a home amount typed from a statement). */
+    val fxSource: String = "",
 ) {
     val baseFileId: String get() = fileId.substringBefore(SPLIT_SEPARATOR)
     val isSplitPart: Boolean get() = SPLIT_SEPARATOR in fileId

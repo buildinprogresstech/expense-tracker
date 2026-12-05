@@ -17,6 +17,8 @@ data class SaveRequest(
     val currency: String? = null,
     val paymentMethod: String? = null,
     val description: String? = null,
+    /** The amount in the home currency, typed from a card statement (foreign expenses only). */
+    val homeAmount: Double? = null,
 )
 
 sealed interface SaveDecision {
@@ -91,7 +93,7 @@ fun decideSave(
         sourceFile = existing?.sourceFile ?: MANUAL_SOURCE,
         source = existing?.source ?: "manual",
         hasReceipt = existing?.hasReceipt ?: false,
-    )
+    ).withFx(existing, req.homeAmount, defaultCurrency)
     if (existing == null) return SaveDecision.Add(row)
 
     val changes = buildList {
@@ -103,10 +105,31 @@ fun decideSave(
         text("Category", existing.category.clean(), row.category)
         if (r2(existing.amount) != row.amount) add("Amount: ${r2(existing.amount).money()} → ${row.amount.money()}")
         text("Currency", existing.currency.clean(), row.currency)
+        if (row.fxSource == "manual" && row.homeAmount != existing.homeAmount) {
+            add("Home amount: ${existing.homeAmount?.money() ?: "—"} → ${row.homeAmount?.money() ?: "—"}")
+        }
         text("Payment Method", existing.paymentMethod.clean(), row.paymentMethod)
         text("Description", existing.description.clean(), row.description)
     }
     return if (changes.isEmpty()) SaveDecision.Unchanged(fileId) else SaveDecision.Edit(row, changes)
+}
+
+/**
+ * Carries the exchange-rate fields over from [existing]. A changed amount or currency clears them (they get refilled);
+ * a typed [typedHome] amount for a foreign expense is kept as "manual", and later rate fetches leave it alone.
+ */
+private fun Expense.withFx(existing: Expense?, typedHome: Double?, home: String): Expense {
+    val changed = existing != null && (r2(existing.amount) != amount || !existing.currency.equals(currency, ignoreCase = true))
+    var row = if (existing == null || changed) this
+    else copy(homeAmount = existing.homeAmount, homeCurrency = existing.homeCurrency, fxRate = existing.fxRate, fxSource = existing.fxSource)
+    if (currency.equals(home, ignoreCase = true)) return row.copy(homeAmount = null, homeCurrency = null, fxRate = null, fxSource = "")
+    if (typedHome != null && typedHome.isFinite() && typedHome != 0.0 && !amountTooLarge(typedHome, home, home)) {
+        val h = r2(kotlin.math.abs(typedHome)) * if (amount < 0) -1 else 1
+        if (h != row.homeAmount || row.homeCurrency != home) {
+            row = row.copy(homeAmount = h, homeCurrency = home, fxRate = h / amount, fxSource = "manual")
+        }
+    }
+    return row
 }
 
 sealed interface DeletePlan {
