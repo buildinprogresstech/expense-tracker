@@ -27,7 +27,16 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Share a receipt photo or PDF from another app (Gallery, Files, email) straight into the upload queue. -->
+        </activity>
+
+        <!-- A receipt photo or PDF shared from another app (Gallery, Files, email) goes straight into the queue.
+             Its own task-less activity: a share must never be swallowed by a task that is already open. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

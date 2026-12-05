@@ -76,27 +76,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as ExpenseApp
-        if (savedInstanceState == null) handleShare(intent)
         setContent {
             ExpenseTheme {
                 AppRoot(app)
             }
-        }
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        handleShare(intent)
-    }
-
-    /** A photo or PDF shared from another app goes straight into the queue to be read. */
-    private fun handleShare(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        val uri = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: return
-        val app = application as ExpenseApp
-        lifecycleScope.launch {
-            val r = importUri(this@MainActivity, app, uri)
-            Toast.makeText(this@MainActivity, r, Toast.LENGTH_LONG).show()
         }
     }
 }
