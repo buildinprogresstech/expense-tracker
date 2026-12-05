@@ -32,7 +32,7 @@ is sent to n8n. `:core` holds the rules, covered by tests.
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`),
   receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
-  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the old backend's data format and import
+  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`), the old backend's data format and import
   (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
@@ -74,7 +74,7 @@ when a committed schema file changes, which means the database changed without a
 8. **Region-specific values are settings, not constants**: tax rates (`TaxRegion`), currency, time zone (the
    phone's), categories. Pass them in as parameters in `core/`. Ontario's items prompt must stay word for word
    the n8n one (`items-prompt-ontario.txt`).
-9. Keep changes small and the build green: `./gradlew :core:test assembleDebug` before committing.
+9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`).
 
 ## Roadmap
 
@@ -89,7 +89,7 @@ when a committed schema file changes, which means the database changed without a
 8. Tax region "Other region" with a name and its own rates
 9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
-   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet)
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields (`eval/`). Left: line-item evaluation, synthetic JPY/THB/VND receipts, screenshot verification (needs step 5)
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
