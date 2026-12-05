@@ -292,7 +292,16 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun save(req: SaveRequest): String = db.withTransaction {
         when (val d = decideSave(req, rows(), today(), categories(), settings().currency)) {
             is SaveDecision.Add -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Added" }
-            is SaveDecision.Edit -> { dao.upsert(listOf(ExpenseRow.of(d.row))); "Saved:\n" + d.changes.joinToString("\n") }
+            is SaveDecision.Edit -> {
+                val before = rows().firstOrNull { it.fileId == d.row.fileId }
+                dao.upsert(listOf(ExpenseRow.of(d.row)))
+                // Items read for another currency (other prompt, other tax rules) are read again when asked for.
+                if (before != null && !before.currency.equals(d.row.currency, ignoreCase = true)) {
+                    dao.deleteReceiptReads(listOf(d.row.baseFileId))
+                    dao.clearReceiptItems(d.row.baseFileId)
+                }
+                "Saved:\n" + d.changes.joinToString("\n")
+            }
             is SaveDecision.Unchanged -> "Nothing changed"
             is SaveDecision.Duplicate -> "Added"
             is SaveDecision.NotFound -> throw IOException("This expense no longer exists")

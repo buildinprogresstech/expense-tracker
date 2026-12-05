@@ -78,6 +78,9 @@ fun decideSave(
     val currency = (req.currency.clean().ifEmpty { existing?.currency.clean() }.ifEmpty { defaultCurrency }).uppercase()
     if (!CURRENCY.matches(currency)) errors += "currency must be a 3-letter code"
     if (amount != null && amount != 0.0 && amountTooLarge(amount, currency, defaultCurrency)) errors += "amount is too large"
+    if (existing != null && currency != existing.currency.clean().ifEmpty { defaultCurrency }.uppercase() &&
+        receiptGroup(existing.baseFileId, rows).size > 1
+    ) errors += "The currency of a split receipt can't be changed: remove the split first"
 
     if (errors.isNotEmpty()) return SaveDecision.Invalid(errors)
 

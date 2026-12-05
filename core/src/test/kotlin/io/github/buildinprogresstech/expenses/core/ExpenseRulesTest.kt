@@ -145,4 +145,15 @@ class ExpenseRulesTest {
         val d = assertIs<SaveDecision.Edit>(decideSave(req, listOf(yen), today))
         assertEquals(listOf("Amount: ¥1,500 → ¥1,800"), d.changes)
     }
+
+    @Test
+    fun `the currency of a split receipt can't be changed, a plain one can`() {
+        val day = LocalDate.of(2026, 12, 1)
+        val base = Expense("app-s", day, "Shop", "Dining", 10.0, "CAD")
+        val part = Expense("app-s~shopping", day, "Shop", "Shopping", 5.0, "CAD")
+        fun req(id: String) = SaveRequest(fileId = id, date = "2026-12-01", merchant = "Shop", category = "Dining", amount = 10.0, currency = "JPY")
+        val invalid = assertIs<SaveDecision.Invalid>(decideSave(req("app-s"), listOf(base, part), today))
+        assertTrue(invalid.errors.single().contains("split receipt"))
+        assertIs<SaveDecision.Edit>(decideSave(req("app-s"), listOf(base), today))
+    }
 }

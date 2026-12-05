@@ -244,11 +244,10 @@ class SplitTest {
     }
 
     @Test
-    fun `rows in different currencies get no home amount`() {
+    fun `rows in different currencies are refused (they used to split without a home amount)`() {
         val done = applyRate(yen, "CAD", 0.0092, FX_FETCHED)
         val odd = done.copy(fileId = "app-yen~dining", currency = "USD", amount = 5.0)
-        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(done, odd), yenItems, null, ON))
-        assertTrue(plan.upserts.all { it.homeAmount == null })
+        assertIs<SplitPlan.Rejected>(planSplit("app-yen", listOf(done, odd), yenItems, null, ON))
     }
 
     // --- a receipt in another currency is split by share ---

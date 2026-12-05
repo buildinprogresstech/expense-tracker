@@ -238,6 +238,16 @@ class ReceiptReaderTest {
     }
 
     @Test
+    fun changingTheCurrencyForgetsTheStoredItems() = runTest {
+        repo.addRead(CoreExpense("app-1", LocalDate.of(2026, 11, 30), "Ramen Shop", "Dining", 2200.0, "JPY", source = "app", hasReceipt = true))
+        server.enqueue(answer(itemsAnswer))
+        reader.readItems("app-1", photo())
+        assertTrue(repo.hasItems("app-1"))
+        repo.save(io.github.buildinprogresstech.expenses.core.SaveRequest(fileId = "app-1", date = "2026-11-30", merchant = "Ramen Shop", category = "Dining", amount = 2200.0, currency = "CAD"))
+        assertTrue(!repo.hasItems("app-1"))
+    }
+
+    @Test
     fun lineItemsAreReadOnceAndStored() = runTest {
         repo.addRead(CoreExpense("app-1", LocalDate.of(2026, 11, 30), "Maple Market", "Groceries", 8.13, source = "app", hasReceipt = true))
         server.enqueue(answer(itemsAnswer))

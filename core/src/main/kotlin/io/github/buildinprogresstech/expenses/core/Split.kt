@@ -211,6 +211,10 @@ fun planSplit(
     if (baseId.isEmpty()) return SplitPlan.Rejected(listOf("fileId is required"))
     val base = rows.firstOrNull { it.fileId == baseId } ?: return SplitPlan.NotFound(baseId)
     val group = receiptGroup(baseId, rows).filter { it.fileId != baseId }
+    val currency0 = base.currency.clean()
+    if (group.any { it.currency.clean() != currency0 }) {
+        return SplitPlan.Rejected(listOf("The rows of this receipt are in different currencies: make them the same first"))
+    }
     val total = r2(base.amount + group.sumOf { it.amount })
     if (total <= 0) return SplitPlan.Rejected(listOf("Refunds and zero receipts can't be split"))
 
