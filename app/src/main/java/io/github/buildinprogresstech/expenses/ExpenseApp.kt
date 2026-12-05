@@ -148,6 +148,9 @@ class ExpenseApp : Application(), Configuration.Provider {
     suspend fun restoreBackup(name: String) = withContext(Dispatchers.IO) {
         val summary = backups.restore(name)
         _setUp.value = expenses.isSetUp() || _setUp.value == true
+        // The waiting-count watcher only fires when the count changes; a restore can bring back the same number.
+        runCatching { expenses.fillRates(null) }
+        FxWorker.enqueue(this@ExpenseApp)
         summary
     }
 

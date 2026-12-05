@@ -142,6 +142,19 @@ class BackupTest {
     }
 
     @Test
+    fun aVersion1BackupsForeignRowWaitsForARateAfterARestore() = runTest {
+        val old = Backup(
+            version = 1,
+            createdAt = "2026-12-04T03:15:00Z",
+            expenses = listOf(BackupExpense("app-1", "2026-11-30", "Ramen", "Dining", 1500.0, "JPY")),
+            categories = listOf("Dining"),
+        )
+        val newPhone = newRepo()
+        newPhone.restore(decodeBackup(encodeBackup(old)).getOrThrow())
+        assertEquals(1, newPhone.waitingForRate.first())
+    }
+
+    @Test
     fun backupBookkeepingIsNotInTheBackupAndSurvivesARestore() = runTest {
         fill(phone)
         val b = phone.snapshot(now)
