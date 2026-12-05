@@ -255,6 +255,9 @@ abstract class ExpenseDao {
     @Query("DELETE FROM receipt_reads")
     abstract suspend fun clearReceiptReads()
 
+    @Query("DELETE FROM meta WHERE `key` LIKE :pattern AND `key` NOT IN (:keep)")
+    abstract suspend fun deleteMetaLikeExcept(pattern: String, keep: List<String>)
+
     @Query("DELETE FROM meta WHERE `key` NOT LIKE 'backup.%'")
     abstract suspend fun clearMetaExceptBackup()
 

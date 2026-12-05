@@ -27,7 +27,7 @@ data class Expense(
     val homeCurrency: String? = null,
     /** Home units per 1 unit of [currency]. */
     val fxRate: Double? = null,
-    /** "ecb" (fetched), "manual-rate" (a rate the user typed) or "manual" (a home amount typed from a statement). */
+    /** "fetched", "manual-rate" (a rate the user typed) or "manual" (a home amount typed from a statement). */
     val fxSource: String = "",
 ) {
     val baseFileId: String get() = fileId.substringBefore(SPLIT_SEPARATOR)

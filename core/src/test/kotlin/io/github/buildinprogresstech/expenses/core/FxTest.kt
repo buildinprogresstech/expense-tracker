@@ -23,7 +23,7 @@ class FxTest {
     fun `a foreign row waits until it has a home amount`() {
         assertNull(spendAmount(jpy, "CAD"))
         assertTrue(needsRate(jpy, "CAD"))
-        val done = applyRate(jpy, "CAD", 0.0092, FX_ECB)
+        val done = applyRate(jpy, "CAD", 0.0092, FX_FETCHED)
         assertEquals(13.8, done.homeAmount)
         assertEquals(13.8, spendAmount(done, "CAD"))
         assertFalse(needsRate(done, "CAD"))
@@ -31,12 +31,12 @@ class FxTest {
 
     @Test
     fun `a returned foreign purchase converts with the same sign`() {
-        assertEquals(-13.8, applyRate(jpy.copy(amount = -1500.0), "CAD", 0.0092, FX_ECB).homeAmount)
+        assertEquals(-13.8, applyRate(jpy.copy(amount = -1500.0), "CAD", 0.0092, FX_FETCHED).homeAmount)
     }
 
     @Test
     fun `changing the home currency makes converted rows wait again`() {
-        val done = applyRate(jpy, "CAD", 0.0092, FX_ECB)
+        val done = applyRate(jpy, "CAD", 0.0092, FX_FETCHED)
         assertNull(spendAmount(done, "USD"))
         assertTrue(needsRate(done, "USD"))
         // a CAD expense is a foreign one once the home currency is USD
@@ -51,7 +51,7 @@ class FxTest {
             jpy.copy(fileId = "a2~shopping", category = "Shopping", amount = 333.0),
             jpy.copy(fileId = "a2~health", category = "Health", amount = 167.0),
         )
-        val out = convertSplit(rows, "CAD", 0.0092, FX_ECB)
+        val out = convertSplit(rows, "CAD", 0.0092, FX_FETCHED)
         assertEquals(13.8, r2(out.sumOf { it.homeAmount!! }))
         assertEquals(3.06, out[1].homeAmount)
         assertEquals(1.54, out[2].homeAmount)
@@ -65,7 +65,7 @@ class FxTest {
             jpy.copy(fileId = "a2~x", amount = 1.0),
             jpy.copy(fileId = "a2~y", amount = 1.0),
         )
-        val out = convertSplit(rows, "CAD", 0.3333, FX_ECB) // each part 0.33, total 1.00
+        val out = convertSplit(rows, "CAD", 0.3333, FX_FETCHED) // each part 0.33, total 1.00
         assertEquals(1.0, r2(out.sumOf { it.homeAmount!! }))
         assertEquals(0.34, out[0].homeAmount)
     }
@@ -73,7 +73,7 @@ class FxTest {
     // --- saving keeps, clears and accepts exchange-rate fields
 
     private val today = LocalDate.of(2026, 12, 3)
-    private val converted = applyRate(jpy, "CAD", 0.0092, FX_ECB)
+    private val converted = applyRate(jpy, "CAD", 0.0092, FX_FETCHED)
 
     private fun edit(amount: Double = 1500.0, currency: String? = null, home: Double? = null, merchant: String = "Ramen") =
         SaveRequest(fileId = "a2", date = "2026-12-01", merchant = merchant, category = "Dining", amount = amount, currency = currency, homeAmount = home)
@@ -82,7 +82,7 @@ class FxTest {
     fun `an edit that leaves amount and currency alone keeps the rate`() {
         val out = assertIs<SaveDecision.Edit>(decideSave(edit(merchant = "Ramen Bar"), listOf(converted), today)).row
         assertEquals(13.8, out.homeAmount)
-        assertEquals(FX_ECB, out.fxSource)
+        assertEquals(FX_FETCHED, out.fxSource)
     }
 
     @Test
@@ -123,13 +123,13 @@ class FxTest {
 
 class FillRatesTest {
     private val d = LocalDate.of(2026, 11, 21)
-    private val rate = FxQuote(0.0092, FX_ECB)
+    private val rate = FxQuote(0.0092, FX_FETCHED)
     private fun jpy(id: String, amount: Double, date: LocalDate = d) = Expense(id, date, "Ramen", "Dining", amount, "JPY")
 
     @Test
     fun `fills only rows that wait, and only when a rate is found`() {
         val cad = Expense("c1", d, "Cafe", "Dining", 5.0)
-        val done = applyRate(jpy("j0", 100.0), "CAD", 0.01, FX_ECB)
+        val done = applyRate(jpy("j0", 100.0), "CAD", 0.01, FX_FETCHED)
         val rows = listOf(cad, done, jpy("j1", 1500.0), jpy("j2", 900.0, d.plusDays(1)))
         val out = fillRates(rows, "CAD") { date, cur -> if (date == d && cur == "JPY") rate else null }
         assertEquals(listOf("j1"), out.map { it.fileId })
@@ -155,8 +155,8 @@ class FillRatesTest {
 
     @Test
     fun `a home currency change refills rows from the old one`() {
-        val old = applyRate(jpy("j1", 1500.0), "CAD", 0.0092, FX_ECB)
-        val out = fillRates(listOf(old), "USD") { _, _ -> FxQuote(0.0067, FX_ECB) }.single()
+        val old = applyRate(jpy("j1", 1500.0), "CAD", 0.0092, FX_FETCHED)
+        val out = fillRates(listOf(old), "USD") { _, _ -> FxQuote(0.0067, FX_FETCHED) }.single()
         assertEquals("USD", out.homeCurrency)
         assertEquals(10.05, out.homeAmount)
     }

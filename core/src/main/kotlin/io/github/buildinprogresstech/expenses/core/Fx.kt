@@ -1,8 +1,8 @@
 package io.github.buildinprogresstech.expenses.core
 
 
-/** [Expense.fxSource] values. */
-const val FX_ECB = "ecb"
+/** [Expense.fxSource] values: a rate fetched from the exchange-rate service, a rate the user typed, a home amount the user typed. */
+const val FX_FETCHED = "fetched"
 const val FX_MANUAL_RATE = "manual-rate"
 const val FX_MANUAL = "manual"
 
@@ -24,7 +24,7 @@ fun spendAmount(e: Expense, home: String): Double? = when {
 fun needsRate(e: Expense, home: String): Boolean =
     !e.currency.equals(home, ignoreCase = true) && (e.homeCurrency != home || e.homeAmount == null)
 
-/** [e] converted at [rate] (home units per 1 unit of its currency). [source] is [FX_ECB] or [FX_MANUAL_RATE]. */
+/** [e] converted at [rate] (home units per 1 unit of its currency). [source] is [FX_FETCHED] or [FX_MANUAL_RATE]. */
 fun applyRate(e: Expense, home: String, rate: Double, source: String): Expense {
     require(rate > 0 && rate.isFinite()) { "rate must be positive" }
     return e.copy(homeAmount = r2(e.amount * rate), homeCurrency = home, fxRate = rate, fxSource = source)

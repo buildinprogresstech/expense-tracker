@@ -5,6 +5,7 @@ import androidx.work.Configuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,6 +29,8 @@ class ExpenseApp : Application(), Configuration.Provider {
     /** The user's Gemini API key, encrypted with a Keystore key. */
     lateinit var geminiKey: SecretStore; private set
     lateinit var gemini: GeminiClient; private set
+    /** Exchange rates for foreign expenses. */
+    val fx = FxClient()
     lateinit var reader: ReceiptReader; private set
     lateinit var backups: BackupRunner; private set
     /** Receipt photos and PDFs, in the phone's gallery. */
@@ -86,6 +89,16 @@ class ExpenseApp : Application(), Configuration.Provider {
             }
         }
         scope.launch { expenses.kept.collect { _kept.value = it } }
+        // Foreign expenses waiting for a rate (a new receipt, an edit, a restore, a new home currency, app start):
+        // fill what is known on the phone right away, and ask the service in the background.
+        scope.launch {
+            expenses.waitingForRate.distinctUntilChanged().collect { n ->
+                if (n > 0) {
+                    withContext(Dispatchers.IO) { runCatching { expenses.fillRates(null) } }
+                    FxWorker.enqueue(this@ExpenseApp)
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) {
             moveOldReceiptsToGallery()
             refreshPhotos()

@@ -1,7 +1,6 @@
 package io.github.buildinprogresstech.expenses
 
 import androidx.room.withTransaction
-import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupBudget
 import io.github.buildinprogresstech.expenses.core.BackupExpense
@@ -12,6 +11,12 @@ import io.github.buildinprogresstech.expenses.core.isBackedUpMeta
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.DeletePlan
 import io.github.buildinprogresstech.expenses.core.LegacyData
+import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.FX_FETCHED
+import io.github.buildinprogresstech.expenses.core.FX_MANUAL_RATE
+import io.github.buildinprogresstech.expenses.core.FxQuote
+import io.github.buildinprogresstech.expenses.core.fillRates
+import io.github.buildinprogresstech.expenses.core.needsRate
 import io.github.buildinprogresstech.expenses.core.SaveDecision
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
@@ -78,6 +83,10 @@ val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
  * Expenses, budgets, categories and receipts' line items, stored on the phone (Room). Every change is decided by
  * the rules in :core (decideSave, planDelete, planSplit) and written in one transaction; the screens follow [data].
  */
+private const val FX_SERVICE = "frankfurter"
+private const val FX_UNSUPPORTED = "unsupported"
+private const val FX_RETRY_DAYS = 7L
+
 class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDate = { LocalDate.now() }) {
     private val dao = db.dao()
 
@@ -99,7 +108,66 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         val n = s.normalized()
         val errors = validateSettings(n)
         if (errors.isNotEmpty()) throw IOException(errors.joinToString("\n"))
-        dao.setMetas(n.toMeta().map { (k, v) -> MetaRow(k, v) })
+        db.withTransaction {
+            // A manual rate the user removed is gone from the settings, so its key goes too.
+            dao.deleteMetaLikeExcept(AppSettings.KEY_FX_MANUAL + "%", n.fxManual.keys.map { AppSettings.KEY_FX_MANUAL + it })
+            dao.setMetas(n.toMeta().map { (k, v) -> MetaRow(k, v) })
+        }
+    }
+
+    /** How many foreign expenses are waiting for an exchange rate; follows the database and the home currency. */
+    val waitingForRate: Flow<Int> = combine(dao.observeExpenses(), settings) { rows, s ->
+        rows.count { needsRate(it.toCore(), s.currency) }
+    }
+
+    /**
+     * Gives the waiting foreign expenses their home amounts. A rate comes from, in order: one the user typed for
+     * the currency, the cache, then [fetch] (only when the settings allow it; null = don't go online). A currency
+     * the service doesn't have is remembered for a week so it isn't asked again at every pass. A network error
+     * stops the pass with [FxReport.retry]; what was found so far is kept.
+     */
+    suspend fun fillRates(fetch: ((LocalDate?, String, String) -> FxAnswer)?): FxReport {
+        val s = settings()
+        val home = s.currency
+        val waiting = dao.expenses().map { it.toCore() }.filter { needsRate(it, home) }
+        if (waiting.isEmpty()) return FxReport(0, 0, false)
+        val found = HashMap<Pair<LocalDate, String>, FxQuote>()
+        var retry = false
+        for ((date, cur) in waiting.map { it.date to it.currency }.distinct()) {
+            val quote = try { resolveRate(s, date, cur, if (s.fxAuto) fetch else null) } catch (_: IOException) { retry = true; break }
+            if (quote != null) found[date to cur] = quote
+        }
+        val changed = db.withTransaction {
+            val rows = dao.expenses().map { it.toCore() }
+            fillRates(rows, home) { d, c -> found[d to c] }.also { dao.upsert(it.map(ExpenseRow::of)) }
+        }
+        val left = waiting.count { w -> changed.none { it.fileId == w.fileId } }
+        return FxReport(changed.size, left, retry)
+    }
+
+    private suspend fun resolveRate(s: AppSettings, date: LocalDate, cur: String, fetch: ((LocalDate?, String, String) -> FxAnswer)?): FxQuote? {
+        s.fxManual[cur]?.let { return FxQuote(it, FX_MANUAL_RATE) }
+        val key = date.toString()
+        val cached = dao.fxRate(key, cur, s.currency)
+        if (cached != null) {
+            if (cached.source != FX_UNSUPPORTED) return FxQuote(cached.rate, FX_FETCHED)
+            // Asked before and the service didn't have it: don't ask again for a week.
+            if (LocalDate.parse(cached.fetchedAt).plusDays(FX_RETRY_DAYS).isAfter(today())) return null
+        }
+        if (fetch == null) return null
+        var answer = fetch(date, cur, s.currency)
+        // A very recent day may not be published yet: the latest rate is the closest there is.
+        if (answer == FxAnswer.NoRate && !date.isBefore(today().minusDays(3))) answer = fetch(null, cur, s.currency)
+        return when (answer) {
+            is FxAnswer.Rate -> {
+                dao.upsertFxRates(listOf(FxRateRow(key, cur, s.currency, answer.rate, FX_SERVICE, today().toString())))
+                FxQuote(answer.rate, FX_FETCHED)
+            }
+            else -> {
+                dao.upsertFxRates(listOf(FxRateRow(key, cur, s.currency, 0.0, FX_UNSUPPORTED, today().toString())))
+                null
+            }
+        }
     }
 
     /** Changes the category list (:core's editCategories); expenses keep their category. Throws with the reason. */

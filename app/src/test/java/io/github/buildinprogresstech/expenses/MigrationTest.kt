@@ -104,9 +104,9 @@ class MigrationTest {
                 val jpy = dao.expense("app-2")!!.toCore()
                 assertEquals("JPY", jpy.currency)
                 assertEquals(null, jpy.homeAmount)
-                dao.upsert(listOf(ExpenseRow.of(jpy.copy(homeAmount = 13.8, homeCurrency = "CAD", fxRate = 0.0092, fxSource = "ecb"))))
+                dao.upsert(listOf(ExpenseRow.of(jpy.copy(homeAmount = 13.8, homeCurrency = "CAD", fxRate = 0.0092, fxSource = "fetched"))))
                 assertEquals(13.8, dao.expense("app-2")!!.toCore().homeAmount)
-                dao.upsertFxRates(listOf(FxRateRow("2026-11-21", "JPY", "CAD", 0.0092, "ecb", "2026-11-22")))
+                dao.upsertFxRates(listOf(FxRateRow("2026-11-21", "JPY", "CAD", 0.0092, "frankfurter", "2026-11-22")))
                 assertEquals(0.0092, dao.fxRate("2026-11-21", "JPY", "CAD")!!.rate, 0.0)
             }
         } finally {
