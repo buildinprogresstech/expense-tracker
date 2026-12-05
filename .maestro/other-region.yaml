@@ -1,0 +1,39 @@
+# Settings: pick Other region, name it, save; the button shows the name and rate; switching to Ontario and back
+# keeps the values; a reduced rate above the tax rate is refused. Run on an emulator (clearState wipes the app).
+appId: io.github.buildinprogresstech.expenses
+---
+- launchApp:
+    clearState: true
+- tapOn: "Next"
+- tapOn: "Next"
+- tapOn: "Done"
+- tapOn: "⚙"
+- scrollUntilVisible:
+    element: "Ontario · .*"
+- tapOn: "Ontario · .*"
+- scrollUntilVisible:
+    element: "Other region…"
+- tapOn: "Other region…"
+- scrollUntilVisible:
+    element: "Region.*optional.*"
+- tapOn: "Region.*optional.*"
+- inputText: "Washington, USA"
+- tapOn: "Tax %"
+- eraseText
+- inputText: "10.25"
+- tapOn: "Reduced %"
+- eraseText
+- tapOn: "Save"
+- assertVisible: "Washington, USA · Tax 10.25%.*"
+- tapOn: "Washington, USA · Tax 10.25%.*"
+- tapOn: "Ontario · .*"
+- tapOn: "Ontario · .*"
+- tapOn: "Washington, USA · .*"
+- assertVisible: "Washington, USA · Tax 10.25%.*"
+- tapOn: "Reduced %"
+- inputText: "12"
+- tapOn: "Save"
+- hideKeyboard
+- scrollUntilVisible:
+    element: ".*reduced rate can't be more.*"
+- assertVisible: ".*reduced rate can't be more.*"

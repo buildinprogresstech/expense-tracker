@@ -2,6 +2,14 @@
 
 Rules and commands for AI coding agents (Claude Code, OpenCode, Copilot…) working in this repo.
 
+## Subagent Escalation Rules
+You are running as the fast primary executor. Delegate to the `pickle-rick-advisor` subagent BEFORE writing code when:
+- Designing non-trivial algorithms, state machines, caching, or concurrent/async workflows.
+- Touching authentication, permissions, billing, or database migrations.
+- You fail to fix a bug or failing test after 2 attempts.
+
+Do NOT call `pickle-rick-advisor` for standard CRUD, UI components, boilerplate, or straightforward refactors. Pass only the relevant file paths, interfaces, and constraints when invoking it.
+
 ## What this is
 
 An Android receipt and expense tracker (Kotlin + Jetpack Compose). The goal is a phone-only app:
@@ -47,7 +55,16 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 ./gradlew :core:test        # fast unit tests, run after every change in core/
 ./gradlew assembleDebug     # build the app
 ./gradlew test              # all JVM tests (core, and app tests on Robolectric: repository, migrations)
+./gradlew recordRoborazziDebug   # draws the screens to PNGs in app/build/outputs/roborazzi/
 ```
+
+## UI
+
+The theme is `ExpenseTheme` (`Theme.kt`). New or changed screens are a stateless `XContent(state, callbacks)`
+(the `XScreen(app)` wrapper only collects state and launches work), with made-up data in `app/src/debug`
+(`SampleData.kt`, debug builds only). Add the content to `Gallery` in `Previews.kt`: it feeds the `@Preview`s
+and `ScreenshotTest`, which records PNGs (recorded, not compared: fonts differ between macOS and Linux; CI uploads
+them as the `screenshots` artifact). Convert the older `app: ExpenseApp` screens when they're next touched.
 
 ## Database changes
 
@@ -82,11 +99,12 @@ when a committed schema file changes, which means the database changed without a
 2. ~~Room database (expenses, budgets, items cache) + migration tests; app reads/writes it via `:core`~~
 3. ~~Gemini on the phone (receipt fields + line items), key in the Keystore, MockWebServer tests~~
 4. ~~Settings and first run: Gemini key, categories, tax region, currency~~
-5. Preview-first UI: shared theme, made-up sample data, `@Preview`s, Roborazzi PNGs (not started)
+5. ~~Preview-first UI: shared theme, made-up sample data, `@Preview`s, Roborazzi PNGs~~
+   (`Gallery` has the plain-data pieces and `RegionContent`; the other `app: ExpenseApp` screens are converted when next touched)
 6. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
    (tried on a real phone with a Google account: connect and first backup work; restore on a real phone not yet tried)
 7. Travel: foreign currencies converted to home (ECB rates), the phone's time zone as a currency hint, split by share for foreign receipts
-8. Tax region "Other region" with a name and its own rates
+8. ~~Tax region "Other region" with a name and its own rates~~ (name saved in meta, `TaxRegion.canadian` decides the Canadian prompt legend; tried on an emulator with `.maestro/other-region.yaml`)
 9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
