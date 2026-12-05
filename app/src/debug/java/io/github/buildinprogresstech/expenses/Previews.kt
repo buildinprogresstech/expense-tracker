@@ -21,6 +21,7 @@ object Gallery {
         "trend" to { TrendChart(SampleData.data, listOf(SampleData.month.minusMonths(2), SampleData.month.minusMonths(1), SampleData.month), SampleData.month, "CAD") {} },
         "expense-rows" to { Column { SampleData.expenses.forEach { ExpenseRow(it, "CAD") {} } } },
         "expense-rows-foreign" to { Column { SampleData.expenses.filter { it.currency != "CAD" }.forEach { ExpenseRow(it, "CAD") {} } } },
+        "home-amount-field" to { Column { HomeAmountField("CAD", "", {}, 13.80, "fetched"); HomeAmountField("CAD", "14.57", {}, 14.57, "manual"); HomeAmountField("CAD", "", {}, null, "") } },
         "fx-waiting-note" to { WaitingNote(1) {} },
         "status-reading" to { StatusPill(SampleData.queue) {} },
         "status-failed" to { StatusPill(QueueState(failed = 1)) {} },

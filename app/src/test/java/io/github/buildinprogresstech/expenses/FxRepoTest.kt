@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL_RATE
@@ -175,5 +176,17 @@ class FxRepoTest {
         assertEquals(emptyMap<String, Double>(), repo.settings().fxManual)
         assertNull(db.dao().meta("setting.fx.manual.VND"))
         assertNull(db.dao().meta("setting.fx.manual.USD"))
+    }
+
+    @Test
+    fun aTypedStatementAmountIsSavedAndNotReplacedByAFetchedRate() = runTest {
+        put(jpy("j1", 1500.0))
+        repo.save(SaveRequest(fileId = "j1", date = day.toString(), merchant = "Shop", category = "Dining", amount = 1500.0, homeAmount = 14.57))
+        assertEquals(14.57, row("j1").homeAmount)
+        assertEquals("manual", row("j1").fxSource)
+        repo.fillRates(fetch)
+        assertEquals(14.57, row("j1").homeAmount)
+        assertEquals(emptyList<Any>(), calls)
+        assertEquals(0, repo.waitingForRate.first())
     }
 }

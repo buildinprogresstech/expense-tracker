@@ -127,6 +127,9 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     var date by remember { mutableStateOf((existing?.date ?: LocalDate.now()).toString()) }
     var payment by remember { mutableStateOf(existing?.payment ?: "") }
     var description by remember { mutableStateOf(existing?.description ?: "") }
+    // A foreign expense can take the amount from the card statement; blank keeps what it counts as now.
+    val foreign = existing != null && !existing.currency.equals(home, ignoreCase = true)
+    var homeText by remember { mutableStateOf(existing?.takeIf { it.fxSource == FX_MANUAL }?.homeAmount?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it)) } ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val clientId = remember { java.util.UUID.randomUUID().toString() }
@@ -173,6 +176,8 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
             runCatching { LocalDate.parse(date.trim()) }.isFailure -> "Date must be YYYY-MM-DD"
             else -> null
         }
+        val typedHome = homeText.replace(',', '.').replace("$", "").trim().takeIf { foreign && it.isNotEmpty() }?.toDoubleOrNull()
+        if (error == null && foreign && homeText.isNotBlank() && (typedHome == null || typedHome <= 0)) error = "Enter the amount from your statement, e.g. 14.57"
         if (error != null) return
         val req = SaveRequest(
             fileId = existing?.fileId,
@@ -183,6 +188,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
             amount = if (refund) -a!! else a!!,
             paymentMethod = payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
             description = description.trim(),
+            homeAmount = typedHome,
         )
         busy = true
         scope.launch {
@@ -197,8 +203,12 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         title = { Text(if (existing == null) "Add an expense" else "Edit expense") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(amount, { amount = it }, label = { Text("Amount (CAD)") }, singleLine = true,
+                OutlinedTextField(amount, { amount = it }, label = { Text("Amount (${existing?.currency ?: home})") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+                if (foreign && existing != null) HomeAmountField(
+                    home = home, value = homeText, onChange = { homeText = it },
+                    counted = existing.spend(home), fxSource = existing.fxSource,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = refund, onCheckedChange = { refund = it })
                     Spacer(Modifier.padding(horizontal = 4.dp))
@@ -239,5 +249,25 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         },
         confirmButton = { TextButton(onClick = { submit() }, enabled = !busy) { Text(if (busy) "Saving…" else "Save") } },
         dismissButton = { TextButton(onClick = { onDone(null) }, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+/** The amount in the home currency as the card statement shows it. [counted] is what the expense counts as now. */
+@Composable
+fun HomeAmountField(home: String, value: String, onChange: (String) -> Unit, counted: Double?, fxSource: String) {
+    OutlinedTextField(
+        value, onChange, label = { Text("Home amount ($home)") }, singleLine = true,
+        placeholder = { Text("from your statement") },
+        supportingText = {
+            Text(
+                when {
+                    fxSource == FX_MANUAL -> "Counts as the amount you typed. Changing the amount above clears it."
+                    counted != null -> "Counts as about ${counted.money()} now. Type the statement amount to use that instead."
+                    else -> "Waiting for an exchange rate. Type the statement amount to count it now."
+                },
+                fontSize = 11.sp,
+            )
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
     )
 }
