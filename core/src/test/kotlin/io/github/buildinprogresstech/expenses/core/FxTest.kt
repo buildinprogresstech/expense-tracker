@@ -120,3 +120,44 @@ class FxTest {
         assertEquals(14.0, spendAmount(row, "CAD"))
     }
 }
+
+class FillRatesTest {
+    private val d = LocalDate.of(2026, 11, 21)
+    private val rate = FxQuote(0.0092, FX_ECB)
+    private fun jpy(id: String, amount: Double, date: LocalDate = d) = Expense(id, date, "Ramen", "Dining", amount, "JPY")
+
+    @Test
+    fun `fills only rows that wait, and only when a rate is found`() {
+        val cad = Expense("c1", d, "Cafe", "Dining", 5.0)
+        val done = applyRate(jpy("j0", 100.0), "CAD", 0.01, FX_ECB)
+        val rows = listOf(cad, done, jpy("j1", 1500.0), jpy("j2", 900.0, d.plusDays(1)))
+        val out = fillRates(rows, "CAD") { date, cur -> if (date == d && cur == "JPY") rate else null }
+        assertEquals(listOf("j1"), out.map { it.fileId })
+        assertEquals(13.8, out.single().homeAmount)
+        assertEquals(emptyList(), fillRates(rows, "CAD") { _, _ -> null })
+    }
+
+    @Test
+    fun `a typed statement amount is never replaced`() {
+        val typed = jpy("j1", 1500.0).copy(homeAmount = 14.5, homeCurrency = "CAD", fxSource = FX_MANUAL)
+        assertEquals(emptyList(), fillRates(listOf(typed), "CAD") { _, _ -> rate })
+        // in an old home currency it waits like any other row
+        assertEquals(1, fillRates(listOf(typed), "USD") { _, _ -> rate }.size)
+    }
+
+    @Test
+    fun `a split receipt is converted together and adds up`() {
+        val rows = listOf(jpy("j1", 1000.0), jpy("j1~shopping", 333.0), jpy("j1~health", 167.0))
+        val out = fillRates(rows, "CAD") { _, _ -> rate }
+        assertEquals(3, out.size)
+        assertEquals(13.8, r2(out.sumOf { it.homeAmount!! }))
+    }
+
+    @Test
+    fun `a home currency change refills rows from the old one`() {
+        val old = applyRate(jpy("j1", 1500.0), "CAD", 0.0092, FX_ECB)
+        val out = fillRates(listOf(old), "USD") { _, _ -> FxQuote(0.0067, FX_ECB) }.single()
+        assertEquals("USD", out.homeCurrency)
+        assertEquals(10.05, out.homeAmount)
+    }
+}

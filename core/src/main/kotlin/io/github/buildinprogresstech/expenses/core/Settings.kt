@@ -118,6 +118,10 @@ data class AppSettings(
     val autoPhotoCleanup: Boolean = false,
     /** What the user calls their "Other region" ("Washington, USA"); empty = no name. */
     val customRegionName: String = "",
+    /** Fetch exchange rates for foreign expenses automatically (sends only currency codes and dates). */
+    val fxAuto: Boolean = true,
+    /** Rates the user typed: 1 unit of the key currency = value units of [currency]. Used before fetching. */
+    val fxManual: Map<String, Double> = emptyMap(),
 ) {
     val region: TaxRegion
         get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customRegionName, customFullRate, customReducedRate)
@@ -131,9 +135,13 @@ data class AppSettings(
         KEY_PHOTO_DAYS to photoDays.toString(),
         KEY_AUTO_CLEANUP to autoPhotoCleanup.toString(),
         KEY_CUSTOM_NAME to customRegionName,
-    )
+        KEY_FX_AUTO to fxAuto.toString(),
+    ) + fxManual.mapKeys { (code, _) -> KEY_FX_MANUAL + code }.mapValues { (_, rate) -> rate.toString() }
 
     companion object {
+        const val KEY_FX_AUTO = "setting.fx.auto"
+        /** Followed by the currency code. */
+        const val KEY_FX_MANUAL = "setting.fx.manual."
         const val KEY_CUSTOM_NAME = "setting.customRegionName"
         const val KEY_REGION = "setting.taxRegion"
         const val KEY_FULL = "setting.customFullRate"
@@ -153,13 +161,20 @@ fun settingsFromMeta(meta: Map<String, String>): AppSettings {
     val days = meta[AppSettings.KEY_PHOTO_DAYS]?.toIntOrNull()?.takeIf { it in 0..MAX_PHOTO_DAYS } ?: d.photoDays
     val auto = meta[AppSettings.KEY_AUTO_CLEANUP]?.toBooleanStrictOrNull() ?: d.autoPhotoCleanup
     val name = meta[AppSettings.KEY_CUSTOM_NAME].clean().take(TaxRegions.MAX_NAME).trim()
+    val fxAuto = meta[AppSettings.KEY_FX_AUTO]?.toBooleanStrictOrNull() ?: d.fxAuto
+    val fxManual = meta.mapNotNull { (k, v) ->
+        val code = k.removePrefix(AppSettings.KEY_FX_MANUAL)
+        val rate = v.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= MAX_FX_RATE }
+        if (k.startsWith(AppSettings.KEY_FX_MANUAL) && CURRENCY_CODE.matches(code) && rate != null) code to rate else null
+    }.toMap()
     return AppSettings(
         region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency,
-        photoDays = days, autoPhotoCleanup = auto, customRegionName = name,
+        photoDays = days, autoPhotoCleanup = auto, customRegionName = name, fxAuto = fxAuto, fxManual = fxManual,
     )
 }
 
 private const val MAX_RATE = 0.5
+private const val MAX_FX_RATE = 1e9
 private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
 
 /** Checks settings before they're saved; empty = fine. The currency is upper-cased first ([normalized]). */
@@ -168,6 +183,11 @@ fun validateSettings(s: AppSettings): List<String> {
     if (!CURRENCY_CODE.matches(s.currency)) errors += "Currency must be a 3-letter code, like CAD or USD"
     if (s.regionId != TaxRegions.CUSTOM && TaxRegions.byId(s.regionId) == null) errors += "Unknown tax region"
     if (s.photoDays !in 0..MAX_PHOTO_DAYS) errors += "Photos can be kept for at most $MAX_PHOTO_DAYS days"
+    for ((code, rate) in s.fxManual) {
+        if (!CURRENCY_CODE.matches(code)) errors += "$code isn't a 3-letter currency code"
+        else if (code == s.currency) errors += "No exchange rate is needed for $code, it is your own currency"
+        if (!rate.isFinite() || rate <= 0 || rate > MAX_FX_RATE) errors += "The $code exchange rate must be more than 0"
+    }
     if (s.regionId == TaxRegions.CUSTOM) {
         if (s.customRegionName.clean().length > TaxRegions.MAX_NAME) errors += "The region name can be at most ${TaxRegions.MAX_NAME} characters"
         if (s.customFullRate !in 0.0..MAX_RATE) errors += "The tax rate must be between 0 and 50 %"
@@ -177,7 +197,11 @@ fun validateSettings(s: AppSettings): List<String> {
     return errors
 }
 
-fun AppSettings.normalized(): AppSettings = copy(currency = currency.clean().uppercase(), customRegionName = customRegionName.clean())
+fun AppSettings.normalized(): AppSettings = copy(
+    currency = currency.clean().uppercase(),
+    customRegionName = customRegionName.clean(),
+    fxManual = fxManual.mapKeys { (code, _) -> code.clean().uppercase() },
+)
 
 /** A change to the category list. */
 sealed interface CategoryEdit {

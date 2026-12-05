@@ -137,3 +137,30 @@ class SettingsTest {
         assertEquals("Pets isn't a category", editCategories(cats, CategoryEdit.Remove("Pets")).exceptionOrNull()?.message)
     }
 }
+
+class FxSettingsTest {
+    @Test
+    fun `fetching is on by default and manual rates round-trip through meta`() {
+        assertTrue(AppSettings().fxAuto)
+        val s = AppSettings(fxAuto = false, fxManual = mapOf("VND" to 0.000054, "TWD" to 0.043))
+        val back = settingsFromMeta(s.toMeta())
+        assertEquals(false, back.fxAuto)
+        assertEquals(s.fxManual, back.fxManual)
+        assertTrue(isBackedUpMeta("setting.fx.manual.VND"))
+    }
+
+    @Test
+    fun `bad manual rates in the database are ignored`() {
+        val meta = mapOf("setting.fx.manual.VND" to "abc", "setting.fx.manual.TWD" to "-1", "setting.fx.manual.xx" to "1", "setting.fx.manual.KHR" to "0.00031")
+        assertEquals(mapOf("KHR" to 0.00031), settingsFromMeta(meta).fxManual)
+    }
+
+    @Test
+    fun `manual rates are checked before saving`() {
+        assertEquals(emptyList(), validateSettings(AppSettings(fxManual = mapOf("VND" to 0.000054))))
+        assertTrue(validateSettings(AppSettings(fxManual = mapOf("VND" to 0.0))).isNotEmpty())
+        assertTrue(validateSettings(AppSettings(fxManual = mapOf("CAD" to 1.0))).isNotEmpty())
+        assertTrue(validateSettings(AppSettings(fxManual = mapOf("vn" to 1.0))).isNotEmpty())
+        assertEquals(mapOf("VND" to 0.5), AppSettings(fxManual = mapOf(" vnd " to 0.5)).normalized().fxManual)
+    }
+}

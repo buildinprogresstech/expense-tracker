@@ -41,3 +41,25 @@ fun convertSplit(rows: List<Expense>, home: String, rate: Double, source: String
     val partsHome = converted.filter { it !== base }.sumOf { it.homeAmount ?: 0.0 }
     return converted.map { if (it === base) applyRate(base, home, rate, source).copy(homeAmount = r2(total - partsHome)) else it }
 }
+
+/** An exchange rate found for a date and currency: home units per 1 unit of the currency, and where it came from. */
+data class FxQuote(val rate: Double, val source: String)
+
+/**
+ * The rows that can be given a home amount now, converted. [quote] answers for a receipt's date and currency
+ * (null = no rate yet). Only rows that [needsRate] are touched, so a typed statement amount is never replaced.
+ * A split receipt's rows are converted together so they add up ([convertSplit]). Returns just the changed rows.
+ */
+fun fillRates(rows: List<Expense>, home: String, quote: (java.time.LocalDate, String) -> FxQuote?): List<Expense> =
+    rows.groupBy { it.baseFileId }.values.flatMap { group ->
+        val waiting = group.filter { needsRate(it, home) }
+        if (waiting.isEmpty()) return@flatMap emptyList()
+        val first = waiting.first()
+        val same = waiting.size == group.size && group.size > 1 && group.all { it.currency == first.currency && it.date == first.date }
+        if (same) {
+            val q = quote(first.date, first.currency) ?: return@flatMap emptyList()
+            convertSplit(group, home, q.rate, q.source)
+        } else {
+            waiting.mapNotNull { e -> quote(e.date, e.currency)?.let { applyRate(e, home, it.rate, it.source) } }
+        }
+    }
