@@ -11,5 +11,5 @@ fun isShareableSource(scheme: String?, authority: String?, ownerPackage: String?
     if (scheme != "content") return false
     val auth = bareAuthority(authority) ?: return false
     if (ownerPackage == ownPackage) return false
-    return !auth.startsWith(ownPackage)
+    return auth != ownPackage && !auth.startsWith("$ownPackage.")
 }

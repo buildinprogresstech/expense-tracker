@@ -47,7 +47,7 @@ class ShareTest {
     fun serve() {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
         Robolectric.setupContentProvider(TestReceiptProvider::class.java, "test.receipts")
-        // Same provider under this app's own authority, and with a user id in front: only the authority rule can refuse these.
+        // Same provider under this app's own authority (the owner lookup isn't registered under Robolectric, so the name rule refuses these; the owner rule is tested in :core).
         Robolectric.setupContentProvider(TestReceiptProvider::class.java, "${app.packageName}.testshare")
     }
 
@@ -84,7 +84,7 @@ class ShareTest {
         val before = app.scans.scans.value.size
         val file = Uri.fromFile(File(app.cacheDir, "secret.png").apply { writeBytes(byteArrayOf(1)) })
         val refused = mapOf(
-            "file:// (typed)" to file,
+            "file:// (refused here by its missing type; the scheme rule itself is tested in :core)" to file,
             "own authority (typed png)" to Uri.parse("content://${app.packageName}.testshare/x"),
             "own authority behind a user id" to Uri.parse("content://0@${app.packageName}.testshare/x"),
             "no type" to Uri.parse("content://test.receipts/untyped"),

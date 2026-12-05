@@ -12,6 +12,10 @@ class ShareRulesTest {
         assertEquals(true, ok("content", "com.android.providers.downloads.documents", "com.android.providers.downloads"))
     }
 
+    @Test fun anotherAppWhoseAuthorityOnlyStartsWithOurNameIsAllowed() = assertEquals(true, ok("content", "${me}plus.provider"))
+
+    @Test fun anAuthorityEqualToOurPackageIsRefused() = assertEquals(false, ok("content", me))
+
     @Test fun aFileUriIsRefused() = assertEquals(false, ok("file", null))
 
     @Test fun noSchemeOrNoAuthorityIsRefused() {
