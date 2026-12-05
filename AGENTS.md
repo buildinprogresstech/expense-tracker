@@ -86,7 +86,7 @@ when a committed schema file changes, which means the database changed without a
    (tried on a real phone with a Google account: connect and first backup work)
 6. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone)
-7. Compose UI tests (Robolectric; setup screen and Backups section done, incl. restore and disconnect; Maestro flows in `.maestro/` done), Gemini evaluation on synthetic receipts
+7. Compose UI tests (Robolectric; setup screen and Backups section done, incl. restore and disconnect; Maestro flows in `.maestro/` done), Gemini evaluation on synthetic receipts (fields done: `eval/`; line items not yet)
 
 ## Maestro flows
 
@@ -94,4 +94,15 @@ when a committed schema file changes, which means the database changed without a
 
 ```bash
 ./gradlew installDebug && maestro --device emulator-5554 test .maestro
+```
+
+## Gemini evaluation
+
+`eval/receipts/` holds made-up receipt images with their expected answers (drawn by `eval/make_receipts.py`).
+`:core:evalGemini` reads them with the app's own request and parser through the real Gemini API and lists wrong fields.
+It is not part of `test` or CI (it needs a key and costs a few calls). The key comes from the environment, never the repo:
+
+```bash
+. ./.envrc   # exports GEMINI_API_KEY; .envrc is git-ignored
+./gradlew :core:evalGemini
 ```

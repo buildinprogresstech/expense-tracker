@@ -26,3 +26,16 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// Gemini evaluation: real API calls on made-up receipts (eval/receipts). Not part of `test`; needs GEMINI_API_KEY.
+val eval = sourceSets.create("eval") {
+    compileClasspath += sourceSets.main.get().output + configurations.runtimeClasspath.get()
+    runtimeClasspath += output + compileClasspath
+}
+tasks.register<JavaExec>("evalGemini") {
+    group = "verification"
+    description = "Reads the made-up receipts in eval/receipts with the real Gemini API and compares the answers."
+    classpath = eval.runtimeClasspath
+    mainClass.set("GeminiEvalKt")
+    workingDir = rootDir
+}

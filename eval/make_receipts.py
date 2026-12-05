@@ -1,0 +1,39 @@
+"""Draws the made-up receipts in eval/receipts/ (PNG plus the expected answers as JSON). Everything here is invented.
+Run: python3 eval/make_receipts.py"""
+import json, os
+from PIL import Image, ImageDraw, ImageFont
+
+OUT = os.path.join(os.path.dirname(__file__), "receipts")
+FONT = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 22)
+CATS = ["Groceries", "Dining", "Transport", "Shopping", "Home Improvement", "Health", "Entertainment", "Other"]
+
+CASES = {
+    "grocery-cad": dict(lines=["MAPLE GROCERY MARKET", "123 Fake Street, Testville", "2026-03-14  10:42", "",
+        "Milk 2L                 5.49", "Bread                   3.99", "Apples 1.2kg            4.80", "",
+        "Subtotal               14.28", "HST 13%                1.86", "TOTAL                  16.14", "", "VISA ****0000      16.14"],
+        expect=dict(merchant="Maple Grocery", date="2026-03-14", amount=16.14, category="Groceries", isReturn=False, currency="CAD")),
+    "return-hardware": dict(lines=["NORTHERN HARDWARE", "55 Sample Road, Testville", "2026-04-02  15:10", "*** RETURN ***", "",
+        "Paint roller set      -12.99", "Subtotal              -12.99", "HST 13%               -1.69", "AMOUNT REFUNDED      -14.68", "", "Refunded to VISA ****0000"],
+        expect=dict(merchant="Northern Hardware", date="2026-04-02", amount=14.68, category="Home Improvement", isReturn=True, currency="CAD")),
+    "usd-restaurant": dict(lines=["BLUE HARBOR GRILL", "9 Example Ave, Springfield, USA", "Date: 2026-05-20", "",
+        "Fish tacos             18.00", "Lemonade                4.50", "Subtotal               22.50", "Tax                     1.80", "Total (USD)            24.30", "", "MASTERCARD ****1111  US$24.30"],
+        expect=dict(merchant="Blue Harbor Grill", date="2026-05-20", amount=24.30, category="Dining", isReturn=False, currency="USD")),
+    "gift-card-split": dict(lines=["PIXEL ELECTRONICS", "77 Demo Blvd, Testville", "2026-06-08  18:30", "",
+        "USB-C cable             19.99", "Phone case              11.00", "Subtotal               30.99", "HST 13%                 4.03", "TOTAL                  35.02", "",
+        "GIFT CARD              21.21", "VISA ****0000         13.81"],
+        expect=dict(merchant="Pixel Electronics", date="2026-06-08", amount=35.02, category="Shopping", isReturn=False, currency="CAD")),
+    "no-date-cafe": dict(lines=["CORNER CAFE", "1 Nowhere Lane", "", "Latte                   5.25", "Muffin                  3.75", "",
+        "TOTAL                   9.00", "CASH                    9.00", "", "THANK YOU!"],
+        expect=dict(merchant="Corner Cafe", date=None, amount=9.00, category="Dining", isReturn=False, currency="CAD")),
+}
+
+for name, c in CASES.items():
+    h = 60 + 34 * len(c["lines"])
+    img = Image.new("RGB", (560, h), "white")
+    d = ImageDraw.Draw(img)
+    for i, line in enumerate(c["lines"]):
+        d.text((30, 30 + 34 * i), line, font=FONT, fill="black")
+    img.save(os.path.join(OUT, name + ".png"))
+    with open(os.path.join(OUT, name + ".expected.json"), "w") as f:
+        json.dump(c["expect"], f, indent=2); f.write("\n")
+print("wrote", len(CASES), "receipts")

@@ -1,0 +1,8 @@
+{
+  "merchant": "Corner Cafe",
+  "date": null,
+  "amount": 9.0,
+  "category": "Dining",
+  "isReturn": false,
+  "currency": "CAD"
+}

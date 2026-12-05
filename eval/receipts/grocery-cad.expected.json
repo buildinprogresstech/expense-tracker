@@ -1,0 +1,8 @@
+{
+  "merchant": "Maple Grocery",
+  "date": "2026-03-14",
+  "amount": 16.14,
+  "category": "Groceries",
+  "isReturn": false,
+  "currency": "CAD"
+}
