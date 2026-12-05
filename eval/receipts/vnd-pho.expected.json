@@ -1,0 +1,8 @@
+{
+  "merchant": "Pho Example Hanoi",
+  "date": "2026-11-22",
+  "amount": 120000,
+  "category": "Dining",
+  "isReturn": false,
+  "currency": "VND"
+}
