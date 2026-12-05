@@ -37,11 +37,6 @@ import java.time.YearMonth
 import java.time.format.TextStyle as JTextStyle
 import java.util.Locale
 
-val Indigo = Color(0xFF3949AB)
-val Green = Color(0xFF2E7D32)
-val Amber = Color(0xFFEF6C00)
-val Red = Color(0xFFC62828)
-val Muted = Color(0xFF6B6B6B)
 
 private val CategoryColors = mapOf(
     "Groceries" to Color(0xFF43A047),

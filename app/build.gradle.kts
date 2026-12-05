@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
     id("androidx.room")
+    id("io.github.takahirom.roborazzi")
 }
 
 // Room writes each database version's schema here; the files are committed and the migration tests read them.
@@ -106,5 +107,7 @@ dependencies {
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
     testImplementation("androidx.work:work-testing:2.12.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.80.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.80.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

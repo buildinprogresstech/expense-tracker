@@ -1,0 +1,41 @@
+package io.github.buildinprogresstech.expenses
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import io.github.buildinprogresstech.expenses.core.AppSettings
+
+/**
+ * One composable per screen piece, shared by the @Previews below and the screenshot test (ScreenshotTest.kt),
+ * so what Android Studio shows is what the PNGs show.
+ */
+object Gallery {
+    val items: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "summary" to { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) },
+        "pie" to { CategoryPie(SampleData.spend) {} },
+        "budgets" to { BudgetBars(SampleData.spend) {} },
+        "trend" to { TrendChart(SampleData.data, listOf(SampleData.month.minusMonths(2), SampleData.month.minusMonths(1), SampleData.month), SampleData.month) {} },
+        "expense-rows" to { Column { SampleData.expenses.forEach { ExpenseRow(it, "CAD") {} } } },
+        "status-reading" to { StatusPill(SampleData.queue) {} },
+        "status-failed" to { StatusPill(QueueState(failed = 1)) {} },
+        "region-listed" to { RegionContent(AppSettings(), null, {}) {} },
+        "region-other" to { RegionContent(SampleData.named, null, {}) {} },
+        "region-error" to { RegionContent(SampleData.named, "⚠ The reduced rate can't be more than the full rate", {}) {} },
+    )
+}
+
+@Composable
+private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { Column(Modifier.padding(16.dp)) { content() } } }
+
+@Preview(name = "Summary", showBackground = true) @Composable fun SummaryPreview() = Framed(Gallery.items[0].second)
+@Preview(name = "Pie", showBackground = true) @Composable fun PiePreview() = Framed(Gallery.items[1].second)
+@Preview(name = "Budgets", showBackground = true) @Composable fun BudgetsPreview() = Framed(Gallery.items[2].second)
+@Preview(name = "Trend", showBackground = true) @Composable fun TrendPreview() = Framed(Gallery.items[3].second)
+@Preview(name = "Expense rows", showBackground = true) @Composable fun RowsPreview() = Framed(Gallery.items[4].second)
+@Preview(name = "Status: reading", showBackground = true) @Composable fun StatusPreview() = Framed(Gallery.items[5].second)
+@Preview(name = "Region: other", showBackground = true) @Composable fun RegionOtherPreview() = Framed(Gallery.items[8].second)
+@Preview(name = "Region: error", showBackground = true) @Composable fun RegionErrorPreview() = Framed(Gallery.items[9].second)

@@ -222,7 +222,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal: Double, count: Int) {
+internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal: Double, count: Int) {
     val isNow = ym == YearMonth.now()
     Card(colors = CardDefaults.cardColors(containerColor = Indigo), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {

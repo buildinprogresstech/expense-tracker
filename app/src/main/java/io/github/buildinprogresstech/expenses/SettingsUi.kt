@@ -226,15 +226,19 @@ fun GeminiKeyEditor(app: ExpenseApp) {
 fun RegionEditor(app: ExpenseApp) {
     val scope = rememberCoroutineScope()
     val settings by app.settings.collectAsStateWithLifecycle()
-    var open by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
+    RegionContent(settings, status, onStatus = { status = it }) { next ->
+        scope.launch { status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" }) }
+    }
+}
+
+/** The region picker without the app behind it, so it can be previewed. [save] writes the settings. */
+@Composable
+fun RegionContent(settings: AppSettings, status: String?, onStatus: (String?) -> Unit, save: (AppSettings) -> Unit) {
+    var open by remember { mutableStateOf(false) }
     var full by remember(settings.customFullRate) { mutableStateOf(pct(settings.customFullRate)) }
     var reduced by remember(settings.customReducedRate) { mutableStateOf(pct(settings.customReducedRate)) }
     var name by remember(settings.customRegionName) { mutableStateOf(settings.customRegionName) }
-
-    fun save(next: AppSettings) = scope.launch {
-        status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" })
-    }
 
     Box {
         OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
@@ -272,7 +276,7 @@ fun RegionEditor(app: ExpenseApp) {
             reduced.trim() != pct(settings.customReducedRate)
         if (changed) {
             TextButton(onClick = {
-                if (f == null || r == null) status = "⚠ Type the rates as numbers, e.g. 8.25"
+                if (f == null || r == null) onStatus("⚠ Type the rates as numbers, e.g. 8.25")
                 else save(settings.copy(customRegionName = name, customFullRate = f / 100, customReducedRate = r / 100))
             }) { Text("Save") }
         }

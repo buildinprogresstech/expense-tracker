@@ -37,6 +37,16 @@ jobs:
       - name: Database schema unchanged
         run: git diff --exit-code app/schemas
 
+      # Screens drawn from made-up data, for looking at (not compared: fonts differ between systems).
+      - name: Screenshots
+        run: ./gradlew recordRoborazziDebug --console=plain
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: app/build/outputs/roborazzi/*.png
+
       - name: Test reports
         if: failure()
         uses: actions/upload-artifact@v5
