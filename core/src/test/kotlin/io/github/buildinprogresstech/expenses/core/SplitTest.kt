@@ -225,4 +225,29 @@ class SplitTest {
         val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", rows, yenItems, null, ON))
         assertTrue(plan.upserts.all { it.homeAmount == null && it.fxSource == "" })
     }
+
+    @Test
+    fun `split rows keep the real rate, so a later settings save does not clear them`() {
+        val vnd = Expense("app-vnd", day, "Pho", "Groceries", 98_765.0, "VND")
+        val done = applyRate(vnd, "CAD", 0.000054, FX_MANUAL_RATE)
+        val items = listOf(SplitItem("Beer", 20_000.0, Tax.NONE, "Dining"), SplitItem("Rice", 78_765.0, Tax.NONE, "Groceries"))
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-vnd", listOf(done), items, null, ON))
+        assertTrue(plan.upserts.all { it.fxRate == 0.000054 })
+        assertEquals(emptyList(), staleTypedRateRows(plan.upserts, AppSettings(fxManual = mapOf("VND" to 0.000054))))
+    }
+
+    @Test
+    fun `a typed statement amount keeps a derived rate`() {
+        val typed = yen.copy(homeAmount = 14.57, homeCurrency = "CAD", fxRate = 14.57 / 1500, fxSource = FX_MANUAL)
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(typed), yenItems, null, ON))
+        assertTrue(plan.upserts.all { it.fxRate != null && it.fxSource == FX_MANUAL })
+    }
+
+    @Test
+    fun `rows in different currencies get no home amount`() {
+        val done = applyRate(yen, "CAD", 0.0092, FX_FETCHED)
+        val odd = done.copy(fileId = "app-yen~dining", currency = "USD", amount = 5.0)
+        val plan = assertIs<SplitPlan.Ok>(planSplit("app-yen", listOf(done, odd), yenItems, null, ON))
+        assertTrue(plan.upserts.all { it.homeAmount == null })
+    }
 }

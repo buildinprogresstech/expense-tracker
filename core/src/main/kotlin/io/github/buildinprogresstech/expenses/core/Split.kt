@@ -163,8 +163,11 @@ fun planSplit(
 private fun shareHomeAmount(base: Expense, group: List<Expense>, total: Double, rows: List<Expense>): List<Expense> {
     val all = listOf(base) + group
     val home = base.homeCurrency ?: return rows
-    if (all.any { it.homeCurrency != home || it.homeAmount == null }) return rows
+    if (all.any { it.homeCurrency != home || it.homeAmount == null || it.currency != base.currency }) return rows
     val homeTotal = r2(all.sumOf { it.homeAmount!! })
     if (homeTotal <= 0) return rows
-    return convertSplit(rows, home, homeTotal / total, base.fxSource)
+    val shared = convertSplit(rows, home, homeTotal / total, base.fxSource)
+    // A fetched or typed rate is the real one; only a typed statement amount has a rate worked out from it.
+    val rate = base.fxRate
+    return if (base.fxSource == FX_MANUAL || rate == null) shared else shared.map { it.copy(fxRate = rate) }
 }

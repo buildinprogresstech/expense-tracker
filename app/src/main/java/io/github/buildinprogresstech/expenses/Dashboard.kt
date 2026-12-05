@@ -312,12 +312,12 @@ fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: St
     var category by rememberSaveable { mutableStateOf(startCategory) }
     var month by rememberSaveable { mutableStateOf(startMonth?.toString()) }
     val q = query.trim()
-    val shown = remember(data, q, category, month) {
+    val shown = remember(data, q, category, month, settings.currency) {
         data.expenses.filter { e ->
             (category == null || e.category == category) &&
                 (month == null || e.month.toString() == month) &&
                 (q.isEmpty() || e.merchant.contains(q, true) || e.description.contains(q, true) || e.payment.contains(q, true) ||
-                    e.amount.money().contains(q))
+                    e.amountText(settings.currency).contains(q) || e.amount.money().contains(q))
         }.sortedByDescending { it.date }
     }
     Scaffold(

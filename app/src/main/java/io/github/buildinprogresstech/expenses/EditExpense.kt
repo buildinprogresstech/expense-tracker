@@ -118,6 +118,7 @@ private fun Field(label: String, value: String) {
 @Composable
 fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> Unit) {
     val data by app.data.collectAsStateWithLifecycle()
+    val home = app.settings.value.currency
     val scope = rememberCoroutineScope()
     var amount by remember { mutableStateOf(existing?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it.amount)) } ?: "") }
     var refund by remember { mutableStateOf((existing?.amount ?: 0.0) < 0) }
@@ -151,9 +152,9 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
             title = { Text("Delete this expense?") },
             text = {
                 Text(
-                    "${existing.merchant.ifBlank { "Unknown" }} · ${existing.amount.money()} · ${existing.date}\n\n" +
+                    "${existing.merchant.ifBlank { "Unknown" }} · ${existing.amountText(home)} · ${existing.date}\n\n" +
                         (if (splitParts.isNotEmpty()) "Its split rows go too: " +
-                            splitParts.joinToString(", ") { it.category + " " + it.amount.money() } + ".\n\n" else "") +
+                            splitParts.joinToString(", ") { it.category + " " + it.amountText(home) } + ".\n\n" else "") +
                         (if (existing.hasReceipt) "The receipt file isn't deleted. " else "") +
                         "This can't be undone in the app."
                 )
