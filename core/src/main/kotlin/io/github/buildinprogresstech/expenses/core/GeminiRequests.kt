@@ -92,17 +92,23 @@ fun receiptMime(mime: String?): String {
     return if (m.startsWith("image/") || m == "application/pdf") m else "image/jpeg"
 }
 
+/** True for zone ids like "Asia/Tokyo"; false for "UTC", "GMT", "Etc/GMT+5" and plain offsets, which name no region. */
+internal fun namesAPlace(zone: String): Boolean {
+    val z = zone.trim()
+    return z.matches(Regex("[A-Za-z_]+(/[A-Za-z_\\-]+)+")) && !z.startsWith("Etc/") && !z.startsWith("UTC") && !z.startsWith("GMT")
+}
+
 /**
  * The generateContent body that reads a receipt's fields (merchant, date, category, amount, return, currency,
  * payment, description). [categories] are the user's; [defaultCurrency] is used when none is printed.
  */
 fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String, timeZone: String? = null): JsonObject {
     // Where the phone is gives a hint for receipts that show no currency; the receipt itself still wins.
-    val zoneHint = timeZone?.takeIf { it.isNotBlank() }?.let { " The phone's time zone is $it, so a receipt with no currency printed was probably paid in that region's currency, if it differs from $defaultCurrency." } ?: ""
+    val zoneHint = timeZone?.takeIf { namesAPlace(it) }?.let { " The phone's time zone is $it. A currency printed on the receipt always wins. If none is printed, or only a symbol several currencies share (such as a plain \$), use the currency of that time zone's region when it uses that symbol; otherwise use $defaultCurrency." } ?: ""
     val schema = buildJsonObject {
         put("type", "OBJECT")
         putJsonObject("properties") {
-            put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date. Always write the year in the Gregorian calendar (e.g. 2026, never a Buddhist-era or other calendar year such as 2569).", nullable = true))
+            put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date. Always write the year in the Gregorian calendar: convert a Buddhist-era (25xx) or other non-Gregorian year.", nullable = true))
             put("merchant", prop("STRING", "Name of the store, restaurant, or vendor"))
             put("category", prop("STRING", categoryDescription(categories), enum = categories))
             put("amount", prop("NUMBER", "Total amount paid, as a plain positive number with no currency symbol. Use the full total including taxes BEFORE any gift card, store credit or rewards points were applied (those are payment methods, not discounts), e.g. if the total was 35.41 and a gift card covered 21.21, amount is 35.41, not 14.20. For a return or refund, the total refunded, also as a positive number."))

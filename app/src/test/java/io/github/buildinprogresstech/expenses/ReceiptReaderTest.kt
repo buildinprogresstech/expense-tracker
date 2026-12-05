@@ -155,7 +155,9 @@ class ReceiptReaderTest {
         server.enqueue(answer(groceries.replace("\"currency\":\"CAD\",", "")))
         val out = reader.read(meta, photo()) as ReadOutcome.Logged
         assertEquals("EUR", out.expense.currency)
-        assertTrue("Default to EUR." in server.takeRequest().body!!.utf8())
+        val sent = server.takeRequest().body!!.utf8()
+        assertTrue("Default to EUR." in sent)
+        assertTrue("America/Toronto" in sent)
 
         server.enqueue(answer(itemsAnswer))
         reader.readItems(out.expense.fileId, photo())

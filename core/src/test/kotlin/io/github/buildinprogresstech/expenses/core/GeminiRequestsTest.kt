@@ -53,6 +53,7 @@ class GeminiRequestsTest {
         val withZone = props("Asia/Tokyo").obj("currency")["description"]!!.jsonPrimitive.content
         assertTrue("Asia/Tokyo" in withZone && withZone.startsWith("Default to CAD."))
         assertFalse("time zone" in props(null).obj("currency")["description"]!!.jsonPrimitive.content)
+        for (z in listOf("", "  ", "UTC", "GMT", "Etc/GMT+5", "+05:30")) assertFalse("time zone" in props(z).obj("currency")["description"]!!.jsonPrimitive.content, z)
         assertTrue("Gregorian" in props(null).obj("date")["description"]!!.jsonPrimitive.content)
     }
 

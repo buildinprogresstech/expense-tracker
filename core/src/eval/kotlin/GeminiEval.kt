@@ -37,7 +37,7 @@ fun main(args: Array<String>) {
     val files = dir.listFiles { f -> f.extension == "png" }.orEmpty().sortedBy { it.name }
     for (img in files) {
         val expected = Json.parseToJsonElement(File(dir, img.nameWithoutExtension + ".expected.json").readText()).jsonObject
-        val body = receiptFieldsRequest(Base64.getEncoder().encodeToString(img.readBytes()), "image/png", categories, "CAD")
+        val body = receiptFieldsRequest(Base64.getEncoder().encodeToString(img.readBytes()), "image/png", categories, "CAD", "America/Toronto")
         val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/${GeminiModels.FIELDS}:generateContent"))
             .header("x-goog-api-key", key).header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build()
