@@ -161,3 +161,22 @@ class FillRatesTest {
         assertEquals(10.05, out.homeAmount)
     }
 }
+
+class FxRateTextTest {
+    @Test
+    fun `typed rates accept a comma and refuse zero, negatives and words`() {
+        assertEquals(0.043, parseFxRate(" 0,043 "))
+        assertEquals(0.000054, parseFxRate("0.000054"))
+        assertNull(parseFxRate("0"))
+        assertNull(parseFxRate("-1"))
+        assertNull(parseFxRate("abc"))
+        assertNull(parseFxRate("NaN"))
+    }
+
+    @Test
+    fun `rates are written in full`() {
+        assertEquals("0.000054", fxRateText(0.000054))
+        assertEquals("1", fxRateText(1.0))
+        assertEquals("1 VND = 0.000054 CAD", fxRateLine("VND", 0.000054, "CAD"))
+    }
+}

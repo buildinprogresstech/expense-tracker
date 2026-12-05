@@ -63,3 +63,13 @@ fun fillRates(rows: List<Expense>, home: String, quote: (java.time.LocalDate, St
             waiting.mapNotNull { e -> quote(e.date, e.currency)?.let { applyRate(e, home, it.rate, it.source) } }
         }
     }
+
+/** A typed exchange rate ("0.000054", "0,043"); null when it isn't a number above 0. */
+fun parseFxRate(text: String): Double? =
+    text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= 1e9 }
+
+/** A rate written out in full, never as 5.4E-5: "0.000054". */
+fun fxRateText(rate: Double): String = java.math.BigDecimal(rate.toString()).stripTrailingZeros().toPlainString()
+
+/** "1 VND = 0.000054 CAD". */
+fun fxRateLine(currency: String, rate: Double, home: String): String = "1 $currency = ${fxRateText(rate)} $home"

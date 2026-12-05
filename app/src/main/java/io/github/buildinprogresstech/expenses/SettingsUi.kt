@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +53,8 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.FALLBACK_CATEGORY
 import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.fxRateLine
+import io.github.buildinprogresstech.expenses.core.parseFxRate
 import io.github.buildinprogresstech.expenses.core.TaxRegion
 import io.github.buildinprogresstech.expenses.core.TaxRegions
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +76,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Gemini API key") { GeminiKeyEditor(app) }
             Section("Tax region") { RegionEditor(app) }
             Section("Currency") { CurrencyEditor(app) }
+            Section("Exchange rates") { FxEditor(app) }
             Section("Categories") { CategoryEditor(app) }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
@@ -311,6 +315,83 @@ fun CurrencyEditor(app: ExpenseApp) {
         }
     }
     Text("New expenses use it unless the receipt shows another currency. Expenses already saved keep theirs.", fontSize = 12.sp, color = Muted)
+    Status(status)
+}
+
+/** Exchange rates for expenses in other currencies: fetched automatically, or typed per currency. */
+@Composable
+fun FxEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    val data by app.data.collectAsStateWithLifecycle()
+    val waiting by app.expenses.waitingForRate.collectAsStateWithLifecycle(0)
+    var status by remember { mutableStateOf<String?>(null) }
+    val used = data.expenses.map { it.currency }.filter { it != settings.currency }.distinct().sorted()
+    FxContent(settings, used, waiting, status, { status = it }) { next ->
+        scope.launch {
+            status = runCatching { app.saveSettings(next) }.fold({ null }, { "⚠ ${it.message}" })
+            if (status == null) FxWorker.enqueue(app)
+        }
+    }
+}
+
+/** The exchange-rate settings without the app behind them, so they can be previewed. [used]: foreign currencies in the expenses. */
+@Composable
+fun FxContent(settings: AppSettings, used: List<String>, waiting: Int, status: String?, onStatus: (String?) -> Unit, save: (AppSettings) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var rate by remember { mutableStateOf("") }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Fetch exchange rates automatically", modifier = Modifier.weight(1f), fontSize = 14.sp)
+        Switch(settings.fxAuto, { save(settings.copy(fxAuto = it)) })
+    }
+    Text(
+        "Expenses in another currency are counted in ${settings.currency} using the day's rate. Only the currency codes and the date " +
+            "are sent, to frankfurter.dev (central banks' reference rates).",
+        fontSize = 12.sp, color = Muted,
+    )
+    if (waiting > 0) {
+        Text(
+            (if (waiting == 1) "1 expense is" else "$waiting expenses are") + " waiting for an exchange rate and not counted yet.",
+            fontSize = 13.sp, color = Amber,
+        )
+    }
+    HorizontalDivider()
+    Text("Rates you typed", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    Text("Used instead of fetching, for any day. Handy for a currency the service doesn't have, or when fetching is off.", fontSize = 12.sp, color = Muted)
+    settings.fxManual.toSortedMap().forEach { (cur, r) ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(fxRateLine(cur, r, settings.currency), modifier = Modifier.weight(1f), fontSize = 14.sp)
+            TextButton(onClick = { save(settings.copy(fxManual = settings.fxManual - cur)) }) { Text("Remove", color = Red) }
+        }
+    }
+    val suggestions = used.filter { it !in settings.fxManual }
+    if (suggestions.isNotEmpty()) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
+            Text("In your expenses:", fontSize = 12.sp, color = Muted, modifier = Modifier.align(Alignment.CenterVertically))
+            suggestions.forEach { c -> TextButton(onClick = { code = c; onStatus(null) }) { Text(c) } }
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            code, { code = it.uppercase().take(3); onStatus(null) }, label = { Text("Currency") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), modifier = Modifier.width(110.dp),
+        )
+        OutlinedTextField(
+            rate, { rate = it; onStatus(null) }, label = { Text("1 ${code.ifBlank { "…" }} in ${settings.currency}") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+        )
+    }
+    OutlinedButton(
+        onClick = {
+            val r = parseFxRate(rate)
+            when {
+                code.length != 3 -> onStatus("⚠ Type the 3-letter currency code, like VND")
+                r == null -> onStatus("⚠ Type the rate as a number above 0, e.g. 0.000054")
+                else -> { save(settings.copy(fxManual = settings.fxManual + (code to r))); code = ""; rate = "" }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("Add rate") }
     Status(status)
 }
 
