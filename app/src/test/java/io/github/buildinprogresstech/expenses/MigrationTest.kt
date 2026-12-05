@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 2
+    private val latest = 3
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -70,6 +70,44 @@ class MigrationTest {
                 assertEquals("CAD", dao.meta("setting.currency"))
                 dao.keep(listOf(KeptReceiptRow("app-1")))
                 assertEquals(listOf("app-1"), dao.kept())
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** Version 2 to 3 adds the home-amount columns (empty for every old row) and the fx_rates cache. */
+    @Test
+    fun version2To3KeepsEveryRowAndLeavesRatesEmpty() {
+        helper.createDatabase(name, 2).use { db ->
+            db.execSQL("INSERT INTO expenses VALUES ('app-1','2026-11-20','Corner Grocer','Groceries',12.5,'CAD','Visa','','','app',1)")
+            db.execSQL("INSERT INTO expenses VALUES ('app-2','2026-11-21','Ramen Bar','Dining',1500.0,'JPY','Visa','','','app',0)")
+            db.execSQL("INSERT INTO kept_receipts VALUES ('app-1')")
+        }
+        helper.runMigrationsAndValidate(name, 3, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM expenses").use { it.moveToFirst(); assertEquals(2, it.getInt(0)) }
+            db.query("SELECT homeAmount, homeCurrency, fxRate, fxSource FROM expenses WHERE fileId = 'app-2'").use {
+                it.moveToFirst()
+                assertEquals(true, it.isNull(0))
+                assertEquals(true, it.isNull(1))
+                assertEquals(true, it.isNull(2))
+                assertEquals("", it.getString(3))
+            }
+            db.query("SELECT COUNT(*) FROM fx_rates").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM kept_receipts").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                val jpy = dao.expense("app-2")!!.toCore()
+                assertEquals("JPY", jpy.currency)
+                assertEquals(null, jpy.homeAmount)
+                dao.upsert(listOf(ExpenseRow.of(jpy.copy(homeAmount = 13.8, homeCurrency = "CAD", fxRate = 0.0092, fxSource = "ecb"))))
+                assertEquals(13.8, dao.expense("app-2")!!.toCore().homeAmount)
+                dao.upsertFxRates(listOf(FxRateRow("2026-11-21", "JPY", "CAD", 0.0092, "ecb", "2026-11-22")))
+                assertEquals(0.0092, dao.fxRate("2026-11-21", "JPY", "CAD")!!.rate, 0.0)
             }
         } finally {
             room.close()

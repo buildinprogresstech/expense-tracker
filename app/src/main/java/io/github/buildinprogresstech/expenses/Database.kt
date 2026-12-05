@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -25,11 +26,11 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 2,
+    version = 3,
     exportSchema = true,
     entities = [
         ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
-        KeptReceiptRow::class,
+        KeptReceiptRow::class, FxRateRow::class,
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,6 +45,19 @@ abstract class AppDatabase : RoomDatabase() {
             object : androidx.room.migration.Migration(1, 2) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                     db.execSQL("CREATE TABLE IF NOT EXISTS `kept_receipts` (`stem` TEXT NOT NULL, PRIMARY KEY(`stem`))")
+                }
+            },
+            // 3: foreign expenses' home amounts, and a cache of fetched exchange rates.
+            object : androidx.room.migration.Migration(2, 3) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `expenses` ADD COLUMN `homeAmount` REAL")
+                    db.execSQL("ALTER TABLE `expenses` ADD COLUMN `homeCurrency` TEXT")
+                    db.execSQL("ALTER TABLE `expenses` ADD COLUMN `fxRate` REAL")
+                    db.execSQL("ALTER TABLE `expenses` ADD COLUMN `fxSource` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `fx_rates` (`date` TEXT NOT NULL, `base` TEXT NOT NULL, `quote` TEXT NOT NULL, " +
+                            "`rate` REAL NOT NULL, `source` TEXT NOT NULL, `fetchedAt` TEXT NOT NULL, PRIMARY KEY(`date`, `base`, `quote`))",
+                    )
                 }
             },
         )
@@ -69,13 +83,21 @@ data class ExpenseRow(
     val sourceFile: String,
     val source: String,
     val hasReceipt: Boolean,
+    /** What the amount counts as in [homeCurrency]; null while waiting for a rate (see :core's Fx.kt). */
+    val homeAmount: Double? = null,
+    val homeCurrency: String? = null,
+    val fxRate: Double? = null,
+    @ColumnInfo(defaultValue = "''") val fxSource: String = "",
 ) {
-    fun toCore() = CoreExpense(fileId, LocalDate.parse(date), merchant, category, amount, currency, paymentMethod, description, sourceFile, source, hasReceipt)
+    fun toCore() = CoreExpense(
+        fileId, LocalDate.parse(date), merchant, category, amount, currency, paymentMethod, description, sourceFile, source, hasReceipt,
+        homeAmount, homeCurrency, fxRate, fxSource,
+    )
 
     companion object {
         fun of(e: CoreExpense) = ExpenseRow(
             e.fileId, e.date.toString(), e.merchant, e.category, e.amount, e.currency, e.paymentMethod, e.description,
-            e.sourceFile, e.source, e.hasReceipt,
+            e.sourceFile, e.source, e.hasReceipt, e.homeAmount, e.homeCurrency, e.fxRate, e.fxSource,
         )
     }
 }
@@ -113,6 +135,14 @@ data class ReceiptItemRow(
 /** A receipt photo the user keeps from the clean-up, by its file name's stem (:core's receiptStem). */
 @Entity(tableName = "kept_receipts")
 data class KeptReceiptRow(@PrimaryKey val stem: String)
+
+/**
+ * A fetched exchange rate: 1 [base] = [rate] [quote] on [date]. A cache only (not backed up; rates can be fetched again).
+ * source "unsupported" means the service has no such currency; its rate is 0 and must never be used, and
+ * [fetchedAt] (ISO date) lets the worker try again later.
+ */
+@Entity(tableName = "fx_rates", primaryKeys = ["date", "base", "quote"])
+data class FxRateRow(val date: String, val base: String, val quote: String, val rate: Double, val source: String, val fetchedAt: String)
 
 /** Small key/value facts about the database itself, e.g. when the old data was imported. */
 @Entity(tableName = "meta")
@@ -247,4 +277,15 @@ abstract class ExpenseDao {
 
     @Query("DELETE FROM kept_receipts")
     abstract suspend fun clearKept()
+
+    // --- exchange-rate cache ---
+
+    @Query("SELECT * FROM fx_rates WHERE date = :date AND base = :base AND quote = :quote")
+    abstract suspend fun fxRate(date: String, base: String, quote: String): FxRateRow?
+
+    @Upsert
+    abstract suspend fun upsertFxRates(rows: List<FxRateRow>)
+
+    @Query("DELETE FROM fx_rates")
+    abstract suspend fun clearFxRates()
 }
