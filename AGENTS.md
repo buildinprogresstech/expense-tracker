@@ -105,7 +105,7 @@ when a committed schema file changes, which means the database changed without a
 7. ~~Travel: foreign currencies converted to home (frankfurter.dev rates), the phone's time zone as a currency hint, split by share for foreign receipts~~
 8. ~~Tax region "Other region" with a name and its own rates~~ (name saved in meta, `TaxRegion.canadian` decides the Canadian prompt legend; tried on an emulator with `.maestro/other-region.yaml`)
 9. ~~Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)~~
-   (the app deletes `config.json`, `expenses.json` and `cacheDir/receipts` on every start)
+   (the app deletes `config.json` and `cacheDir/receipts` on every start, and `expenses.json` once `legacy_imported_at` is set)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)

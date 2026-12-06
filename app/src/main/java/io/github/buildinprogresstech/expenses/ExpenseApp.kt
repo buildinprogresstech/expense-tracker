@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.mayDeleteCachedHistory
 import java.io.File
 import java.io.IOException
 
@@ -108,14 +109,15 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     /**
      * The old n8n backend's leftovers, removed quietly on every start (cheap once they're gone): its address and key (files/config.json, the key in
-     * plain text), the cached history (files/expenses.json) and the receipts downloaded from it (cacheDir/receipts).
+     * plain text), the receipts downloaded from it (cacheDir/receipts) and the cached history (files/expenses.json). The history goes only
+     * once the import has marked itself done (`mayDeleteCachedHistory`); on a phone where it never finished the file is kept, as nothing else has that copy.
      */
-    private fun removeOldBackendFiles() {
+    private suspend fun removeOldBackendFiles() {
+        runCatching { File(filesDir, "config.json").delete() }
+        runCatching { File(filesDir, "config.json.tmp").delete() }
+        runCatching { File(cacheDir, "receipts").deleteRecursively() }
         runCatching {
-            File(filesDir, "config.json").delete()
-            File(filesDir, "config.json.tmp").delete()
-            File(filesDir, "expenses.json").delete()
-            File(cacheDir, "receipts").deleteRecursively()
+            if (mayDeleteCachedHistory(expenses.meta("legacy_imported_at"))) File(filesDir, "expenses.json").delete()
         }
     }
 
