@@ -2,12 +2,15 @@ package io.github.buildinprogresstech.expenses
 
 import android.app.Application
 import androidx.work.Configuration
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
@@ -129,6 +132,7 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     fun disconnectBackups() {
         backupTarget = null
+        backups.forgetLooked()
         BackupWorker.cancel(this)
     }
 
@@ -145,12 +149,23 @@ class ExpenseApp : Application(), Configuration.Provider {
         connectBackups(DriveBackupTarget(driveTokens))
     }
 
-    fun disconnectDrive() {
+    /**
+     * Disconnects Drive and takes the permission back from Google. The result says whether Google confirmed (it
+     * can't when offline: the user can then remove the app in their Google account). A new sign-in waits for it
+     * ([awaitRevoke]), so it can't be undone by a revoke that was still running.
+     */
+    fun disconnectDrive(): Deferred<Boolean> {
         drivePrefs.edit().putBoolean("connected", false).apply()
         disconnectBackups()
         // A new connection starts without the old error or "sign in again".
         scope.launch(Dispatchers.IO) { runCatching { backups.clearProblems() } }
+        return scope.async(Dispatchers.IO) { driveTokens.revoke() }.also { revoking = it }
     }
+
+    @Volatile private var revoking: Deferred<Boolean>? = null
+
+    /** Waits (at most a few seconds) for a revoke that is still running. */
+    suspend fun awaitRevoke() { withTimeoutOrNull(10_000) { revoking?.await() } }
 
     /**
      * Replaces this phone's data with a backup; a restored backup also counts as set up when it was. First-run setup

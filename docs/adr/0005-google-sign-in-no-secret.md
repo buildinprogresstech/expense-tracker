@@ -16,3 +16,4 @@ Not recorded.
 ## Consequences
 - The applicationId `io.github.buildinprogresstech.expenses` and the release signing key must never change: updates and
   the OAuth client (which holds the key's SHA-1) depend on them. Release signing is in `release.yml`.
+- Added 2026-12-06: a Drive 401 invalidates the token and retries once; a second 401, or a 403 with reason `insufficientPermissions`/`authError`, means "sign in again" (`DriveSignInNeeded`, Settings → Backups → Reconnect). No secret is involved.

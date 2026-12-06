@@ -625,7 +625,7 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
     fun signIn() {
         busy = true; status = "Opening Google sign-in…"
         scope.launch {
-            runCatching { app.driveTokens.forgetToken(); app.driveTokens.authorize() }.fold(
+            runCatching { app.awaitRevoke(); app.driveTokens.forgetToken(); app.driveTokens.authorize() }.fold(
                 { r ->
                     val pending = r.pendingIntent
                     if (r.hasResolution() && pending != null) { status = null; consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
@@ -662,7 +662,14 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
                 }
             }) { Text("Restore…") }
         }
-        TextButton(enabled = !busy, onClick = { app.disconnectDrive(); connected = false; status = "Disconnected. Existing backups stay in your Drive."; last = null }) {
+        TextButton(enabled = !busy, onClick = {
+            val revoked = app.disconnectDrive()
+            connected = false; status = "Disconnected. Existing backups stay in your Drive."; last = null; busy = true
+            scope.launch {
+                if (!revoked.await()) status = "Disconnected here, but Google may still list this app: remove it under Third-party access in your Google account."
+                busy = false
+            }
+        }) {
             Text("Disconnect", color = Red)
         }
     }

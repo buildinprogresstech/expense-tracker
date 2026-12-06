@@ -56,7 +56,8 @@ class FakeTarget : BackupTarget {
 
     override suspend fun list(): List<String> { if (failList) throw IOException("offline"); return files.keys.toList() }
     override suspend fun upload(name: String, bytes: ByteArray) = tracked { if (signInNeeded) throw DriveSignInNeeded("Google Drive needs you to sign in again"); if (failUpload) throw IOException("Drive is full"); files[name] = bytes }
-    override suspend fun download(name: String): ByteArray = tracked { files[name] ?: throw IOException("no such file: $name") }
+    var downloads = 0
+    override suspend fun download(name: String): ByteArray = tracked { downloads++; files[name] ?: throw IOException("no such file: $name") }
     override suspend fun delete(name: String) { if (failDelete) throw IOException("offline"); files.remove(name) }
 }
 
@@ -244,6 +245,48 @@ class BackupTest {
         assertEquals(phone.snapshot(now).expenses.size, summary.expenses)
         r.restore(newest)
         assertEquals(phone.snapshot(now), newPhone.snapshot(now))
+    }
+
+    @Test
+    fun restoringTheBackupJustLookedAtDownloadsItOnlyOnce() = runTest {
+        fill(phone)
+        runner(phone).backUp()
+        val r = runner(newRepo())
+        val (name, _) = r.newest()!!
+        r.restore(name)
+        assertEquals(1, drive.downloads)
+        r.restore(name)   // the look is used up: a second restore reads the file again
+        assertEquals(2, drive.downloads)
+    }
+
+    @Test
+    fun restoringADifferentBackupThanTheOneLookedAtDownloadsIt() = runTest {
+        fill(phone)
+        runner(phone).backUp()
+        val r = runner(newRepo())
+        r.newest()
+        r.restore(backupFileName(now))
+        assertEquals(1, drive.downloads)  // same name as the newest: reused
+        r.newest()
+        now = now.plusSeconds(3600); runner(phone).backUp()
+        r.restore(backupFileName(now))    // not the one looked at: downloaded
+        assertEquals(3, drive.downloads)
+    }
+
+    @Test
+    fun aBackupLookedAtIsForgottenWhenDisconnectedOrWhenTheNextLookFindsNone() = runTest {
+        fill(phone)
+        runner(phone).backUp()
+        val r = runner(newRepo())
+        val (name, _) = r.newest()!!
+        r.forgetLooked()
+        r.restore(name)
+        assertEquals(2, drive.downloads)
+        r.newest()
+        drive.files.clear()
+        assertNull(r.newest())
+        runCatching { r.restore(name) }   // gone from Drive: read again, not served from memory
+        assertEquals(4, drive.downloads)
     }
 
     @Test

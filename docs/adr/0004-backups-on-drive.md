@@ -22,3 +22,5 @@ Not recorded.
 - Settings → Backups (`BackupEditor` in `SettingsUi.kt`, also on the first-run welcome step) connects, backs up now, restores and disconnects.
 - A file from a newer app version is refused with a message to update; older versions are still read.
 - A restore needs the Gemini key typed again (ADR 0002) and loses receipt pictures (ADR 0003).
+- Added 2026-12-06: Disconnect also takes the Drive permission back from Google (`GoogleDriveTokens.revoke`); if that fails (offline) the screen says to remove the app in the Google account. A new sign-in waits for a running revoke. Backups already in Drive stay.
+- Added 2026-12-06: restoring right after "Restore…" reuses the backup `newest()` already downloaded (cleared on the next look and on disconnect); `DriveBackupTarget` keeps one token for 5 minutes across the calls of a backup.

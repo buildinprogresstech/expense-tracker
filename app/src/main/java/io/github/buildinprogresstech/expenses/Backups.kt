@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.shouldBackUp
 import io.github.buildinprogresstech.expenses.core.BACKUPS_KEPT
 import io.github.buildinprogresstech.expenses.core.BACKUP_META_PREFIX
+import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupSummary
 import io.github.buildinprogresstech.expenses.core.backupFileName
 import io.github.buildinprogresstech.expenses.core.backupsToDelete
@@ -92,15 +93,24 @@ class BackupRunner(
 
     /** The newest backup in [target] and what it holds, to show before restoring; null when there is none. */
     suspend fun newest(): Pair<String, BackupSummary>? {
+        looked = null
         val t = target() ?: return null
         val name = newestBackup(t.list()) ?: return null
-        return name to read(t, name).summary()
+        val b = read(t, name)
+        looked = name to b // restoring it next doesn't download it again (names carry a timestamp, so one name is one file)
+        return name to b.summary()
     }
+
+    @Volatile private var looked: Pair<String, Backup>? = null
+
+    /** Drops the backup kept from [newest] (when Drive is disconnected: the next one may be another account's). */
+    fun forgetLooked() { looked = null }
 
     /** Replaces everything on this phone with the backup [name]. A bad file changes nothing and throws IOException. */
     suspend fun restore(name: String): BackupSummary = runLock.withLock {
         val t = target() ?: throw IOException("Backups aren't set up")
-        val b = read(t, name)
+        val b = looked?.takeIf { it.first == name }?.second ?: read(t, name)
+        looked = null
         repo.restore(b)
         b.summary()
     }

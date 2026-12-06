@@ -6,6 +6,7 @@ import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import io.github.buildinprogresstech.expenses.core.grantsScope
@@ -59,6 +60,24 @@ class GoogleDriveTokens(context: Context) : DriveTokens {
 
     /** Before signing in on screen again: drop the token Play services may still hold from before. */
     suspend fun forgetToken() { lastToken?.let { invalidate(it) } }
+
+    /**
+     * Disconnect: takes the Drive permission back from Google, not only from this app's settings. Best effort (the
+     * phone may be offline, or the permission already gone); returns whether Google confirmed. Backups stay in Drive.
+     */
+    suspend fun revoke(): Boolean {
+        val client = Identity.getAuthorizationClient(appContext)
+        return try {
+            val account = authorize().toGoogleSignInAccount()?.account ?: return false
+            client.revokeAccess(RevokeAccessRequest.builder().setAccount(account).setScopes(listOf(Scope(DriveBackupTarget.SCOPE))).build()).await()
+            lastToken = null
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     /** The result of asking Google; [AuthorizationResult.hasResolution] means a consent screen must be shown. */
     suspend fun authorize(): AuthorizationResult = Identity.getAuthorizationClient(appContext).authorize(request).await()

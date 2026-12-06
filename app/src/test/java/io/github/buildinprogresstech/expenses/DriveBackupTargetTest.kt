@@ -70,10 +70,10 @@ class DriveBackupTargetTest {
         server.takeRequest()
         val first = server.takeRequest()
         val second = server.takeRequest()
-        assertEquals("Bearer tok2", first.headers["Authorization"])
-        assertEquals("Bearer tok3", second.headers["Authorization"])
+        assertEquals("Bearer tok1", first.headers["Authorization"])    // the token is reused from the folder lookup
+        assertEquals("Bearer tok2", second.headers["Authorization"])
         assertEquals(first.body!!.utf8(), second.body!!.utf8())
-        assertEquals(listOf("tok2"), tokens.invalidated)   // tok1 went to the folder lookup
+        assertEquals(listOf("tok1"), tokens.invalidated)
     }
 
     @Test
@@ -148,6 +148,37 @@ class DriveBackupTargetTest {
         assertEquals(listOf("tok1"), tokens.invalidated)
         assertEquals("Bearer tok1", server.takeRequest().headers["Authorization"])
         assertEquals("Bearer tok2", server.takeRequest().headers["Authorization"])
+    }
+
+    @Test
+    fun oneTokenIsReusedAcrossCallsUntilDriveRefusesIt() = runTest {
+        val tokens = Tokens()
+        val t = DriveBackupTarget(tokens, baseUrl = server.url("/").toString())
+        server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
+        repeat(2) { server.enqueue(json("""{"files":[]}""")) }
+        t.list(); t.list()
+        assertEquals(1, tokens.issued)
+        server.enqueue(json("""{"error":{"code":401,"message":"x"}}""", 401))
+        server.enqueue(json("""{"files":[]}"""))
+        t.list()
+        assertEquals(2, tokens.issued)    // new one after the refusal
+        server.enqueue(json("""{"files":[]}"""))
+        t.list()
+        assertEquals(2, tokens.issued)    // and that one is reused
+    }
+
+    @Test
+    fun anOldTokenIsNotReusedSoADailyRunDoesNotStartWithARefusal() = runTest {
+        val tokens = Tokens()
+        var clock = 0L
+        val t = DriveBackupTarget(tokens, baseUrl = server.url("/").toString(), nowMillis = { clock })
+        server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
+        repeat(2) { server.enqueue(json("""{"files":[]}""")) }
+        t.list()
+        clock += 24 * 3_600_000L
+        t.list()
+        assertEquals(2, tokens.issued)
+        assertTrue(tokens.invalidated.isEmpty())
     }
 
     @Test

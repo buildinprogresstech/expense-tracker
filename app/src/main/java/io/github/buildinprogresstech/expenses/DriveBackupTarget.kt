@@ -52,10 +52,19 @@ class DriveBackupTarget(
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build(),
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : BackupTarget {
     private val json = Json { ignoreUnknownKeys = true }
     @Volatile private var folderId: String? = null
     private val folderLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * The token in use, kept across the calls of one backup (it makes several) but not for long: Google's tokens last
+     * about an hour, and a token from the last daily run would be refused and the upload sent twice.
+     */
+    @Volatile private var cached: Pair<String, Long>? = null
+    private val cachedToken: String? get() = cached?.takeIf { nowMillis() - it.second < TOKEN_KEPT_MS }?.first
+    private fun keep(token: String): String { cached = token to nowMillis(); return token }
 
     private fun api(path: String): HttpUrl.Builder = (baseUrl.trimEnd('/') + path).toHttpUrl().newBuilder()
 
@@ -68,7 +77,7 @@ class DriveBackupTarget(
      */
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> authed(request: () -> Request.Builder, read: (Response) -> T): T = withContext(Dispatchers.IO) {
-        var token = tokens.token()
+        var token = cachedToken ?: keep(tokens.token())
         for (attempt in 0..1) {
             val r = request().header("Authorization", "Bearer $token").build()
             val got: Any? = client.newCall(r).execute().use { resp ->
@@ -83,7 +92,8 @@ class DriveBackupTarget(
                 }
             }
             if (got !== UNAUTHORIZED) return@withContext got as T
-            if (attempt == 0) { tokens.invalidate(token); token = tokens.token() }
+            if (cached?.first == token) cached = null
+            if (attempt == 0) { tokens.invalidate(token); token = keep(tokens.token()) }
         }
         throw DriveSignInNeeded("Google Drive refused the sign-in (401)")
     }
@@ -168,6 +178,7 @@ class DriveBackupTarget(
         const val FOLDER = "Expenses backups"
         const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
+        private const val TOKEN_KEPT_MS = 5 * 60_000L
         private val UNAUTHORIZED = Any()
         private val PERMISSION_REASONS = setOf("insufficientPermissions", "authError")
         private val JSON = "application/json; charset=UTF-8".toMediaType()
