@@ -107,7 +107,7 @@ class ExpenseApp : Application(), Configuration.Provider {
     }
 
     /**
-     * The old n8n backend's leftovers, removed once and quietly: its address and key (files/config.json, the key in
+     * The old n8n backend's leftovers, removed quietly on every start (cheap once they're gone): its address and key (files/config.json, the key in
      * plain text), the cached history (files/expenses.json) and the receipts downloaded from it (cacheDir/receipts).
      */
     private fun removeOldBackendFiles() {

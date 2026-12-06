@@ -94,6 +94,7 @@ class BackupTest {
         repo.saveSplit("app-1", listOf(items[0], items[1].copy(category = "Pets"), items[2].copy(tax = Tax.NONE)))
         repo.save(SaveRequest(clientId = "client-0001", date = "2026-12-01", merchant = "Cafe", category = "Dining", amount = -4.0, currency = "USD"))
         repo.setMeta(BackupRunner.LAST_OK_AT, "2026-12-01T03:00:00Z")
+        repo.setMeta("legacy_imported_at", "2026-12-05T12:00:00Z")   // left by the n8n import on a real phone
         repo.setKept(listOf("app-1", "drive-1"), keep = true)
     }
 
@@ -112,6 +113,7 @@ class BackupTest {
         assertEquals(phone.settings(), newPhone.settings())
         assertEquals(phone.receiptItems("app-1"), newPhone.receiptItems("app-1"))
         assertTrue(newPhone.isSetUp())
+        assertEquals("2026-12-05T12:00:00Z", newPhone.meta("legacy_imported_at"))   // stays after a restore
         assertEquals(setOf("app-1", "drive-1"), newPhone.kept())
     }
 
