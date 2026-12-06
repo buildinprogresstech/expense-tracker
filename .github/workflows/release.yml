@@ -56,7 +56,7 @@ jobs:
           VERSION_NAME: ${{ steps.v.outputs.name }}
           # The release key's SHA-1 (public). It's what the Google OAuth client is registered with: a build signed
           # with any other key would install but couldn't sign in to Drive.
-          EXPECTED_SHA1: 0d896ba9b9ddfc89ca7696bb48a39d7cfeadf09d
+          EXPECTED_SHA1: 0d896ba9b9ddfc89ca7696bb48a39dc7feadf09d
         run: |
           apk="expenses-$VERSION_NAME.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
