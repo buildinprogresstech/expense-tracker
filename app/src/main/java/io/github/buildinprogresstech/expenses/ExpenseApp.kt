@@ -12,8 +12,6 @@ import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
-import io.github.buildinprogresstech.expenses.core.parseLegacyData
-import io.github.buildinprogresstech.expenses.core.receiptStem
 import java.io.File
 import java.io.IOException
 
@@ -21,8 +19,6 @@ class ExpenseApp : Application(), Configuration.Provider {
     /** WorkManager starts on first use with its defaults (also in tests, where the automatic start isn't there). */
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
-    lateinit var config: ConfigStore; private set
-    lateinit var api: Api; private set
     lateinit var queue: ReceiptQueue; private set
     lateinit var expenses: ExpenseRepo; private set
     lateinit var scans: ScanLog; private set
@@ -65,8 +61,6 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        config = ConfigStore(this)
-        api = Api { config.load() }
         queue = ReceiptQueue(this)
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
@@ -104,15 +98,25 @@ class ExpenseApp : Application(), Configuration.Provider {
             refreshPhotos()
         }
         scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
-        scope.launch {
-            _imported.value = withContext(Dispatchers.IO) { expenses.isImported() }
-            refreshInBackground()
-        }
+        scope.launch(Dispatchers.IO) { removeOldBackendFiles() }
         // A receipt left "reading" by a killed process is just waiting again.
         scans.scans.value.filter { it.state == ScanState.READING || it.state == ScanState.UPLOADING }
             .forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }
         refreshQueueState()
         if (queue.pendingCount() > 0) ReadWorker.enqueue(this)
+    }
+
+    /**
+     * The old n8n backend's leftovers, removed once and quietly: its address and key (files/config.json, the key in
+     * plain text), the cached history (files/expenses.json) and the receipts downloaded from it (cacheDir/receipts).
+     */
+    private fun removeOldBackendFiles() {
+        runCatching {
+            File(filesDir, "config.json").delete()
+            File(filesDir, "config.json.tmp").delete()
+            File(filesDir, "expenses.json").delete()
+            File(cacheDir, "receipts").deleteRecursively()
+        }
     }
 
     /** Starts daily backups to [target] (Google Drive once it's connected). */
@@ -196,45 +200,6 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     /** App-wide scope: work started from a screen keeps running if that screen goes away. */
     val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
-    private val _loading = MutableStateFlow(false)
-    val loading: StateFlow<Boolean> = _loading
-    private val _refreshError = MutableStateFlow<String?>(null)
-    val refreshError: StateFlow<String?> = _refreshError
-    private val _imported = MutableStateFlow(true)
-    /** False until the old backend's history has been copied into the database. */
-    val imported: StateFlow<Boolean> = _imported
-
-    /**
-     * Transitional, runs once: copies the history from the old n8n backend into the database, or, when no backend
-     * is set up, the copy the app cached in files/expenses.json. n8n and the sheet are left as they are.
-     */
-    suspend fun importLegacy(): Int = withContext(Dispatchers.IO) {
-        if (expenses.isImported()) return@withContext 0
-        val cfg = config.load()
-        val cache = File(filesDir, "expenses.json")
-        val text = when {
-            cfg.serverUrl.isNotBlank() && cfg.apiKey.isNotBlank() -> api.data()
-            cache.exists() -> cache.readText()
-            else -> return@withContext 0
-        }
-        val n = expenses.importLegacy(parseLegacyData(text).getOrElse { throw IOException("Couldn't read the old data: ${it.message}") })
-        _imported.value = true
-        n
-    }
-
-    /** Starts the one-time import in the background unless it's done or already running. */
-    fun refreshInBackground() {
-        if (_loading.value || _imported.value) return
-        _loading.value = true
-        scope.launch {
-            runCatching { importLegacy() }
-                .onSuccess { _refreshError.value = null }
-                .onFailure { _refreshError.value = it.message }
-            _imported.value = expenses.isImported()
-            _loading.value = false
-        }
-    }
-
     /** Puts a receipt (photo or PDF) in the queue and the scan list, then starts reading it. */
     suspend fun queueReceipt(source: File, mime: String, takenAt: String) = withContext(Dispatchers.IO) {
         val id = java.util.UUID.randomUUID().toString()
@@ -281,7 +246,7 @@ class ExpenseApp : Application(), Configuration.Provider {
         val baseId = fileId.substringBefore('~')
         if (!refresh) expenses.receiptItems(baseId)?.let { return@withContext it }
         val (file, _) = receiptFile(baseId) ?: throw IOException(
-            "The receipt photo isn't on this phone (cleaned up, or saved before a reinstall), so its items can't be read",
+            "The receipt photo isn't on this phone (cleaned up, saved before a reinstall, or logged before this app), so its items can't be read",
         )
         reader.readItems(baseId, file)
     }
@@ -292,24 +257,12 @@ class ExpenseApp : Application(), Configuration.Provider {
     }
 
     /**
-     * The receipt file for an expense: in the gallery for receipts read here (copied to the cache to show or read);
-     * for older ones fetched from n8n (transitional) and cached in cacheDir/receipts. Null when there's no file.
+     * The receipt file for an expense: in the gallery (copied to the cache to show or read). Null when there's no
+     * file: cleaned up, saved before a reinstall, or logged before this app read receipts itself.
      */
     suspend fun receiptFile(rowFileId: String): Pair<File, String>? = withContext(Dispatchers.IO) {
         val fileId = rowFileId.substringBefore('~')   // a split row shows its receipt's file
-        store.find(fileId)?.let { return@withContext localCopy(it) }
-        val dir = File(cacheDir, "receipts").apply { mkdirs() }
-        val safe = receiptStem(fileId)
-        dir.listFiles { f -> f.nameWithoutExtension == safe }?.firstOrNull()?.let {
-            return@withContext it to (if (it.extension == "pdf") "application/pdf" else "image/*")
-        }
-        val cfg = config.load()
-        if (cfg.serverUrl.isBlank() || cfg.apiKey.isBlank()) return@withContext null
-        val (bytes, type) = api.receipt(fileId) ?: return@withContext null
-        val pdf = type.startsWith("application/pdf")
-        val f = File(dir, "$safe." + if (pdf) "pdf" else "img")
-        f.writeBytes(bytes)
-        f to (if (pdf) "application/pdf" else "image/*")
+        store.find(fileId)?.let { localCopy(it) }
     }
 
     /** A gallery file copied to the cache, to show it or send it to Gemini. */

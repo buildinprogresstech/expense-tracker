@@ -3,7 +3,7 @@ package io.github.buildinprogresstech.expenses
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import io.github.buildinprogresstech.expenses.core.LegacyData
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.Tax
@@ -30,16 +30,14 @@ class ExpenseRepoTest {
     private val today = LocalDate.of(2026, 12, 3)
     private val day = LocalDate.of(2026, 11, 20)
 
-    private val legacy = LegacyData(
-        expenses = listOf(
-            CoreExpense("app-1", day, "Corner Grocer", "Groceries", 50.0, source = "app", hasReceipt = true),
-            CoreExpense("", day, "Old Row", "Dining", 9.5, source = "manual"),
-            CoreExpense("app-2", day, "Corner Grocer", "Groceries", 20.0, source = "app", hasReceipt = true),
-            CoreExpense("app-2~shopping", day, "Corner Grocer", "Shopping", 5.0, source = "app", hasReceipt = true),
-        ),
-        budgets = mapOf("Groceries" to 400.0),
-        categories = listOf("Groceries", "Dining", "Shopping", "Pets"),
-    )
+    /** Receipts read on the phone (one of them split in two), the Pets category and a Groceries budget. */
+    private suspend fun seed() {
+        repo.addRead(CoreExpense("app-1", day, "Corner Grocer", "Groceries", 50.0, source = "app", hasReceipt = true))
+        repo.addRead(CoreExpense("app-2", day, "Corner Grocer", "Groceries", 20.0, source = "app", hasReceipt = true))
+        repo.addRead(CoreExpense("app-2~shopping", day, "Corner Grocer", "Shopping", 5.0, source = "app", hasReceipt = true))
+        repo.editCategories(CategoryEdit.Add("Pets"))
+        repo.saveBudgets(mapOf("Groceries" to "400"))
+    }
 
     @Before
     fun setUp() {
@@ -54,33 +52,7 @@ class ExpenseRepoTest {
     private suspend fun row(id: String) = data().expenses.firstOrNull { it.fileId == id }
 
     @Test
-    fun importCopiesEverythingOnce() = runTest {
-        assertFalse(repo.isImported())
-        assertEquals(4, repo.importLegacy(legacy))
-        assertTrue(repo.isImported())
-
-        val d = data()
-        assertEquals(84.5, d.expenses.sumOf { it.amount }, 0.001)
-        assertEquals(setOf("app-1", "legacy-1", "app-2", "app-2~shopping"), d.expenses.map { it.fileId }.toSet())
-        assertEquals(mapOf("Groceries" to 400.0), d.budgets)
-        assertEquals(listOf("Groceries", "Dining", "Shopping", "Pets"), d.categories)
-        assertTrue(row("app-1")!!.hasReceipt)
-
-        // A second import does nothing, even with different data.
-        assertEquals(0, repo.importLegacy(legacy.copy(expenses = listOf(CoreExpense("app-9", day, "X", "Other", 1.0)))))
-        assertEquals(4, data().expenses.size)
-    }
-
-    @Test
-    fun importKeepsExpensesAddedBefore() = runTest {
-        repo.save(SaveRequest(clientId = "client-0001", date = "2026-12-01", merchant = "Cafe", category = "Dining", amount = 4.0))
-        repo.importLegacy(legacy)
-        assertEquals(5, data().expenses.size)
-        assertEquals("manual", row("manual-client-0001")!!.source)
-    }
-
-    @Test
-    fun withoutImportTheDefaultCategoriesApply() = runTest {
+    fun withoutSettingsTheDefaultCategoriesApply() = runTest {
         assertEquals(DEFAULT_CATEGORIES, data().categories)
         val e = runCatching {
             repo.save(SaveRequest(clientId = "client-0002", date = "2026-12-01", merchant = "Vet", category = "Pets", amount = 30.0))
@@ -90,7 +62,7 @@ class ExpenseRepoTest {
 
     @Test
     fun addEditAndDelete() = runTest {
-        repo.importLegacy(legacy)
+        seed()
         assertEquals("Added", repo.save(SaveRequest(clientId = "client-0003", date = "2026-12-01", merchant = "Vet", category = "pets", amount = 30.0)))
         assertEquals("Pets", row("manual-client-0003")!!.category)
 
@@ -106,7 +78,7 @@ class ExpenseRepoTest {
 
     @Test
     fun refusedChangesWriteNothing() = runTest {
-        repo.importLegacy(legacy)
+        seed()
         val before = data().expenses
         val e = runCatching {
             repo.save(SaveRequest(fileId = "app-1", date = "2027-01-01", merchant = "", category = "Groceries", amount = 1.0))
@@ -123,7 +95,7 @@ class ExpenseRepoTest {
 
     @Test
     fun splitWritesRowsAndItemsTogether() = runTest {
-        repo.importLegacy(legacy)
+        seed()
         repo.storeReadItems("app-1", items.map { it.copy(category = "Groceries") }, subtotal = 20.0, tax = 1.3, total = 21.3)
 
         val read = repo.receiptItems("app-1")!!
@@ -164,7 +136,7 @@ class ExpenseRepoTest {
 
     @Test
     fun deletingAReceiptDropsItsStoredItems() = runTest {
-        repo.importLegacy(legacy)
+        seed()
         repo.storeReadItems("app-1", items, subtotal = null, tax = null, total = null)
         assertTrue(repo.hasItems("app-1"))
         repo.delete("app-1")

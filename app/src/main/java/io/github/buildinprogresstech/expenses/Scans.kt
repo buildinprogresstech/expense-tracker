@@ -15,7 +15,7 @@ import java.io.File
  * Where each receipt is, from the shutter to the expense list:
  * WAITING (queued: no connection or key yet, or retrying) → READING (Gemini is reading it) → LOGGED (with what was
  * read) or UNREADABLE (no merchant or amount found). FAILED = set aside (Gemini refused it or kept answering badly).
- * UPLOADING and SENT are from the old n8n uploads; they're only kept so older scan lists still load.
+ * UPLOADING and SENT are from the old uploads to the n8n backend; they're only kept so older scan lists still load.
  */
 enum class ScanState { WAITING, UPLOADING, SENT, READING, LOGGED, UNREADABLE, FAILED }
 

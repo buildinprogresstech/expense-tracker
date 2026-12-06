@@ -5,7 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
 import io.github.buildinprogresstech.expenses.core.GeminiModels
-import io.github.buildinprogresstech.expenses.core.LegacyData
+import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.Tax
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonArray
@@ -150,7 +150,9 @@ class ReceiptReaderTest {
 
     @Test
     fun theUsersCategoriesAreOffered() = runTest {
-        repo.importLegacy(LegacyData(emptyList(), emptyMap(), listOf("Food", "Pets", "Other")))
+        repo.editCategories(CategoryEdit.Remove("Groceries")); repo.editCategories(CategoryEdit.Add("Food")); repo.editCategories(CategoryEdit.Add("Pets"))
+        // Down to the three categories the test offers.
+        listOf("Dining", "Transport", "Utilities", "Shopping", "Home Improvement", "Travel", "Health", "Entertainment").forEach { repo.editCategories(CategoryEdit.Remove(it)) }
         server.enqueue(answer(groceries.replace("Groceries", "Pets")))
         val out = reader.read(meta, photo()) as ReadOutcome.Logged
         assertEquals("Pets", out.expense.category)

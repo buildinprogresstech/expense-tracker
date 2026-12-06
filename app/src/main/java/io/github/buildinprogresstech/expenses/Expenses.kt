@@ -10,7 +10,6 @@ import io.github.buildinprogresstech.expenses.core.checkBackup
 import io.github.buildinprogresstech.expenses.core.isBackedUpMeta
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.DeletePlan
-import io.github.buildinprogresstech.expenses.core.LegacyData
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL_RATE
@@ -34,7 +33,6 @@ import io.github.buildinprogresstech.expenses.core.settingsFromMeta
 import io.github.buildinprogresstech.expenses.core.validateSettings
 import io.github.buildinprogresstech.expenses.core.planDelete
 import io.github.buildinprogresstech.expenses.core.planSplit
-import io.github.buildinprogresstech.expenses.core.prepareImport
 import io.github.buildinprogresstech.expenses.core.receiptGroup
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -292,22 +290,6 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     /** Adds a receipt just read. Returns false when a row with its fileId is already stored (it is left as it is). */
     suspend fun addRead(e: CoreExpense): Boolean = dao.insertNew(listOf(ExpenseRow.of(e))).first() != -1L
 
-    suspend fun isImported(): Boolean = dao.meta(META_IMPORTED) != null
-
-    /**
-     * Copies the old backend's data in, once. Rows whose fileId is already stored stay as they are, budgets are
-     * set per category, and the category list is replaced. Returns how many rows were added (0 if already imported).
-     */
-    suspend fun importLegacy(data: LegacyData): Int = db.withTransaction {
-        if (isImported()) return@withTransaction 0
-        val before = dao.expenses().size
-        dao.insertNew(prepareImport(data.expenses).map { ExpenseRow.of(it) })
-        dao.upsertBudgets(data.budgets.map { (c, a) -> BudgetRow(c, a) })
-        dao.replaceCategories(data.categories)
-        dao.setMeta(MetaRow(META_IMPORTED, Instant.now().toString()))
-        dao.expenses().size - before
-    }
-
     /** Adds (no fileId) or edits an expense. Returns a short summary for the user; throws with the reasons it was refused. */
     suspend fun save(req: SaveRequest): String = db.withTransaction {
         when (val d = decideSave(req, rows(), today(), categories(), settings().currency)) {
@@ -396,7 +378,6 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     }
 
     companion object {
-        const val META_IMPORTED = "legacy_imported_at"
         const val META_SET_UP = "setup_done_at"
     }
 }

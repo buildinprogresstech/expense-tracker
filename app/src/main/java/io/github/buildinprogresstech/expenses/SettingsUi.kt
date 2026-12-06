@@ -67,7 +67,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** All settings on one screen: Gemini key, tax region, currency, categories, budgets and the old n8n backend. */
+/** All settings on one screen: Gemini key, tax region, currency, categories, and budgets. */
 @Composable
 fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -84,7 +84,6 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Budgets") { BudgetEditor(app) }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
-            Section("Old n8n backend") { N8nEditor(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
@@ -542,39 +541,6 @@ fun BudgetsContent(state: BudgetsState, onSave: (Map<String, String>) -> Unit) {
         onClick = { onSave(changed) },
     ) { Text("Save budgets") }
     Status(state.status)
-}
-
-/** Transitional: the old n8n backend, to import its history once and to show receipts it still has. */
-@Composable
-private fun N8nEditor(app: ExpenseApp) {
-    val scope = rememberCoroutineScope()
-    val start = remember { app.config.load() }
-    var expanded by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf(start.serverUrl) }
-    var key by remember { mutableStateOf(start.apiKey) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    Text("Only needed to import the history of the old backend and to open receipts logged before this app read them.", fontSize = 12.sp, color = Muted)
-    if (!expanded) {
-        TextButton(onClick = { expanded = true }) { Text(if (start.serverUrl.isBlank()) "Set up" else "Show (${start.serverUrl})") }
-        return
-    }
-    OutlinedTextField(url, { url = it }, label = { Text("n8n address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(key, { key = it }, label = { Text("n8n app key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        visualTransformation = PasswordVisualTransformation())
-    Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = {
-        app.config.update { it.copy(serverUrl = url.trim(), apiKey = key.trim()) }
-        if (url.isBlank() || key.isBlank()) { status = "Saved"; return@Button }
-        busy = true
-        status = "Connecting…"
-        scope.launch {
-            status = runCatching { withContext(Dispatchers.IO) { if (app.expenses.isImported()) { app.api.data(); 0 } else app.importLegacy() } }
-                .fold({ "✓ Connected" + if (it > 0) ": imported $it expenses" else "" }, { "✗ ${it.message}" })
-            busy = false
-        }
-    }) { Text("Save and connect") }
-    Status(status)
 }
 
 private val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm").withZone(ZoneId.systemDefault())

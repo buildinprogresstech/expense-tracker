@@ -17,6 +17,6 @@ not downloaded: the user only needs receipts read by this app. No expense data i
 Downloading the old receipt files was considered and declined, as above. Others: not recorded.
 
 ## Consequences
-- Until step 9, receipts logged before this app are fetched from n8n when viewed or split (`Api.kt`, `Config.serverUrl`, `ExpenseApp.receiptFile`) and cached in `cacheDir/receipts`.
-- Once the n8n bridge is removed (roadmap step 9), imported rows with a receipt show that it isn't on this phone. The
-  `legacy-` ids and the meta row stay. Step 9 adds "bridge removed in <commit>" here.
+- Imported rows with a receipt show that it isn't on this phone. The `legacy-` ids and the `legacy_imported_at` meta row stay.
+- Bridge removed (roadmap step 9): `Api.kt`, `core/LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section and the
+  n8n address and key are gone. Once on start the app deletes `files/config.json`, `files/expenses.json` and `cacheDir/receipts`.

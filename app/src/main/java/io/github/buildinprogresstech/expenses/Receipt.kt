@@ -53,15 +53,15 @@ private sealed interface Loaded {
 }
 
 /**
- * The receipt behind an expense: from the gallery for receipts read on this phone, or fetched from the old n8n
- * backend for older ones. Pinch to zoom; PDFs show every page.
+ * The receipt behind an expense: from the gallery. Receipts logged before this app, cleaned up or saved before a
+ * reinstall aren't there. Pinch to zoom; PDFs show every page.
  */
 @Composable
 fun ReceiptScreen(app: ExpenseApp, expense: Expense, onBack: () -> Unit) {
     val settings by app.settings.collectAsStateWithLifecycle()
     val missing = if (expense.hasReceipt) {
         "The receipt photo isn't on this phone. " + (if (settings.photoDays > 0) "Photos are deleted after ${settings.photoDays} days, " else "It may have been deleted, ") +
-            "or it was saved before the app was reinstalled (Receipts → Find older receipts). The expense and its split stay."
+            "or it was logged before this app, or saved before the app was reinstalled (Receipts → Find older receipts). The expense and its split stay."
     } else "No receipt file for this expense."
     ReceiptViewer(
         key = expense.fileId,

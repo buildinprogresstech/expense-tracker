@@ -91,18 +91,6 @@ fun SectionCard(title: String, action: (@Composable () -> Unit)? = null, content
     }
 }
 
-/** Transitional: retries the one-time import of the old history each time the app comes to the front, until it's done. */
-@Composable
-fun rememberRefresher(app: ExpenseApp): Pair<Boolean, () -> Unit> {
-    val loading by app.loading.collectAsStateWithLifecycle()
-    LifecycleResumeEffect(Unit) {
-        app.refreshQueueState()
-        app.refreshInBackground()
-        onPauseOrDispose { }
-    }
-    return loading to { app.refreshInBackground() }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -117,9 +105,10 @@ fun DashboardScreen(
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
     val queue by app.queueState.collectAsStateWithLifecycle()
-    val (loading, refresh) = rememberRefresher(app)
-    val refreshError by app.refreshError.collectAsStateWithLifecycle()
-    val imported by app.imported.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) {
+        app.refreshQueueState()
+        onPauseOrDispose { }
+    }
     var month by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
     val ym = YearMonth.parse(month)
     var pie by rememberSaveable { mutableStateOf(false) }
@@ -146,14 +135,13 @@ fun DashboardScreen(
                     Column {
                         Text("Expenses", fontWeight = FontWeight.Bold)
                         Text(
-                            if (loading) "Importing…" else "${data.expenses.size} expenses",
+                            "${data.expenses.size} expenses",
                             fontSize = 12.sp, color = Muted,
                         )
                     }
                 },
                 actions = {
                     TextButton(onClick = { onOpenList(null, null) }) { Text("🔍", fontSize = 18.sp) }
-                    if (!imported) TextButton(onClick = refresh, enabled = !loading) { Text("↻", fontSize = 20.sp) }
                     TextButton(onClick = onReceipts) { Text("🧾", fontSize = 18.sp) }
                     TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
                 },
@@ -178,7 +166,6 @@ fun DashboardScreen(
             if (queue.pending > 0 || queue.failed > 0 || queue.lastError != null) {
                 item { StatusPill(queue, onRetry = { ReadWorker.enqueue(app) }) }
             }
-            refreshError?.let { e -> item { Text("Couldn't import the old data yet: $e", color = Red, fontSize = 13.sp) } }
             item { RecentScans(app, max = 4, onOpen = { s -> data.expenses.firstOrNull { it.fileId == s.fileId }?.let(onOpenExpense) }) }
 
             item {
@@ -219,7 +206,7 @@ fun DashboardScreen(
                 SectionCard("Expenses in ${ym.format(DateTimeFormatter.ofPattern("MMMM", Locale.CANADA))}", action = {
                     TextButton(onClick = { onOpenList(ym, null) }) { Text("See all ›") }
                 }) {
-                    if (monthExpenses.isEmpty()) Text(if (loading) "Loading…" else "Nothing logged this month.", color = Muted)
+                    if (monthExpenses.isEmpty()) Text("Nothing logged this month.", color = Muted)
                     monthExpenses.take(6).forEachIndexed { i, e ->
                         if (i > 0) HorizontalDivider(color = Color(0xFFEDEDED))
                         ExpenseRow(e, settings.currency) { onOpenExpense(e) }

@@ -30,7 +30,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Shared and picked files: only `content://` from other apps, checked by `core/ShareRules.kt` in `importUri`; shares arrive through `ShareActivity` (ADR 0008).
 - Split rows are `<fileId>~<category slug>`; a part isn't deleted alone; a currency change drops stored line items (ADR 0009).
 - Removing a category never changes stored expenses; "Other" can't be removed and new categories go above it (ADR 0010).
-- The n8n history was imported once; its receipt files were not kept; no expense data is written to n8n, and receipts from before this app are still fetched from it until the bridge is removed (ADR 0011).
+- The n8n history was imported once and its bridge is removed; its receipt files were not kept, so receipts from before this app show as "isn't on this phone" (ADR 0011).
 - Budgets are one monthly amount per category in the home currency, the same every month, edited in Settings → Budgets (`BudgetEditor`; rules `editBudgets` in `core/Budgets.kt`). There is no separate overall total, and removing a category deletes its budget. (ADR 0012)
 
 ## Layout
@@ -38,8 +38,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`),
   receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
-  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`), the old backend's data format and import
-  (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
 - `docs/adr/`: architecture decisions (index in its README).
@@ -105,7 +104,8 @@ when a committed schema file changes, which means the database changed without a
    (tried on a real phone with a Google account: connect and first backup work; restore on a real phone not yet tried)
 7. ~~Travel: foreign currencies converted to home (frankfurter.dev rates), the phone's time zone as a currency hint, split by share for foreign receipts~~
 8. ~~Tax region "Other region" with a name and its own rates~~ (name saved in meta, `TaxRegion.canadian` decides the Canadian prompt legend; tried on an emulator with `.maestro/other-region.yaml`)
-9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
+9. ~~Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)~~
+   (the app deletes `config.json`, `expenses.json` and `cacheDir/receipts` once on start)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)

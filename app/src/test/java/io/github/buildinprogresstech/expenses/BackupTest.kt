@@ -12,7 +12,6 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupExpense
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
-import io.github.buildinprogresstech.expenses.core.LegacyData
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.Tax
@@ -77,16 +76,11 @@ class BackupTest {
     @After
     fun tearDown() = dbs.forEach { it.close() }
 
-    /** A phone with something in every table: imported history, a split receipt with items, edited categories, settings. */
+    /** A phone with something in every table: old receipts, a split receipt with items, edited categories, settings. */
     private suspend fun fill(repo: ExpenseRepo) {
-        repo.importLegacy(LegacyData(
-            expenses = listOf(
-                CoreExpense("drive-1", day, "Hardware Barn", "Home Improvement", 120.0, paymentMethod = "Visa", description = "shelves", source = "drive", hasReceipt = true),
-                CoreExpense("", day.minusDays(40), "Old Row", "Dining", 9.5, source = "manual"),
-            ),
-            budgets = mapOf("Groceries" to 400.0, "Dining" to 150.25),
-            categories = listOf("Groceries", "Dining", "Shopping", "Home Improvement", "Other"),
-        ))
+        repo.addRead(CoreExpense("drive-1", day, "Hardware Barn", "Home Improvement", 120.0, paymentMethod = "Visa", description = "shelves", source = "drive", hasReceipt = true))
+        repo.addRead(CoreExpense("manual-old", day.minusDays(40), "Old Row", "Dining", 9.5, source = "manual"))
+        repo.saveBudgets(mapOf("Groceries" to "400", "Dining" to "150.25"))
         repo.saveSettings(AppSettings(regionId = "BC", currency = "CAD"))
         repo.editCategories(CategoryEdit.Add("Pets"))
         repo.markSetUp()
@@ -118,7 +112,6 @@ class BackupTest {
         assertEquals(phone.settings(), newPhone.settings())
         assertEquals(phone.receiptItems("app-1"), newPhone.receiptItems("app-1"))
         assertTrue(newPhone.isSetUp())
-        assertTrue(newPhone.isImported())   // so the old n8n history isn't copied in again
         assertEquals(setOf("app-1", "drive-1"), newPhone.kept())
     }
 
