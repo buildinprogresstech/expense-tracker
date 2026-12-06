@@ -1,0 +1,45 @@
+# Settings → Budgets: type amounts, save, see the total; a bad amount is refused and nothing changes; the dashboard
+# link says "Edit budgets" once budgets exist. Run on an emulator (clearState wipes the app).
+appId: io.github.buildinprogresstech.expenses
+---
+- launchApp:
+    clearState: true
+- tapOn: "Next"
+- tapOn: "Next"
+- tapOn: "Done"
+- assertVisible: "Set budgets"
+- tapOn: "Set budgets"
+- scrollUntilVisible:
+    element: "Monthly, in .*"
+- tapOn:
+    text: "No budget"
+    index: 0
+- inputText: "400"
+- hideKeyboard
+- tapOn:
+    text: "No budget"
+    index: 0
+- inputText: "150"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Save budgets"
+- tapOn: "Save budgets"
+- scrollUntilVisible:
+    element: "✓ Saved"
+- assertVisible: "Total: \\$550.00 a month"
+- tapOn: "150"
+- eraseText
+- inputText: "abc"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Save budgets"
+- tapOn: "Save budgets"
+- scrollUntilVisible:
+    element: ".*not a number.*"
+- assertVisible: "Total: \\$550.00 a month"
+- scrollUntilVisible:
+    direction: UP
+    element: "←"
+- tapOn: "←"
+- scrollUntilVisible:
+    element: "Edit budgets"

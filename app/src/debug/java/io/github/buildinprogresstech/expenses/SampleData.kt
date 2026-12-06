@@ -40,6 +40,10 @@ object SampleData {
 
     val spend: List<CategorySpend> = monthSpend(data, month, "CAD")
 
+    val categories = listOf("Groceries", "Dining", "Transport", "Home Improvement", "Shopping", "Other")
+    val budgetsState = BudgetsState(categories, data.budgets, "CAD")
+    val budgetsRefused = budgetsState.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+
     val queue = QueueState(pending = 2)
     val named = AppSettings(TaxRegions.CUSTOM, 0.1025, 0.0, "USD", customRegionName = "Washington, USA")
 }

@@ -1,6 +1,7 @@
 # Agent guide
 
-Rules and commands for AI coding agents (Claude Code, OpenCode, Copilot…) working in this repo.
+Rules and commands for AI coding agents (Claude Code, OpenCode, Copilot…) working in this repo. It holds lasting
+decisions as one-line rules; the reasons are in `docs/adr/`. Work in progress is kept outside the repo.
 
 ## Subagent Escalation Rules
 You are running as the fast primary executor. Delegate to the `pickle-rick-advisor` subagent BEFORE writing code when:
@@ -12,38 +13,36 @@ Do NOT call `pickle-rick-advisor` for standard CRUD, UI components, boilerplate,
 
 ## What this is
 
-An Android receipt and expense tracker (Kotlin + Jetpack Compose). The goal is a phone-only app:
-data in an on-device database, receipts read with the user's own Gemini API key, a daily backup file in
-the user's Google Drive (restore on a new phone). Distributed as signed APKs on GitHub Releases.
+An Android receipt and expense tracker (Kotlin + Jetpack Compose). It's phone only: no server and no account with us.
+Distributed as signed APKs on GitHub Releases.
 
-**Current state:** expenses, budgets, categories and receipts' line items live in a Room database on the
-phone (`Database.kt`, `ExpenseRepo` in `Expenses.kt`); save, delete and split go through `:core` and are written
-in one transaction. Scanned receipts are read on the phone with the user's own Gemini key (`ReceiptReader.kt`,
-`ReadWorker` in `Queue.kt`): the fields when scanned, line items on request; the photo or PDF is saved in
-the phone's gallery (`Pictures/Expenses`, PDFs in `Documents/Expenses`) as `receipt-<fileId>.jpg|pdf`. Receipt
-files are never backed up: `Photos.kt` has the `ReceiptStore` interface (`GalleryStore` on the phone,
-`FolderReceiptStore` in tests), the clean-up (`PhotoCleaner`, `PhotoCleanupWorker`: photos older than the
-`photoDays` setting, default 30, except kept ones; `core/ReceiptFiles.kt` decides which) and the Receipts screen
-is `ReceiptsUi.kt`. After a reinstall Android no longer counts old files as the app's: they're visible only with
-photo access or a picked folder, and deleting them needs Android's confirmation. The key is encrypted with an Android Keystore key (`KeystoreSecret` in `Gemini.kt`).
-Tax region (Canadian provinces and territories, or custom rates), currency and categories are settings in
-the database (`AppSettings` and `TaxRegions` in `core/Settings.kt`); new installs get a first-run setup
-(`SettingsUi.kt`). Backups: `core/Backup.kt` is the file format (gzipped JSON with its own version; no Gemini
-key, no receipt photos), its checks and the keep-7 rule; `Backups.kt` has `BackupRunner` (snapshot, upload,
-trim, restore in one transaction), the `BackupTarget` interface and the daily `BackupWorker`. The Google Drive
-target is written (`DriveBackupTarget.kt`, Drive REST with `drive.file`, tested against MockWebServer) connected through Google Play services' authorization API (`DriveAuth.kt`, no secret in the app; needs an Android OAuth client for the signing key's SHA-1). Settings → Backups (`BackupEditor` in `SettingsUi.kt`, also on the first-run welcome step) connects, backs up now, restores and disconnects. Transitional: on first run the old n8n backend's history is copied in once (`importLegacy`), and receipts logged
-before this app read them are still fetched from n8n to view or split (`Api.kt` / `Config.serverUrl`). Nothing
-is sent to n8n. `:core` holds the rules, covered by tests.
+## Lasting decisions
+
+Follow these. Read the ADR before changing code in its area; going against one needs a new ADR, agreed first (Rule 10).
+
+- Data lives on the phone in Room; save, delete and split are decided in `:core` and written in one transaction (ADR 0001).
+- Receipts are read with the user's own Gemini key, encrypted with an Android Keystore key and never backed up; Ontario's items prompt stays word for word (ADR 0002).
+- Receipt files stay in the gallery as `receipt-<fileId>.jpg|pdf`, are cleaned up after `photoDays` unless kept, and are never backed up; handle files from before a reinstall (ADR 0003).
+- Backups are `core/Backup.kt`'s versioned gzipped JSON on the user's Drive (`drive.file`), 7 kept; no key, no receipt files, no rate cache; restore is one transaction (ADR 0004).
+- Google sign-in uses Play services' authorization API with no secret in the app; never change the applicationId or the release key (ADR 0005).
+- Foreign expenses keep their own amount and currency; totals use a home amount from frankfurter.dev, a typed rate or a typed statement amount (ADR 0006).
+- Tax region, currency and categories are settings; the time zone is the phone's (ADR 0007).
+- Shared and picked files: only `content://` from other apps, checked by `core/ShareRules.kt` in `importUri`; shares arrive through `ShareActivity` (ADR 0008).
+- Split rows are `<fileId>~<category slug>`; a part isn't deleted alone; a currency change drops stored line items (ADR 0009).
+- Removing a category never changes stored expenses; "Other" can't be removed and new categories go above it (ADR 0010).
+- The n8n history was imported once; its receipt files were not kept; no expense data is written to n8n, and receipts from before this app are still fetched from it until the bridge is removed (ADR 0011).
+- Budgets are one monthly amount per category in the home currency, the same every month, edited in Settings → Budgets (`BudgetEditor`; rules `editBudgets` in `core/Budgets.kt`). There is no separate overall total, and removing a category deletes its budget. (ADR 0012)
 
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`),
-  receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
+  receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
   parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`), the old backend's data format and import
   (`LegacyImport.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
+- `docs/adr/`: architecture decisions (index in its README).
 
 ## Commands
 
@@ -92,10 +91,7 @@ when a committed schema file changes, which means the database changed without a
    phone's), categories. Pass them in as parameters in `core/`. Ontario's items prompt must stay word for word
    the n8n one (`items-prompt-ontario.txt`).
 9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`).
-
-## Lasting decisions
-
-- Foreign expenses keep their own amount and currency. Totals use a home amount from rates fetched from frankfurter.dev (blended central-bank reference rates, not ECB only; only currency codes and dates are sent), a rate the user typed, or a statement amount the user typed. The rates cache (`fx_rates`) is not backed up; backup format 2 carries each expense's home amount, rate and source.
+10. **Decisions have ADRs.** A new lasting decision gets an ADR in `docs/adr/` and a line in Lasting decisions, in the same commit. A change that goes against one needs a new ADR that supersedes it, agreed with the user first; never edit an accepted ADR except to mark it superseded.
 
 ## Roadmap
 
@@ -112,6 +108,7 @@ when a committed schema file changes, which means the database changed without a
 9. Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 released and installed on a phone; the workflow hasn't run on a second tag yet; R8 is off and there is no release smoke test)
+12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`). Left: synthetic JPY/THB/VND receipts, screenshot verification (needs step 5)
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.

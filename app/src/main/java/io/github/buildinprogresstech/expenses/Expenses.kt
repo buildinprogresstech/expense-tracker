@@ -26,6 +26,8 @@ import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.SplitPlan
 import io.github.buildinprogresstech.expenses.core.decideSave
+import io.github.buildinprogresstech.expenses.core.budgetsAfterCategoryEdit
+import io.github.buildinprogresstech.expenses.core.editBudgets
 import io.github.buildinprogresstech.expenses.core.editCategories
 import io.github.buildinprogresstech.expenses.core.normalized
 import io.github.buildinprogresstech.expenses.core.settingsFromMeta
@@ -113,10 +115,12 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     private val dao = db.dao()
 
     val data: Flow<ExpenseData> = combine(dao.observeExpenses(), dao.observeBudgets(), dao.observeCategories()) { rows, budgets, cats ->
+        val categories = cats.map { it.name }.ifEmpty { DEFAULT_CATEGORIES }
         ExpenseData(
             expenses = rows.map { Expense.of(it.toCore()) },
-            budgets = budgets.associate { it.category to it.amount },
-            categories = cats.map { it.name }.ifEmpty { DEFAULT_CATEGORIES },
+            // Budgets of categories not on the list (e.g. from an old backup) don't count, here or in the editor.
+            budgets = budgetsAfterCategoryEdit(categories, budgets.associate { it.category to it.amount }),
+            categories = categories,
         )
     }
 
@@ -198,6 +202,22 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun editCategories(edit: CategoryEdit): List<String> = db.withTransaction {
         val next = editCategories(categories(), edit).getOrElse { throw IOException(it.message) }
         dao.replaceCategories(next)
+        // A removed category's budget goes with it.
+        val stored = dao.budgets().associate { it.category to it.amount }
+        val gone = stored.keys - budgetsAfterCategoryEdit(next, stored).keys
+        if (gone.isNotEmpty()) dao.deleteBudgets(gone.toList())
+        next
+    }
+
+    /**
+     * Saves the budgets the user typed ([typed]: category -> text, only changed fields; :core's editBudgets decides).
+     * All or nothing, in one transaction. Throws with the reasons when any field is refused.
+     */
+    suspend fun saveBudgets(typed: Map<String, String>): Map<String, Double> = db.withTransaction {
+        val current = dao.budgets().associate { it.category to it.amount }
+        val next = editBudgets(categories(), current, typed, settings().currency).getOrElse { throw IOException(it.message) }
+        dao.clearBudgets()
+        dao.upsertBudgets(next.map { (c, a) -> BudgetRow(c, a) })
         next
     }
 

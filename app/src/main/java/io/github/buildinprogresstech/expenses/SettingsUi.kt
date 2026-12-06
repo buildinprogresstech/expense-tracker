@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -53,6 +54,8 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.FALLBACK_CATEGORY
 import io.github.buildinprogresstech.expenses.core.Tax
+import io.github.buildinprogresstech.expenses.core.budgetText
+import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.fxRateLine
 import io.github.buildinprogresstech.expenses.core.parseFxRate
 import io.github.buildinprogresstech.expenses.core.TaxRegion
@@ -64,7 +67,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** All settings on one screen: Gemini key, tax region, currency, categories and the old n8n backend. */
+/** All settings on one screen: Gemini key, tax region, currency, categories, budgets and the old n8n backend. */
 @Composable
 fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -78,6 +81,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Currency") { CurrencyEditor(app) }
             Section("Exchange rates") { FxEditor(app) }
             Section("Categories") { CategoryEditor(app) }
+            Section("Budgets") { BudgetEditor(app) }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Old n8n backend") { N8nEditor(app) }
@@ -477,6 +481,67 @@ fun CategoryEditor(app: ExpenseApp) {
         }) { Text("Add") }
     }
     Status(status)
+}
+
+/** What the budgets section shows: the list's categories, the saved budgets, and the last save's outcome. */
+data class BudgetsState(
+    val categories: List<String>,
+    val budgets: Map<String, Double>,
+    val currency: String,
+    val status: String? = null,
+    val busy: Boolean = false,
+    /** Counts successful saves: typed text starts over after each one. */
+    val saves: Int = 0,
+)
+
+/** Monthly budgets per category. A save refused for any field changes nothing and lists the reasons. */
+@Composable
+fun BudgetEditor(app: ExpenseApp) {
+    val scope = rememberCoroutineScope()
+    val data by app.data.collectAsStateWithLifecycle()
+    val settings by app.settings.collectAsStateWithLifecycle()
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var saves by remember { mutableIntStateOf(0) }
+    BudgetsContent(BudgetsState(data.categories, data.budgets, settings.currency, status, busy, saves)) { typed ->
+        busy = true
+        scope.launch {
+            val result = runCatching { app.saveBudgets(typed) }
+            result.exceptionOrNull()?.let { if (it is kotlin.coroutines.cancellation.CancellationException) throw it }
+            status = result.fold({ saves++; "✓ Saved" }, { "⚠ ${it.message}" })
+            busy = false
+        }
+    }
+}
+
+/** The budgets section without the app behind it, so it can be previewed. [onSave] gets the fields that changed. */
+@Composable
+fun BudgetsContent(state: BudgetsState, onSave: (Map<String, String>) -> Unit) {
+    fun saved(c: String) = budgetText(state.budgets.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value, state.currency)
+    // Only changed fields are kept; they start over after a successful save.
+    var typed by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
+    val changed = typed.filterKeys { it in state.categories }
+    val total = state.categories.sumOf { c -> state.budgets.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value ?: 0.0 }
+
+    Text("Monthly, in ${state.currency}. Leave blank for no budget.", fontSize = 12.sp, color = Muted)
+    state.categories.forEach { c ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
+            OutlinedTextField(
+                changed[c] ?: saved(c),
+                { text -> typed = if (text == saved(c)) typed - c else typed + (c to text) },
+                placeholder = { Text("No budget") }, singleLine = true,
+                modifier = Modifier.width(140.dp).testTag("budget-$c"),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            )
+        }
+    }
+    Text("Total: ${total.money()} a month", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Button(
+        enabled = changed.isNotEmpty() && !state.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo),
+        onClick = { onSave(changed) },
+    ) { Text("Save budgets") }
+    Status(state.status)
 }
 
 /** Transitional: the old n8n backend, to import its history once and to show receipts it still has. */

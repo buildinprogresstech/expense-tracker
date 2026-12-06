@@ -251,6 +251,9 @@ abstract class ExpenseDao {
     @Query("DELETE FROM budgets")
     abstract suspend fun clearBudgets()
 
+    @Query("DELETE FROM budgets WHERE category IN (:categories)")
+    abstract suspend fun deleteBudgets(categories: List<String>)
+
     /** Also removes every receipt_items row (foreign key, cascade). */
     @Query("DELETE FROM receipt_reads")
     abstract suspend fun clearReceiptReads()

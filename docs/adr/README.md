@@ -1,0 +1,30 @@
+# Architecture decisions
+
+Architecture decisions for this app. [AGENTS.md](../../AGENTS.md) lists each as a one-line rule; the ADR holds the
+reasons. Agree a change with the maintainer before writing an ADR that supersedes one. Accepted ADRs are never edited,
+except to set "Superseded by NNNN".
+
+ADRs 0001–0011 were written after the fact (2026-12-05), from the code, the commits and the plans the decisions came
+from. They say "Not recorded" where the alternatives weren't written down at the time.
+
+## Adding one
+
+Copy [0000-template.md](0000-template.md), take the next number, name the file `NNNN-kebab-case-title.md`, and in the
+same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
+
+## Index
+
+| Number | Title | Status |
+|---|---|---|
+| [0001](0001-phone-only-room-and-core.md) | Phone-only: data in Room on the device, rules in `:core` | Accepted |
+| [0002](0002-gemini-key-in-keystore.md) | Receipts read with the user's own Gemini key, kept in the Android Keystore | Accepted |
+| [0003](0003-receipt-files-in-gallery.md) | Receipt files live in the gallery and are never backed up | Accepted |
+| [0004](0004-backups-on-drive.md) | Backups: own gzipped JSON format on the user's Drive, 7 kept | Accepted |
+| [0005](0005-google-sign-in-no-secret.md) | Google sign-in through Play services' authorization API, no secret in the app | Accepted |
+| [0006](0006-foreign-expenses-home-amount.md) | Foreign expenses keep their own amount and currency; totals use a home amount | Accepted |
+| [0007](0007-region-values-are-settings.md) | Region-specific values are settings, not constants | Accepted |
+| [0008](0008-shares-content-uris-only.md) | Shares only accept `content://` from other apps | Accepted |
+| [0009](0009-split-receipt-rows.md) | Split receipts are extra rows with id `<fileId>~<category slug>` | Accepted |
+| [0010](0010-category-rules.md) | Category rules | Accepted |
+| [0011](0011-n8n-history-imported-once.md) | The old n8n history was imported once; receipt files from that time were not kept | Accepted |
+| [0012](0012-monthly-budgets-per-category.md) | Monthly budgets: one amount per category, edited in Settings | Accepted |

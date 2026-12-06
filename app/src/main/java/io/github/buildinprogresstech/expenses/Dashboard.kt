@@ -201,7 +201,10 @@ fun DashboardScreen(
                         SegmentedButton(selected = pie, onClick = { pie = true }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("Pie", fontSize = 12.sp) }
                     }
                 }) {
-                    if (pie) CategoryPie(spend) { onOpenList(ym, it) } else BudgetBars(spend) { onOpenList(ym, it) }
+                    if (pie) CategoryPie(spend) { onOpenList(ym, it) } else {
+                        BudgetBars(spend) { onOpenList(ym, it) }
+                        TextButton(onClick = onSettings) { Text(if (data.budgets.isEmpty()) "Set budgets" else "Edit budgets", fontSize = 13.sp) }
+                    }
                 }
             }
 

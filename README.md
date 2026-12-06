@@ -23,10 +23,10 @@ Requirements: JDK 21 and the Android SDK.
 
 | Module | What |
 |---|---|
-| `core/` | Pure Kotlin rules: split and tax maths, save/delete checks, settings and tax regions, backup format, receipt files and clean-up, receipt dates, Gemini requests and parsing, the old backend's import. Unit tested. |
+| `core/` | Pure Kotlin rules: split and tax maths, save/delete checks, settings and tax regions, exchange rates, backup format, receipt files and clean-up, receipt dates, share URI checks, Gemini requests and parsing, the old backend's import. Unit tested. |
 | `app/` | The Android app (Jetpack Compose). |
 
-Contributors and AI agents: see [AGENTS.md](AGENTS.md).
+Contributors and AI agents: see [AGENTS.md](AGENTS.md). Design decisions: [docs/adr](docs/adr/).
 
 ## License
 

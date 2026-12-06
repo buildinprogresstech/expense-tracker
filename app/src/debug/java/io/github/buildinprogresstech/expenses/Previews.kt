@@ -29,6 +29,8 @@ object Gallery {
         "region-other" to { RegionContent(SampleData.named, null, {}) {} },
         "fx-default" to { FxContent(AppSettings(), listOf("JPY", "VND"), 2, null, {}) {} },
         "fx-typed" to { FxContent(AppSettings(fxAuto = false, fxManual = mapOf("VND" to 0.000054)), listOf("JPY", "VND"), 0, null, {}) {} },
+        "budget-editor" to { Column { BudgetsContent(SampleData.budgetsState) {} } },
+        "budget-editor-refused" to { Column { BudgetsContent(SampleData.budgetsRefused) {} } },
         "region-error" to { RegionContent(SampleData.named, "⚠ The reduced rate can't be more than the full rate", {}) {} },
     )
 }
@@ -43,5 +45,7 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Expense rows", showBackground = true) @Composable fun RowsPreview() = Framed(Gallery.items[4].second)
 @Preview(name = "Status: reading", showBackground = true) @Composable fun StatusPreview() = Framed(Gallery.items[5].second)
 @Preview(name = "Exchange rates", showBackground = true) @Composable fun FxPreview() = Framed(Gallery.items.first { it.first == "fx-default" }.second)
+@Preview(name = "Budget editor", showBackground = true) @Composable fun BudgetEditorPreview() = Framed(Gallery.items.first { it.first == "budget-editor" }.second)
+@Preview(name = "Budget editor: refused", showBackground = true) @Composable fun BudgetEditorRefusedPreview() = Framed(Gallery.items.first { it.first == "budget-editor-refused" }.second)
 @Preview(name = "Region: other", showBackground = true) @Composable fun RegionOtherPreview() = Framed(Gallery.items[8].second)
 @Preview(name = "Region: error", showBackground = true) @Composable fun RegionErrorPreview() = Framed(Gallery.items[9].second)

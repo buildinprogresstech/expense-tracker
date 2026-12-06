@@ -251,6 +251,9 @@ class ExpenseApp : Application(), Configuration.Provider {
     /** Adds, removes or moves a category; throws with the reason it was refused. */
     suspend fun editCategories(edit: CategoryEdit) = withContext(Dispatchers.IO) { expenses.editCategories(edit) }
 
+    /** Saves typed budgets (category -> text, changed fields only); throws with the reasons they were refused. */
+    suspend fun saveBudgets(typed: Map<String, String>) = withContext(Dispatchers.IO) { expenses.saveBudgets(typed) }
+
     /** Ends first-run setup and starts reading any receipts already waiting. */
     suspend fun finishSetup() {
         withContext(Dispatchers.IO) { expenses.markSetUp() }
