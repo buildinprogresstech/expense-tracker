@@ -22,6 +22,8 @@ import io.github.buildinprogresstech.expenses.core.newestBackup
 import io.github.buildinprogresstech.expenses.core.summary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.Instant
@@ -49,7 +51,14 @@ sealed interface BackupOutcome {
 }
 
 /** The last backup as recorded on this phone (meta backup.*), for Settings. */
-data class BackupStatus(val lastOkAt: Instant?, val lastName: String?, val lastError: String?, val lastErrorAt: Instant?)
+data class BackupStatus(
+    val lastOkAt: Instant?,
+    val lastName: String?,
+    val lastError: String?,
+    val lastErrorAt: Instant?,
+    /** The last attempt needed a new Google sign-in and no backup has worked since. */
+    val needsSignIn: Boolean = false,
+)
 
 /**
  * Makes and restores backups: a snapshot of the database ([ExpenseRepo.snapshot]) in :core's file format, uploaded to
@@ -61,11 +70,11 @@ class BackupRunner(
     private val clock: () -> Instant = { Instant.now() },
 ) {
     /** One backup. Throws (IOException for network/Drive problems) after recording the error. */
-    suspend fun backUp(): BackupOutcome {
-        val t = target() ?: return BackupOutcome.NotSetUp
-        if (!shouldBackUp(repo.isSetUp())) return BackupOutcome.PhoneEmpty
-        return recordErrors {
-            val now = clock()
+    suspend fun backUp(): BackupOutcome = runLock.withLock {
+        val t = target() ?: return@withLock BackupOutcome.NotSetUp
+        if (!shouldBackUp(repo.isSetUp())) return@withLock BackupOutcome.PhoneEmpty
+        val now = clock()
+        recordErrors(now) {
             val bytes = encodeBackup(repo.snapshot(now))
             // Never upload a file that couldn't be restored.
             decodeBackup(bytes).getOrElse { throw IllegalStateException("The backup made on this phone doesn't read back: ${it.message}") }
@@ -89,24 +98,41 @@ class BackupRunner(
     }
 
     /** Replaces everything on this phone with the backup [name]. A bad file changes nothing and throws IOException. */
-    suspend fun restore(name: String): BackupSummary {
+    suspend fun restore(name: String): BackupSummary = runLock.withLock {
         val t = target() ?: throw IOException("Backups aren't set up")
         val b = read(t, name)
         repo.restore(b)
-        return b.summary()
+        b.summary()
     }
 
     private suspend fun read(t: BackupTarget, name: String) =
         decodeBackup(t.download(name)).getOrElse { throw IOException(it.message, it) }
 
-    suspend fun status(): BackupStatus = BackupStatus(
-        repo.meta(LAST_OK_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() },
-        repo.meta(LAST_NAME),
-        repo.meta(LAST_ERROR)?.takeIf { it.isNotEmpty() },
-        repo.meta(LAST_ERROR_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() },
-    )
+    suspend fun status(): BackupStatus {
+        val ok = repo.meta(LAST_OK_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val needsAt = repo.meta(NEEDS_SIGN_IN_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        return BackupStatus(
+            ok,
+            repo.meta(LAST_NAME),
+            repo.meta(LAST_ERROR)?.takeIf { it.isNotEmpty() },
+            repo.meta(LAST_ERROR_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() },
+            // Stamped with when the failed attempt started, so a success that started later wins over a late failure.
+            needsSignIn = needsAt != null && (ok == null || needsAt > ok),
+        )
+    }
 
-    private suspend fun <T> recordErrors(block: suspend () -> T): T = try {
+    /** Forgets the last error and any "sign in again" (when Drive is disconnected, so a new connection starts clean). */
+    suspend fun clearProblems() = runLock.withLock {
+        repo.setMeta(LAST_ERROR, "")
+        repo.setMeta(LAST_ERROR_AT, "")
+        repo.setMeta(NEEDS_SIGN_IN_AT, "")
+    }
+
+    /** The user signed in again: forget "sign in again" until a new attempt says so. */
+    suspend fun clearSignInNeeded() = repo.setMeta(NEEDS_SIGN_IN_AT, "")
+
+    /** [startedAt] is when this attempt began. */
+    private suspend fun <T> recordErrors(startedAt: Instant, block: suspend () -> T): T = try {
         block()
     } catch (e: CancellationException) {
         throw e
@@ -114,15 +140,20 @@ class BackupRunner(
         runCatching {
             repo.setMeta(LAST_ERROR, e.message ?: e.javaClass.simpleName)
             repo.setMeta(LAST_ERROR_AT, clock().toString())
+            if (e.needsSignIn) repo.setMeta(NEEDS_SIGN_IN_AT, startedAt.toString())
         }
         throw e
     }
+
+    /** The daily job and "Back up now" share one process: only one backup or restore at a time. */
+    private val runLock = Mutex()
 
     companion object {
         const val LAST_OK_AT = "${BACKUP_META_PREFIX}last_ok_at"
         const val LAST_NAME = "${BACKUP_META_PREFIX}last_name"
         const val LAST_ERROR = "${BACKUP_META_PREFIX}last_error"
         const val LAST_ERROR_AT = "${BACKUP_META_PREFIX}last_error_at"
+        const val NEEDS_SIGN_IN_AT = "${BACKUP_META_PREFIX}needs_sign_in_at"
     }
 }
 
@@ -136,7 +167,8 @@ suspend fun runBackup(runner: BackupRunner, attempt: Int): ListenableWorker.Resu
 } catch (e: CancellationException) {
     throw e
 } catch (e: IOException) {
-    if (attempt + 1 < BackupWorker.MAX_TRIES) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
+    // Sign-in trouble can't be retried away: the user has to sign in on screen. The daily job stays scheduled in case it clears up.
+    if (!e.needsSignIn && attempt + 1 < BackupWorker.MAX_TRIES) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
 } catch (e: Exception) {
     ListenableWorker.Result.failure()
 }

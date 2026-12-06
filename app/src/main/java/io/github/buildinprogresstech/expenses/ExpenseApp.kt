@@ -148,12 +148,19 @@ class ExpenseApp : Application(), Configuration.Provider {
     fun disconnectDrive() {
         drivePrefs.edit().putBoolean("connected", false).apply()
         disconnectBackups()
+        // A new connection starts without the old error or "sign in again".
+        scope.launch(Dispatchers.IO) { runCatching { backups.clearProblems() } }
     }
 
-    /** Replaces this phone's data with a backup; a restored backup also counts as set up when it was. */
-    suspend fun restoreBackup(name: String) = withContext(Dispatchers.IO) {
+    /**
+     * Replaces this phone's data with a backup; a restored backup also counts as set up when it was. First-run setup
+     * passes [keepSetup] so the setup screen stays up (to ask for the Gemini key, which isn't in backups) until it
+     * calls [finishSetup]. (If the app is closed before that, the restored backup already says setup is done, so the next
+     * start opens the dashboard without a key; the key can be added in Settings.)
+     */
+    suspend fun restoreBackup(name: String, keepSetup: Boolean = false) = withContext(Dispatchers.IO) {
         val summary = backups.restore(name)
-        _setUp.value = expenses.isSetUp() || _setUp.value == true
+        if (!keepSetup) _setUp.value = expenses.isSetUp() || _setUp.value == true
         // The waiting-count watcher only fires when the count changes; a restore can bring back the same number.
         runCatching { expenses.fillRates(null) }
         FxWorker.enqueue(this@ExpenseApp)

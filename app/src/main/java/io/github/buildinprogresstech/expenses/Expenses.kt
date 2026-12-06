@@ -222,7 +222,8 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     /** True once first-run setup was finished (or skipped). */
     suspend fun isSetUp(): Boolean = dao.meta(META_SET_UP) != null
 
-    suspend fun markSetUp() = dao.setMeta(MetaRow(META_SET_UP, Instant.now().toString()))
+    /** Keeps the time already there (a restored backup brings its own). */
+    suspend fun markSetUp() { if (dao.meta(META_SET_UP) == null) dao.setMeta(MetaRow(META_SET_UP, Instant.now().toString())) }
 
     /** Everything a backup holds, read in one transaction so it's a consistent picture. */
     suspend fun snapshot(at: Instant): Backup = db.withTransaction {

@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,12 +95,21 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
 @Composable
 fun SetupScreen(app: ExpenseApp) {
     val scope = rememberCoroutineScope()
-    var step by remember { mutableIntStateOf(0) }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    // A backup was restored here: everything but the Gemini key came back, so only that is asked for.
+    var restored by rememberSaveable { mutableStateOf(false) }
     val steps = 3
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Step ${step + 1} of $steps", fontSize = 13.sp, color = Muted)
-            when (step) {
+            if (!restored) Text("Step ${step + 1} of $steps", fontSize = 13.sp, color = Muted)
+            if (restored) {
+                Text("Backup restored", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("Your expenses, budgets, categories and settings are back. Your Gemini key isn't kept in backups, so add it again to read new receipts.", fontSize = 15.sp)
+                Section("Your Gemini API key") {
+                    Text("Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
+                    GeminiKeyEditor(app)
+                }
+            } else when (step) {
                 0 -> {
                     Text("Welcome", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Text("Photograph a receipt and it's read for you: merchant, date, amount and category. Everything stays on this phone.", fontSize = 15.sp)
@@ -110,7 +120,12 @@ fun SetupScreen(app: ExpenseApp) {
                     }
                     Section("New phone? Restore your backup") {
                         Text("Connect Google Drive to bring back your expenses from the latest backup.", fontSize = 13.sp, color = Muted)
-                        BackupEditor(app)
+                        BackupEditor(app, firstRun = true, onRestored = {
+                            // A key typed earlier in this setup is still there: nothing more to ask.
+                            scope.launch {
+                                if (withContext(Dispatchers.IO) { app.geminiKey.get() } != null) app.finishSetup() else restored = true
+                            }
+                        })
                     }
                 }
                 1 -> {
@@ -131,12 +146,12 @@ fun SetupScreen(app: ExpenseApp) {
             }
         }
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step > 0) TextButton(onClick = { step-- }) { Text("Back") }
+            if (step > 0 && !restored) TextButton(onClick = { step-- }) { Text("Back") }
             Spacer(Modifier.weight(1f))
             Button(
-                onClick = { if (step < steps - 1) step++ else scope.launch { app.finishSetup() } },
+                onClick = { if (!restored && step < steps - 1) step++ else scope.launch { app.finishSetup() } },
                 colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-            ) { Text(if (step < steps - 1) "Next" else "Done") }
+            ) { Text(if (!restored && step < steps - 1) "Next" else "Done") }
         }
     }
 }
@@ -550,16 +565,18 @@ private val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy H
  * everything on this phone after a confirmation.
  */
 @Composable
-fun BackupEditor(app: ExpenseApp) {
+fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var connected by remember { mutableStateOf(app.driveConnected) }
     var status by remember { mutableStateOf<String?>(null) }
     var last by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var signInNeeded by remember { mutableStateOf(false) }
     var restore by remember { mutableStateOf<Pair<String, io.github.buildinprogresstech.expenses.core.BackupSummary>?>(null) }
 
     suspend fun refreshLast() {
         val s = withContext(Dispatchers.IO) { app.backups.status() }
+        signInNeeded = s.needsSignIn || signInNeeded   // a restore can also find it out; connected() resets it
         last = when {
             s.lastError != null -> "⚠ Last backup failed: ${s.lastError}"
             s.lastOkAt != null -> "Last backup: ${WHEN.format(s.lastOkAt)}"
@@ -582,42 +599,56 @@ fun BackupEditor(app: ExpenseApp) {
         refreshLast(); busy = false
     }
 
+    /** Signed in (first time or again): remember it, forget the old problem and back up right away. */
     fun connected() {
-        app.connectDrive(); connected = true
-        backUpNow()
+        app.connectDrive(); connected = true; signInNeeded = false
+        app.scope.launch {
+            // Signing in worked: an old "sign in again" mustn't come back if this backup fails for another reason.
+            withContext(Dispatchers.IO) { runCatching { app.backups.clearSignInNeeded() } }
+            backUpNow()
+        }
     }
 
+    val cancelled = "✗ Google sign-in was cancelled."
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        busy = false
+        if (result.resultCode != android.app.Activity.RESULT_OK) { status = cancelled; return@rememberLauncherForActivityResult }
         runCatching { app.driveTokens.fromIntent(result.data) }
             .onSuccess { if (app.driveTokens.granted(it)) connected() else status = "✗ Google Drive access wasn't granted. Tick the Drive permission and try again." }
-            .onFailure { status = "✗ Not connected (${it.message ?: "cancelled"})" }
+            .onFailure {
+                status = if ((it as? com.google.android.gms.common.api.ApiException)?.statusCode == com.google.android.gms.common.api.CommonStatusCodes.CANCELED) cancelled
+                else "✗ Not connected (${it.message ?: "cancelled"})"
+            }
+    }
+
+    /** Asks Google for the Drive permission: a consent screen when needed, otherwise connected at once. */
+    fun signIn() {
+        busy = true; status = "Opening Google sign-in…"
+        scope.launch {
+            runCatching { app.driveTokens.forgetToken(); app.driveTokens.authorize() }.fold(
+                { r ->
+                    val pending = r.pendingIntent
+                    if (r.hasResolution() && pending != null) { status = null; consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
+                    else if (app.driveTokens.granted(r)) connected()
+                    else status = "✗ Google Drive access wasn't granted. Tick the Drive permission and try again."
+                },
+                { status = "✗ ${it.message ?: "Couldn't start Google sign-in"}" },
+            )
+            busy = false
+        }
     }
 
     androidx.compose.runtime.LaunchedEffect(connected) { if (connected) refreshLast() }
 
     if (!connected) {
         Text("Keeps a daily copy of your expenses, budgets and categories in a folder of your Google Drive. The app can only see that folder. Receipt photos aren't backed up.", fontSize = 13.sp, color = Muted)
-        Button(
-            enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-            onClick = {
-                busy = true; status = "Opening Google sign-in…"
-                scope.launch {
-                    runCatching { app.driveTokens.authorize() }.fold(
-                        { r ->
-                            val pending = r.pendingIntent
-                            if (r.hasResolution() && pending != null) { status = null; consent.launch(IntentSenderRequest.Builder(pending.intentSender).build()) }
-                            else if (app.driveTokens.granted(r)) connected()
-                            else status = "✗ Google Drive access wasn't granted. Tick the Drive permission and try again."
-                        },
-                        { status = "✗ ${it.message ?: "Couldn't start Google sign-in"}" },
-                    )
-                    busy = false
-                }
-            },
-        ) { Text("Connect Google Drive") }
+        Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { signIn() }) { Text("Connect Google Drive") }
     } else {
         Text("Connected. A backup is made daily on Wi-Fi or mobile data; the 7 newest are kept.", fontSize = 13.sp, color = Muted)
-        last?.let { Status(it) }
+        if (signInNeeded) {
+            Text("⚠ Google needs you to sign in again before backups can continue.", fontSize = 13.sp, color = Red)
+            Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { signIn() }) { Text("Reconnect") }
+        } else last?.let { Status(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { backUpNow() }) { Text("Back up now") }
             OutlinedButton(enabled = !busy, onClick = {
@@ -625,7 +656,7 @@ fun BackupEditor(app: ExpenseApp) {
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { app.backups.newest() } }.fold(
                         { n -> if (n == null) status = "No backup found in Google Drive yet." else { status = null; restore = n } },
-                        { status = "✗ ${it.message ?: it.javaClass.simpleName}" },
+                        { if (it.needsSignIn) signInNeeded = true; status = "✗ ${it.message ?: it.javaClass.simpleName}" },
                     )
                     busy = false
                 }
@@ -652,8 +683,9 @@ fun BackupEditor(app: ExpenseApp) {
                 TextButton(onClick = {
                     restore = null; busy = true; status = "Restoring…"
                     app.scope.launch {
-                        status = runCatching { app.restoreBackup(name) }.fold(
-                            { "✓ Restored ${it.expenses} expenses" }, { "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
+                        status = runCatching { app.restoreBackup(name, keepSetup = firstRun) }.fold(
+                            { if (firstRun) onRestored(); "✓ Restored ${it.expenses} expenses" },
+                            { if (it.needsSignIn) signInNeeded = true; "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
                         )
                         refreshLast(); busy = false
                     }

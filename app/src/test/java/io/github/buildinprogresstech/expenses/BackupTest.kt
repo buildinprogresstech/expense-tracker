@@ -18,6 +18,8 @@ import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.backupFileName
 import io.github.buildinprogresstech.expenses.core.decodeBackup
 import io.github.buildinprogresstech.expenses.core.encodeBackup
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -41,10 +43,20 @@ class FakeTarget : BackupTarget {
     var failUpload = false
     var failDelete = false
     var failList = false
+    var signInNeeded = false
+    /** When set, uploads and downloads wait for it, to let tests overlap two runs. */
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var inFlight = 0
+    var maxInFlight = 0
+
+    private suspend fun <T> tracked(block: suspend () -> T): T {
+        inFlight++; maxInFlight = maxOf(maxInFlight, inFlight)
+        try { gate?.await(); return block() } finally { inFlight-- }
+    }
 
     override suspend fun list(): List<String> { if (failList) throw IOException("offline"); return files.keys.toList() }
-    override suspend fun upload(name: String, bytes: ByteArray) { if (failUpload) throw IOException("Drive is full"); files[name] = bytes }
-    override suspend fun download(name: String): ByteArray = files[name] ?: throw IOException("no such file: $name")
+    override suspend fun upload(name: String, bytes: ByteArray) = tracked { if (signInNeeded) throw DriveSignInNeeded("Google Drive needs you to sign in again"); if (failUpload) throw IOException("Drive is full"); files[name] = bytes }
+    override suspend fun download(name: String): ByteArray = tracked { files[name] ?: throw IOException("no such file: $name") }
     override suspend fun delete(name: String) { if (failDelete) throw IOException("offline"); files.remove(name) }
 }
 
@@ -318,6 +330,80 @@ class BackupTest {
         (0 until BackupWorker.MAX_TRIES - 1).forEach { assertEquals(ListenableWorker.Result.retry(), runBackup(r, it)) }
         assertEquals(ListenableWorker.Result.failure(), runBackup(r, BackupWorker.MAX_TRIES - 1))
         assertEquals(ListenableWorker.Result.success(), runBackup(runner(phone, target = null), 0))
+    }
+
+    @Test
+    fun theJobDoesNotRetryWhenTheUserMustSignInAgain() = runTest {
+        fill(phone)
+        drive.signInNeeded = true
+        assertEquals(ListenableWorker.Result.failure(), runBackup(runner(phone), 0))
+    }
+
+    // --- signing in again ---
+
+    @Test
+    fun aFailedSignInIsRememberedUntilALaterBackupWorks() = runTest {
+        fill(phone)
+        drive.signInNeeded = true
+        try { runner(phone).backUp(); org.junit.Assert.fail() } catch (e: DriveSignInNeeded) {}
+        assertTrue(runner(phone).status().needsSignIn)
+        // an ordinary network failure doesn't ask for a sign-in
+        val other = newRepo(); fill(other)
+        drive.signInNeeded = false; drive.failUpload = true
+        try { runner(other).backUp(); org.junit.Assert.fail() } catch (e: IOException) {}
+        assertFalse(runner(other).status().needsSignIn)
+
+        drive.failUpload = false
+        now = now.plusSeconds(60)
+        runner(phone).backUp()
+        assertFalse(runner(phone).status().needsSignIn)
+    }
+
+    @Test
+    fun aLateFailureFromAnOlderAttemptDoesNotHideANewerSuccess() = runTest {
+        fill(phone)
+        val started = now
+        now = now.plusSeconds(60)
+        runner(phone).backUp()                      // the newer attempt worked
+        phone.setMeta(BackupRunner.NEEDS_SIGN_IN_AT, started.toString())   // the older one reports its failure afterwards
+        assertFalse(runner(phone).status().needsSignIn)
+    }
+
+    @Test
+    fun disconnectingForgetsTheOldProblem() = runTest {
+        fill(phone)
+        drive.signInNeeded = true
+        try { runner(phone).backUp() } catch (e: IOException) {}
+        runner(phone).clearProblems()
+        val s = runner(phone).status()
+        assertFalse(s.needsSignIn); assertNull(s.lastError); assertNull(s.lastErrorAt)
+    }
+
+    @Test
+    fun restoreAndBackUpTakeTurns() = runTest {
+        fill(phone)
+        val r = runner(phone)
+        r.backUp()
+        val name = drive.files.keys.single()
+        drive.gate = kotlinx.coroutines.CompletableDeferred()
+        val both = listOf(async { r.restore(name) }, async { r.backUp() })
+        // Let the second one get as far as it can (real time: the database runs on its own threads), then release both.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { kotlinx.coroutines.delay(300) }
+        drive.gate!!.complete(Unit)
+        both.awaitAll()
+        assertEquals(1, drive.maxInFlight)
+    }
+
+    @Test
+    fun aSignInRefusalIsNotRetriedEvenWhenWrapped() = runTest {
+        val wrapped = object : BackupTarget {
+            override suspend fun list() = emptyList<String>()
+            override suspend fun upload(name: String, bytes: ByteArray) { throw IOException("upload failed", DriveSignInNeeded("sign in")) }
+            override suspend fun download(name: String) = ByteArray(0)
+            override suspend fun delete(name: String) {}
+        }
+        fill(phone)
+        assertEquals(ListenableWorker.Result.failure(), runBackup(runner(phone, wrapped), 0))
     }
 
     @Test

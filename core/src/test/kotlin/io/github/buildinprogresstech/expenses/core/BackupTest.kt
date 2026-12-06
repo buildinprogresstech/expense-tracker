@@ -128,6 +128,7 @@ class BackupTest {
         assertTrue(isBackedUpMeta(AppSettings.KEY_CURRENCY))
         assertTrue(isBackedUpMeta("legacy_imported_at"))
         assertTrue(!isBackedUpMeta("backup.last_ok_at"))
+        assertTrue(!isBackedUpMeta("backup.needs_sign_in_at"))
     }
 
     @Test

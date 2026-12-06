@@ -8,6 +8,7 @@ import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -59,6 +60,23 @@ class DriveBackupTargetTest {
     }
 
     @Test
+    fun anUploadRefusedWithA401IsSentAgainWithTheNewTokenAndTheSameBytes() = runTest {
+        val tokens = Tokens()
+        val t = DriveBackupTarget(tokens, baseUrl = server.url("/").toString())
+        server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
+        server.enqueue(json("""{"error":{"code":401,"message":"x"}}""", 401))
+        server.enqueue(json("""{"id":"x"}"""))
+        t.upload("b4.json.gz", byteArrayOf(9, 8, 7))
+        server.takeRequest()
+        val first = server.takeRequest()
+        val second = server.takeRequest()
+        assertEquals("Bearer tok2", first.headers["Authorization"])
+        assertEquals("Bearer tok3", second.headers["Authorization"])
+        assertEquals(first.body!!.utf8(), second.body!!.utf8())
+        assertEquals(listOf("tok2"), tokens.invalidated)   // tok1 went to the folder lookup
+    }
+
+    @Test
     fun uploadPutsTheBytesInTheFolder() = runTest {
         server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
         server.enqueue(json("""{"id":"x"}"""))
@@ -104,10 +122,60 @@ class DriveBackupTargetTest {
 
     @Test
     fun driveErrorsBecomeIoErrorsWithGoogleMessage() = runTest {
-        server.enqueue(json("""{"error":{"code":401,"message":"Invalid Credentials"}}""", 401))
+        server.enqueue(json("""{"error":{"code":500,"message":"Backend Error"}}""", 500))
         try { target.list(); fail() } catch (e: IOException) {
-            assertTrue(e.message!!.contains("401")); assertTrue(e.message!!.contains("Invalid Credentials"))
+            assertTrue(e.message!!.contains("500")); assertTrue(e.message!!.contains("Backend Error"))
+            assertFalse(e is DriveSignInNeeded)
         }
+    }
+
+    /** Hands out "tok1", "tok2"... and remembers which ones it was told were dead. */
+    private class Tokens : DriveTokens {
+        var issued = 0
+        val invalidated = mutableListOf<String>()
+        override suspend fun token() = "tok${++issued}"
+        override suspend fun invalidate(token: String) { invalidated += token }
+    }
+
+    @Test
+    fun aRefusedTokenIsInvalidatedAndTheCallTriedOnceMoreWithANewOne() = runTest {
+        val tokens = Tokens()
+        val t = DriveBackupTarget(tokens, baseUrl = server.url("/").toString())
+        server.enqueue(json("""{"error":{"code":401,"message":"Invalid Credentials"}}""", 401))
+        server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
+        server.enqueue(json("""{"files":[{"id":"a","name":"b1.json.gz"}]}"""))
+        assertEquals(listOf("b1.json.gz"), t.list())
+        assertEquals(listOf("tok1"), tokens.invalidated)
+        assertEquals("Bearer tok1", server.takeRequest().headers["Authorization"])
+        assertEquals("Bearer tok2", server.takeRequest().headers["Authorization"])
+    }
+
+    @Test
+    fun aSecondRefusalMeansTheUserMustSignInAgain() = runTest {
+        val t = DriveBackupTarget(Tokens(), baseUrl = server.url("/").toString())
+        repeat(2) { server.enqueue(json("""{"error":{"code":401,"message":"Invalid Credentials"}}""", 401)) }
+        try { t.list(); fail() } catch (e: DriveSignInNeeded) { assertTrue(e.needsSignIn) }
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun downloadsGetTheSameSecondChance() = runTest {
+        val tokens = Tokens()
+        val t = DriveBackupTarget(tokens, baseUrl = server.url("/").toString())
+        server.enqueue(json("""{"files":[{"id":"F1","name":"Expenses backups"}]}"""))
+        server.enqueue(json("""{"files":[{"id":"a","name":"b1.json.gz"}]}"""))
+        server.enqueue(json("""{"error":{"code":401,"message":"x"}}""", 401))
+        server.enqueue(MockResponse.Builder().code(200).body(okio.Buffer().write(byteArrayOf(5))).build())
+        assertArrayEquals(byteArrayOf(5), t.download("b1.json.gz"))
+        assertEquals(1, tokens.invalidated.size)
+    }
+
+    @Test
+    fun aMissingDrivePermissionMeansSignInAgainButAQuotaLimitDoesNot() = runTest {
+        server.enqueue(json("""{"error":{"code":403,"message":"Insufficient Permission","errors":[{"reason":"insufficientPermissions"}]}}""", 403))
+        try { target.list(); fail() } catch (e: DriveSignInNeeded) { assertTrue(e.message!!.contains("Insufficient Permission")) }
+        server.enqueue(json("""{"error":{"code":403,"message":"Rate Limit Exceeded","errors":[{"reason":"userRateLimitExceeded"}]}}""", 403))
+        try { target.list(); fail() } catch (e: IOException) { assertFalse(e is DriveSignInNeeded) }
     }
 
     @Test

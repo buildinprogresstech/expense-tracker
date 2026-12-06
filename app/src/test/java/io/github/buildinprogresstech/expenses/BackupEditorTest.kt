@@ -144,4 +144,39 @@ class BackupEditorTest {
         eventually { compose.onNodeWithText("Connect Google Drive").assertExists() }
         assertEquals(false, app.driveConnected)
     }
+
+    @Test
+    fun aBackupThatNeedsANewSignInOffersReconnect() {
+        val target = FakeTarget().apply { signInNeeded = true }
+        val app = connectedApp(target)
+        compose.setContent { BackupEditor(app) }
+
+        compose.onNodeWithText("Back up now").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Reconnect").assertExists() }
+        compose.onNodeWithText("Google needs you to sign in again", substring = true).assertExists()
+    }
+
+    @Test
+    fun aFirstRunRestoreBringsTheDataBackButLeavesSetupOpenForTheKey() {
+        val target = FakeTarget()
+        val other = androidx.room.Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).build()
+        kotlinx.coroutines.runBlocking {
+            val repo = ExpenseRepo(other)
+            repo.addRead(exp("old-1", "Old Phone Shop"))
+            repo.markSetUp()
+            BackupRunner(repo, { target }).backUp()
+        }
+        other.close()
+        val app = connectedApp(target, setUp = false)
+        var restored = false
+        compose.setContent { BackupEditor(app, firstRun = true, onRestored = { restored = true }) }
+
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertExists() }
+        compose.onNodeWithText("Replace").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { assertEquals(true, restored) }
+
+        assertEquals(listOf("Old Phone Shop"), kotlinx.coroutines.runBlocking { app.expenses.data.first() }.expenses.map { it.merchant })
+        assertEquals(false, app.setUp.value == true)     // setup stays open until the Gemini key step is done
+    }
 }

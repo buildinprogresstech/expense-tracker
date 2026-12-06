@@ -19,13 +19,23 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** Gives a Google access token with the drive.file scope; throws IOException when the user must sign in again. */
+/** Gives a Google access token with the drive.file scope; throws [DriveSignInNeeded] when the user must sign in again. */
 fun interface DriveTokens {
     suspend fun token(): String
+
+    /** Drive refused [token] (401): forget it, so the next [token] isn't the same dead one. */
+    suspend fun invalidate(token: String) {}
 }
+
+/** Google Drive can't be used until the user signs in again on screen (Settings → Backups → Reconnect). */
+class DriveSignInNeeded(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** Whether this error, or what caused it, is [DriveSignInNeeded]. */
+val Throwable.needsSignIn: Boolean get() = generateSequence(this) { it.cause }.any { it is DriveSignInNeeded }
 
 /**
  * Backups in a folder of the user's Google Drive, over Drive's REST API with the narrow `drive.file` scope (the
@@ -49,14 +59,40 @@ class DriveBackupTarget(
 
     private fun api(path: String): HttpUrl.Builder = (baseUrl.trimEnd('/') + path).toHttpUrl().newBuilder()
 
-    private suspend fun call(request: Request.Builder): String = withContext(Dispatchers.IO) {
-        val r = request.header("Authorization", "Bearer ${tokens.token()}").build()
-        client.newCall(r).execute().use { resp ->
-            val text = resp.body.string()
-            if (!resp.isSuccessful) throw IOException("Google Drive said ${resp.code}: ${errorMessage(text)}")
-            text
+    private suspend fun call(request: Request.Builder): String = authed({ request }) { it.body.string() }
+
+    /**
+     * Sends the request with a token. A 401 means the token went bad (Play services caches them): it's invalidated
+     * and the request is tried once more with a new one; a second 401, or a 403 that says the Drive permission is
+     * missing, throws [DriveSignInNeeded]. [read] turns a successful response into the result.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T> authed(request: () -> Request.Builder, read: (Response) -> T): T = withContext(Dispatchers.IO) {
+        var token = tokens.token()
+        for (attempt in 0..1) {
+            val r = request().header("Authorization", "Bearer $token").build()
+            val got: Any? = client.newCall(r).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> read(resp)
+                    resp.code == 401 -> UNAUTHORIZED
+                    else -> {
+                        val text = resp.body.string()
+                        if (resp.code == 403 && permissionMissing(text)) throw DriveSignInNeeded("Google Drive access was lost: ${errorMessage(text)}")
+                        throw IOException("Google Drive said ${resp.code}: ${errorMessage(text)}")
+                    }
+                }
+            }
+            if (got !== UNAUTHORIZED) return@withContext got as T
+            if (attempt == 0) { tokens.invalidate(token); token = tokens.token() }
         }
+        throw DriveSignInNeeded("Google Drive refused the sign-in (401)")
     }
+
+    /** A 403 about the permission itself (unticked on the consent screen, or revoked), not about limits or quota. */
+    private fun permissionMissing(body: String): Boolean = runCatching {
+        json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("errors")?.jsonArray
+            ?.any { it.jsonObject["reason"]?.jsonPrimitive?.contentOrNull in PERMISSION_REASONS } == true
+    }.getOrDefault(false)
 
     private fun errorMessage(body: String): String = runCatching {
         json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
@@ -118,13 +154,9 @@ class DriveBackupTarget(
         call(Request.Builder().url(url).post(body))
     }
 
-    override suspend fun download(name: String): ByteArray = withContext(Dispatchers.IO) {
+    override suspend fun download(name: String): ByteArray {
         val url = api("/drive/v3/files/${idOf(name)}").addQueryParameter("alt", "media").build()
-        val r = Request.Builder().url(url).get().header("Authorization", "Bearer ${tokens.token()}").build()
-        client.newCall(r).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Google Drive said ${resp.code}: ${errorMessage(resp.body.string())}")
-            resp.body.bytes()
-        }
+        return authed({ Request.Builder().url(url).get() }) { it.body.bytes() }
     }
 
     override suspend fun delete(name: String) {
@@ -136,6 +168,8 @@ class DriveBackupTarget(
         const val FOLDER = "Expenses backups"
         const val SCOPE = "https://www.googleapis.com/auth/drive.file"
         private const val FOLDER_MIME = "application/vnd.google-apps.folder"
+        private val UNAUTHORIZED = Any()
+        private val PERMISSION_REASONS = setOf("insufficientPermissions", "authError")
         private val JSON = "application/json; charset=UTF-8".toMediaType()
     }
 }

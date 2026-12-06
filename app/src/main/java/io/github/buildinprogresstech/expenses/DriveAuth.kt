@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.ClearTokenRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
@@ -37,10 +38,27 @@ class GoogleDriveTokens(context: Context) : DriveTokens {
         } catch (e: Exception) {
             throw IOException("Couldn't reach Google sign-in: ${e.message}", e)
         }
-        if (r.hasResolution()) throw IOException("Google Drive needs you to sign in again: open Settings → Backups")
-        if (!granted(r)) throw IOException("Google Drive access wasn't granted: open Settings → Backups and connect again")
-        return r.accessToken ?: throw IOException("Google gave no access token")
+        if (r.hasResolution()) throw DriveSignInNeeded("Google Drive needs you to sign in again: open Settings → Backups")
+        if (!granted(r)) throw DriveSignInNeeded("Google Drive access wasn't granted: open Settings → Backups and connect again")
+        return (r.accessToken ?: throw IOException("Google gave no access token")).also { lastToken = it }
     }
+
+    @Volatile private var lastToken: String? = null
+
+    /** Drive said 401: Play services keeps handing out a cached token until it's cleared. */
+    override suspend fun invalidate(token: String) {
+        try {
+            Identity.getAuthorizationClient(appContext).clearToken(ClearTokenRequest.builder().setToken(token).build()).await()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best effort: the next token() decides whether sign-in is needed.
+        }
+        if (lastToken == token) lastToken = null
+    }
+
+    /** Before signing in on screen again: drop the token Play services may still hold from before. */
+    suspend fun forgetToken() { lastToken?.let { invalidate(it) } }
 
     /** The result of asking Google; [AuthorizationResult.hasResolution] means a consent screen must be shown. */
     suspend fun authorize(): AuthorizationResult = Identity.getAuthorizationClient(appContext).authorize(request).await()
