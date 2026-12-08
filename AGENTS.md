@@ -107,7 +107,7 @@ when a committed schema file changes, which means the database changed without a
 9. ~~Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)~~
    (the app deletes `config.json` and `cacheDir/receipts` on every start, and `expenses.json` once `legacy_imported_at` is set)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
-   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is off and there is no release smoke test)
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); a release APK built with the debug key passed the Maestro flows on an emulator, no CI smoke test yet)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots recorded and uploaded by CI. Left: screenshot verification against PNGs recorded on CI, moving `SetupScreenTest`/`BackupEditorTest` to `XContent`
 
