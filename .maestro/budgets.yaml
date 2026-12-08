@@ -27,6 +27,9 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element: "✓ Saved"
 - assertVisible: "Total: \\$550.00 a month"
+- scrollUntilVisible:
+    direction: UP
+    element: "150"
 - tapOn: "150"
 - eraseText
 - inputText: "abc"
