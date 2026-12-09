@@ -28,3 +28,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0010](0010-category-rules.md) | Category rules | Accepted |
 | [0011](0011-n8n-history-imported-once.md) | The old n8n history was imported once; receipt files from that time were not kept | Accepted |
 | [0012](0012-monthly-budgets-per-category.md) | Monthly budgets: one amount per category, edited in Settings | Accepted |
+| [0013](0013-pr-only-main-and-release-environment.md) | `main` changes only through PRs with CI green; release signing secrets only in the `Prod` environment | Accepted |

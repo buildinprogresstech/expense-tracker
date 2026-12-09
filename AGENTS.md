@@ -32,6 +32,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Removing a category never changes stored expenses; "Other" can't be removed and new categories go above it (ADR 0010).
 - The n8n history was imported once and its bridge is removed; its receipt files were not kept, so receipts from before this app show as "isn't on this phone" (ADR 0011).
 - Budgets are one monthly amount per category in the home currency, the same every month, edited in Settings → Budgets (`BudgetEditor`; rules `editBudgets` in `core/Budgets.kt`). There is no separate overall total, and removing a category deletes its budget. (ADR 0012)
+- `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout
 
@@ -91,7 +92,7 @@ when a committed schema file changes, which means the database changed without a
 8. **Region-specific values are settings, not constants**: tax rates (`TaxRegion`), currency, time zone (the
    phone's), categories. Pass them in as parameters in `core/`. Ontario's items prompt must stay word for word
    the n8n one (`items-prompt-ontario.txt`).
-9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`).
+9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`). Work on a branch and merge through a pull request once CI's `test-and-build` passes; pushes to `main` are refused.
 10. **Decisions have ADRs.** A new lasting decision gets an ADR in `docs/adr/` and a line in Lasting decisions, in the same commit. A change that goes against one needs a new ADR that supersedes it, agreed with the user first; never edit an accepted ADR except to mark it superseded.
 
 ## Roadmap
@@ -109,7 +110,7 @@ when a committed schema file changes, which means the database changed without a
 9. ~~Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)~~
    (the app deletes `config.json` and `cacheDir/receipts` on every start, and `expenses.json` once `legacy_imported_at` is set)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
-   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); CI builds the release APK (R8) on every push, and release.yml attaches `mapping.txt`; a release APK signed with the debug key passed all 4 Maestro flows on an emulator, but Gemini, Drive and rate calls were not run on it and there is no CI smoke test yet)
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets in the `Prod` environment; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); CI builds the release APK (R8) on every push, and release.yml attaches `mapping.txt`; a release APK signed with the debug key passed all 4 Maestro flows on an emulator, but Gemini, Drive and rate calls were not run on it and there is no CI smoke test yet)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots compared with references recorded on CI by the manual "Record screenshots" workflow; `SetupContent` and `BackupEditorContent` are stateless with their own tests (`BackupEditorTest` still drives the wired `BackupEditor` against a fake Drive, for the backup and restore logic). Both are in `Gallery`.
 
