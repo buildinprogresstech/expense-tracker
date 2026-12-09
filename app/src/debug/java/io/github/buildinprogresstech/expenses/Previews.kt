@@ -32,7 +32,19 @@ object Gallery {
         "budget-editor" to { Column { BudgetsContent(SampleData.budgetsState) {} } },
         "budget-editor-refused" to { Column { BudgetsContent(SampleData.budgetsRefused) {} } },
         "region-error" to { RegionContent(SampleData.named, "⚠ The reduced rate can't be more than the full rate", {}) {} },
+        "backups-not-connected" to { Column { BackupEditorContent(BackupUi(connected = false), BackupActions()) } },
+        "backups-connected" to { Column { BackupEditorContent(BackupUi(connected = true, last = "Last backup: Nov 20, 2026 09:00"), BackupActions()) } },
+        "backups-busy" to { Column { BackupEditorContent(BackupUi(connected = true, busy = true, status = "Backing up…"), BackupActions()) } },
+        "backups-sign-in-needed" to { Column { BackupEditorContent(BackupUi(connected = true, signInNeeded = true), BackupActions()) } },
+        "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
+        "setup-categories" to { SetupContent(2, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
+        "setup-restored" to { SetupContent(0, true, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
     )
+
+    /** Stands in for an editor that needs the app: a labelled box of about the right size. */
+    private fun SetupSlot(label: String): @Composable () -> Unit = {
+        androidx.compose.material3.Text(label, color = androidx.compose.ui.graphics.Color.Gray, modifier = Modifier.padding(vertical = 24.dp))
+    }
 }
 
 @Composable

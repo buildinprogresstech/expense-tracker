@@ -98,16 +98,52 @@ fun SetupScreen(app: ExpenseApp) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     // A backup was restored here: everything but the Gemini key came back, so only that is asked for.
     var restored by rememberSaveable { mutableStateOf(false) }
-    val steps = 3
+    SetupContent(
+        step, restored,
+        onBack = { step-- },
+        onNext = { step++ },
+        onDone = { scope.launch { app.finishSetup() } },
+        geminiKey = { GeminiKeyEditor(app) },
+        restore = {
+            BackupEditor(app, firstRun = true, onRestored = {
+                // A key typed earlier in this setup is still there: nothing more to ask.
+                scope.launch {
+                    if (withContext(Dispatchers.IO) { app.geminiKey.get() } != null) app.finishSetup() else restored = true
+                }
+            })
+        },
+        region = { RegionEditor(app) },
+        currency = { CurrencyEditor(app) },
+        categories = { CategoryEditor(app) },
+    )
+}
+
+const val SETUP_STEPS = 3
+
+/** The setup frame: which step shows, and Back / Next / Done. The editors are passed in, so it needs no app. */
+@Composable
+fun SetupContent(
+    step: Int,
+    restored: Boolean,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    onDone: () -> Unit,
+    geminiKey: @Composable () -> Unit,
+    restore: @Composable () -> Unit,
+    region: @Composable () -> Unit,
+    currency: @Composable () -> Unit,
+    categories: @Composable () -> Unit,
+) {
+    val last = restored || step >= SETUP_STEPS - 1
     Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!restored) Text("Step ${step + 1} of $steps", fontSize = 13.sp, color = Muted)
+            if (!restored) Text("Step ${step + 1} of $SETUP_STEPS", fontSize = 13.sp, color = Muted)
             if (restored) {
                 Text("Backup restored", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text("Your expenses, budgets, categories and settings are back. Your Gemini key isn't kept in backups, so add it again to read new receipts.", fontSize = 15.sp)
                 Section("Your Gemini API key") {
                     Text("Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
-                    GeminiKeyEditor(app)
+                    geminiKey()
                 }
             } else when (step) {
                 0 -> {
@@ -116,42 +152,34 @@ fun SetupScreen(app: ExpenseApp) {
                     Section("Your Gemini API key") {
                         Text("Receipts are read by Google's Gemini with your own key, so you control the cost (the free tier is plenty for most people). " +
                             "Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
-                        GeminiKeyEditor(app)
+                        geminiKey()
                     }
                     Section("New phone? Restore your backup") {
                         Text("Connect Google Drive to bring back your expenses from the latest backup.", fontSize = 13.sp, color = Muted)
-                        BackupEditor(app, firstRun = true, onRestored = {
-                            // A key typed earlier in this setup is still there: nothing more to ask.
-                            scope.launch {
-                                if (withContext(Dispatchers.IO) { app.geminiKey.get() } != null) app.finishSetup() else restored = true
-                            }
-                        })
+                        restore()
                     }
                 }
                 1 -> {
                     Text("Tax and currency", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Section("Where do you shop?") {
                         Text("Used to work out the tax on each item when you split a receipt by category.", fontSize = 13.sp, color = Muted)
-                        RegionEditor(app)
+                        region()
                     }
-                    Section("Currency") { CurrencyEditor(app) }
+                    Section("Currency") { currency() }
                 }
                 else -> {
                     Text("Categories", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Section("Your categories") {
                         Text("Receipts are sorted into these. Add your own, remove the ones you don't need, or change the order.", fontSize = 13.sp, color = Muted)
-                        CategoryEditor(app)
+                        categories()
                     }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (step > 0 && !restored) TextButton(onClick = { step-- }) { Text("Back") }
+            if (step > 0 && !restored) TextButton(onClick = onBack) { Text("Back") }
             Spacer(Modifier.weight(1f))
-            Button(
-                onClick = { if (!restored && step < steps - 1) step++ else scope.launch { app.finishSetup() } },
-                colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-            ) { Text(if (!restored && step < steps - 1) "Next" else "Done") }
+            Button(onClick = if (last) onDone else onNext, colors = ButtonDefaults.buttonColors(containerColor = Indigo)) { Text(if (last) "Done" else "Next") }
         }
     }
 }
@@ -640,18 +668,13 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
 
     androidx.compose.runtime.LaunchedEffect(connected) { if (connected) refreshLast() }
 
-    if (!connected) {
-        Text("Keeps a daily copy of your expenses, budgets and categories in a folder of your Google Drive. The app can only see that folder. Receipt photos aren't backed up.", fontSize = 13.sp, color = Muted)
-        Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { signIn() }) { Text("Connect Google Drive") }
-    } else {
-        Text("Connected. A backup is made daily on Wi-Fi or mobile data; the 7 newest are kept.", fontSize = 13.sp, color = Muted)
-        if (signInNeeded) {
-            Text("⚠ Google needs you to sign in again before backups can continue.", fontSize = 13.sp, color = Red)
-            Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { signIn() }) { Text("Reconnect") }
-        } else last?.let { Status(it) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = { backUpNow() }) { Text("Back up now") }
-            OutlinedButton(enabled = !busy, onClick = {
+    BackupEditorContent(
+        BackupUi(connected, status, last, busy, signInNeeded, restore?.second),
+        BackupActions(
+            onConnect = { signIn() },
+            onReconnect = { signIn() },
+            onBackUp = { backUpNow() },
+            onRestore = {
                 busy = true; status = "Looking for a backup…"
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { app.backups.newest() } }.fold(
@@ -660,34 +683,18 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
                     )
                     busy = false
                 }
-            }) { Text("Restore…") }
-        }
-        TextButton(enabled = !busy, onClick = {
-            val revoked = app.disconnectDrive()
-            connected = false; status = "Disconnected. Existing backups stay in your Drive."; last = null; busy = true
-            scope.launch {
-                if (!revoked.await()) status = "Disconnected here, but Google may still list this app: remove it under Third-party access in your Google account."
-                busy = false
-            }
-        }) {
-            Text("Disconnect", color = Red)
-        }
-    }
-    Status(status)
-
-    restore?.let { (name, s) ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { restore = null },
-            title = { Text("Restore this backup?") },
-            text = {
-                Text(
-                    "Made ${WHEN.format(s.createdAt)}: ${s.expenses} expenses" +
-                        (if (s.oldest != null && s.newest != null) ", ${s.oldest} to ${s.newest}" else "") +
-                        ".\n\nThis replaces everything on this phone (expenses, budgets, categories and settings in the backup).",
-                )
             },
-            confirmButton = {
-                TextButton(onClick = {
+            onDisconnect = {
+                val revoked = app.disconnectDrive()
+                connected = false; status = "Disconnected. Existing backups stay in your Drive."; last = null; busy = true
+                scope.launch {
+                    if (!revoked.await()) status = "Disconnected here, but Google may still list this app: remove it under Third-party access in your Google account."
+                    busy = false
+                }
+            },
+            onReplace = {
+                val name = restore?.first
+                if (name != null) {
                     restore = null; busy = true; status = "Restoring…"
                     app.scope.launch {
                         status = runCatching { app.restoreBackup(name, keepSetup = firstRun) }.fold(
@@ -696,9 +703,65 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
                         )
                         refreshLast(); busy = false
                     }
-                }) { Text("Replace", color = Red) }
+                }
             },
-            dismissButton = { TextButton(onClick = { restore = null }) { Text("Cancel") } },
+            onCancelRestore = { restore = null },
+        ),
+    )
+}
+
+/** What the Backups section shows. [restore] is the backup waiting for the user's yes or no. */
+data class BackupUi(
+    val connected: Boolean,
+    val status: String? = null,
+    val last: String? = null,
+    val busy: Boolean = false,
+    val signInNeeded: Boolean = false,
+    val restore: io.github.buildinprogresstech.expenses.core.BackupSummary? = null,
+)
+
+class BackupActions(
+    val onConnect: () -> Unit = {},
+    val onReconnect: () -> Unit = {},
+    val onBackUp: () -> Unit = {},
+    val onRestore: () -> Unit = {},
+    val onDisconnect: () -> Unit = {},
+    val onReplace: () -> Unit = {},
+    val onCancelRestore: () -> Unit = {},
+)
+
+@Composable
+fun BackupEditorContent(ui: BackupUi, on: BackupActions) {
+    if (!ui.connected) {
+        Text("Keeps a daily copy of your expenses, budgets and categories in a folder of your Google Drive. The app can only see that folder. Receipt photos aren't backed up.", fontSize = 13.sp, color = Muted)
+        Button(enabled = !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = on.onConnect) { Text("Connect Google Drive") }
+    } else {
+        Text("Connected. A backup is made daily on Wi-Fi or mobile data; the 7 newest are kept.", fontSize = 13.sp, color = Muted)
+        if (ui.signInNeeded) {
+            Text("⚠ Google needs you to sign in again before backups can continue.", fontSize = 13.sp, color = Red)
+            Button(enabled = !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = on.onReconnect) { Text("Reconnect") }
+        } else ui.last?.let { Status(it) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = on.onBackUp) { Text("Back up now") }
+            OutlinedButton(enabled = !ui.busy, onClick = on.onRestore) { Text("Restore…") }
+        }
+        TextButton(enabled = !ui.busy, onClick = on.onDisconnect) { Text("Disconnect", color = Red) }
+    }
+    Status(ui.status)
+
+    ui.restore?.let { s ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = on.onCancelRestore,
+            title = { Text("Restore this backup?") },
+            text = {
+                Text(
+                    "Made ${WHEN.format(s.createdAt)}: ${s.expenses} expenses" +
+                        (if (s.oldest != null && s.newest != null) ", ${s.oldest} to ${s.newest}" else "") +
+                        ".\n\nThis replaces everything on this phone (expenses, budgets, categories and settings in the backup).",
+                )
+            },
+            confirmButton = { TextButton(onClick = on.onReplace) { Text("Replace", color = Red) } },
+            dismissButton = { TextButton(onClick = on.onCancelRestore) { Text("Cancel") } },
         )
     }
 }
