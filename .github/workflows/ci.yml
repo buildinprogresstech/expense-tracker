@@ -42,9 +42,8 @@ jobs:
         run: git diff --exit-code app/schemas
 
       # Screens drawn from made-up data and compared with app/src/test/screenshots/ (recorded on Linux by the
-      # "Record screenshots" workflow). Skipped until the first references are committed.
+      # "Record screenshots" workflow).
       - name: Screenshots match the references
-        if: hashFiles('app/src/test/screenshots/*.png') != ''
         run: ./gradlew verifyRoborazziDebug --no-build-cache --rerun-tasks --console=plain
 
       - name: Upload screenshot differences
