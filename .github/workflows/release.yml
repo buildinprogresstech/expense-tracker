@@ -16,6 +16,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Signing secrets live only in this environment, which only v*.*.* tags may use (ADR 0013).
+    environment: Prod
     steps:
       - uses: actions/checkout@v5
 
@@ -38,7 +40,7 @@ jobs:
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         run: |
-          [ -n "$KEYSTORE_BASE64" ] || { echo "Secret RELEASE_KEYSTORE_BASE64 is missing or empty" >&2; exit 1; }
+          [ -n "$KEYSTORE_BASE64" ] || { echo "Secret RELEASE_KEYSTORE_BASE64 is missing or empty in the Prod environment" >&2; exit 1; }
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
