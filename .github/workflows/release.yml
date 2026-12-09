@@ -67,9 +67,12 @@ jobs:
           grep -E "certificate (DN|SHA-256 digest|SHA-1 digest)" signature.txt
           grep -qiE "certificate SHA-1 digest: $EXPECTED_SHA1\$" signature.txt \
             || { echo "The APK isn't signed with the expected release key" >&2; exit 1; }
+          # R8 renames classes: keep the mapping (class names only) to read crash traces from this APK.
+          cp app/build/outputs/mapping/release/mapping.txt "expenses-$VERSION_NAME-mapping.txt"
           echo "APK=$apk" >> "$GITHUB_ENV"
+          echo "MAPPING=expenses-$VERSION_NAME-mapping.txt" >> "$GITHUB_ENV"
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$MAPPING" --title "$GITHUB_REF_NAME" --generate-notes
