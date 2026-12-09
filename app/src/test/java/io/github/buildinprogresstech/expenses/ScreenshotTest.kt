@@ -19,8 +19,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Draws each Gallery item (the same ones the @Previews show) to a PNG: ./gradlew recordRoborazziDebug, then
- * app/build/outputs/roborazzi/. Only recorded, not compared: fonts differ between macOS and Linux.
+ * Draws each Gallery item (the same ones the @Previews show) and compares it with the PNG in
+ * app/src/test/screenshots/ (./gradlew verifyRoborazziDebug, run by CI). Those references must be recorded on
+ * Linux, because fonts differ between macOS and Linux: run the "Record screenshots" workflow and copy its
+ * artifact into that folder. Plain `./gradlew test` neither records nor compares.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -37,7 +39,7 @@ class ScreenshotTest {
         Gallery.items.forEachIndexed { i, (name, _) ->
             current = i
             compose.waitForIdle()
-            compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+            compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
         }
     }
 }

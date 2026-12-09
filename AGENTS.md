@@ -53,7 +53,7 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 ./gradlew :core:test        # fast unit tests, run after every change in core/
 ./gradlew assembleDebug     # build the app
 ./gradlew test              # all JVM tests (core, and app tests on Robolectric: repository, migrations)
-./gradlew recordRoborazziDebug   # draws the screens to PNGs in app/build/outputs/roborazzi/
+./gradlew verifyRoborazziDebug    # compares the screens with app/src/test/screenshots/ (references are recorded on CI, not on a Mac)
 ```
 
 ## UI
@@ -61,8 +61,10 @@ export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 The theme is `ExpenseTheme` (`Theme.kt`). New or changed screens are a stateless `XContent(state, callbacks)`
 (the `XScreen(app)` wrapper only collects state and launches work), with made-up data in `app/src/debug`
 (`SampleData.kt`, debug builds only). Add the content to `Gallery` in `Previews.kt`: it feeds the `@Preview`s
-and `ScreenshotTest`, which records PNGs (recorded, not compared: fonts differ between macOS and Linux; CI uploads
-them as the `screenshots` artifact). Convert the older `app: ExpenseApp` screens when they're next touched.
+and `ScreenshotTest`, which compares each screen with a PNG in `app/src/test/screenshots/` (`verifyRoborazziDebug`, run by CI).
+The references must be recorded on Linux (fonts differ from macOS): after a screen changes on purpose, run the
+"Record screenshots" workflow and copy its `screenshot-references` artifact into that folder (replace its contents, so PNGs of removed screens go). Don't commit PNGs
+recorded on a Mac. Convert the older `app: ExpenseApp` screens when they're next touched.
 
 ## Database changes
 
@@ -109,7 +111,7 @@ when a committed schema file changes, which means the database changed without a
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
    (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); CI builds the release APK (R8) on every push, and release.yml attaches `mapping.txt`; a release APK signed with the debug key passed all 4 Maestro flows on an emulator, but Gemini, Drive and rate calls were not run on it and there is no CI smoke test yet)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)
-11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots recorded and uploaded by CI. Left: screenshot verification against PNGs recorded on CI, moving `SetupScreenTest`/`BackupEditorTest` to `XContent`
+11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots compared with references recorded on CI by the manual "Record screenshots" workflow (references not committed yet). Left: screenshot verification against PNGs recorded on CI, moving `SetupScreenTest`/`BackupEditorTest` to `XContent`
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 

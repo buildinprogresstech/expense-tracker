@@ -70,6 +70,14 @@ android {
     }
 }
 
+// The screenshot references are an input of the tests: without this a verify run can come from the build cache
+// (or be up to date) after a reference changed, and compare nothing.
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("src/test/screenshots") { include("**/*.png") })
+        .withPropertyName("screenshotReferences")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 dependencies {
     implementation(project(":core"))
 
