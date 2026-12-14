@@ -31,6 +31,8 @@ data class QueuedReceipt(
     val takenAt: String,
     val mimeType: String = "image/jpeg",
     val attempts: Int = 0,
+    /** Cut-off or garbled answers only: rate limits and network problems don't count towards setting a receipt aside. */
+    val badAnswers: Int = 0,
     val lastError: String? = null,
 )
 
@@ -86,8 +88,13 @@ class ReceiptQueue(context: Context) {
     }
 
     @Synchronized
-    fun noteError(data: File, meta: QueuedReceipt, error: String) {
-        metaOf(data).writeText(json.encodeToString(QueuedReceipt.serializer(), meta.copy(attempts = meta.attempts + 1, lastError = error)))
+    fun noteError(data: File, meta: QueuedReceipt, error: String, badAnswer: Boolean = false) {
+        val next = meta.copy(
+            attempts = meta.attempts + 1,
+            badAnswers = meta.badAnswers + if (badAnswer) 1 else 0,
+            lastError = error,
+        )
+        metaOf(data).writeText(json.encodeToString(QueuedReceipt.serializer(), next))
     }
 
     @Synchronized
@@ -160,11 +167,11 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     app.scans.update(meta.clientId) { it.copy(state = ScanState.UNREADABLE, detail = "") }
                 }
                 is ReadOutcome.BadAnswer -> {
-                    if (meta.attempts + 1 >= MAX_BAD_ANSWERS) {
+                    if (meta.badAnswers + 1 >= MAX_BAD_ANSWERS) {
                         app.queue.moveToFailed(file, meta, out.message)
                         app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = out.message) }
                     } else {
-                        app.queue.noteError(file, meta, out.message)
+                        app.queue.noteError(file, meta, out.message, badAnswer = true)
                         app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Will try again") }
                         retry = true
                         break@loop
