@@ -29,6 +29,8 @@ import kotlin.system.exitProcess
  */
 fun main(args: Array<String>) {
     val key = System.getenv("GEMINI_API_KEY")?.takeIf { it.isNotBlank() } ?: run { System.err.println("Set GEMINI_API_KEY"); exitProcess(2) }
+    val model = System.getenv("GEMINI_MODEL")?.takeIf { it.isNotBlank() } ?: GeminiModels.DEFAULT
+    println("Model: $model")
     val dir = File(args.firstOrNull() ?: "eval/receipts")
     val categories = listOf("Groceries", "Dining", "Transport", "Shopping", "Home Improvement", "Health", "Entertainment", "Other")
     val http = HttpClient.newHttpClient()
@@ -38,7 +40,7 @@ fun main(args: Array<String>) {
     for (img in files) {
         val expected = Json.parseToJsonElement(File(dir, img.nameWithoutExtension + ".expected.json").readText()).jsonObject
         val body = receiptFieldsRequest(Base64.getEncoder().encodeToString(img.readBytes()), "image/png", categories, "CAD", "America/Toronto")
-        val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/${GeminiModels.FIELDS}:generateContent"))
+        val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"))
             .header("x-goog-api-key", key).header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build()
         val res = http.send(req, HttpResponse.BodyHandlers.ofString())
@@ -62,7 +64,7 @@ fun main(args: Array<String>) {
         val base = f.name.removeSuffix(".items.json")
         val want = Json.parseToJsonElement(f.readText()).jsonObject
         val body = receiptItemsRequest(Base64.getEncoder().encodeToString(File(dir, "$base.png").readBytes()), "image/png", TaxRegions.ONTARIO)
-        val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/${GeminiModels.ITEMS}:generateContent"))
+        val req = HttpRequest.newBuilder(URI("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"))
             .header("x-goog-api-key", key).header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build()
         val res = http.send(req, HttpResponse.BodyHandlers.ofString())

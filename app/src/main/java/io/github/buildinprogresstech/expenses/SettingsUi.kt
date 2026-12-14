@@ -77,7 +77,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Section("Gemini API key") { GeminiKeyEditor(app) }
+            Section("Gemini API key") { GeminiKeyEditor(app); GeminiModelAndUsage(app) }
             Section("Tax region") { RegionEditor(app) }
             Section("Currency") { CurrencyEditor(app) }
             Section("Exchange rates") { FxEditor(app) }
@@ -196,7 +196,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Status(text: String?) {
+internal fun Status(text: String?) {
     if (text == null) return
     val color = when {
         text.startsWith("✓") -> Green

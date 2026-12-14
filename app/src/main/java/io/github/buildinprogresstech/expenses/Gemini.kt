@@ -4,7 +4,11 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
+import io.github.buildinprogresstech.expenses.core.GeminiModelInfo
+import io.github.buildinprogresstech.expenses.core.TokenUsage
 import io.github.buildinprogresstech.expenses.core.geminiFailure
+import io.github.buildinprogresstech.expenses.core.pickableModels
+import io.github.buildinprogresstech.expenses.core.usageOf
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -83,7 +87,16 @@ class GeminiClient(
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(120, TimeUnit.SECONDS)
         .build(),
+    private val usage: UsageSink = UsageSink.None,
 ) {
+    /** Told about every answer Gemini gives to a generateContent call (never about network errors or key checks). */
+    fun interface UsageSink {
+        /** [tokens] only for a 200. Called on the calling thread; it must not throw into the read (failures are swallowed). */
+        fun record(model: String, httpCode: Int, tokens: TokenUsage?)
+
+        companion object { val None = UsageSink { _, _, _ -> } }
+    }
+
     sealed interface Answer {
         data class Ok(val body: String) : Answer
         data class Failed(val failure: GeminiFailure) : Answer
@@ -103,8 +116,26 @@ class GeminiClient(
             .build()
         client.newCall(request).execute().use { r ->
             val text = r.body.string()
+            runCatching { usage.record(model, r.code, if (r.code == 200) usageOf(text) else null) }
             return if (r.isSuccessful) Answer.Ok(text) else Answer.Failed(geminiFailure(r.code, text))
         }
+    }
+
+    /** The Flash models this key can use, newest first. Network problems throw IOException; a refusal comes back as the failure. */
+    @Throws(IOException::class)
+    fun models(): ModelList {
+        val k = key()?.trim().orEmpty()
+        if (k.isEmpty()) return ModelList.Failed(GeminiFailure.Key(NO_KEY))
+        val request = Request.Builder().url(url("models?pageSize=1000")).header("x-goog-api-key", k).get().build()
+        client.newCall(request).execute().use { r ->
+            val text = r.body.string()
+            return if (r.isSuccessful) ModelList.Ok(pickableModels(text)) else ModelList.Failed(geminiFailure(r.code, text))
+        }
+    }
+
+    sealed interface ModelList {
+        data class Ok(val models: List<GeminiModelInfo>) : ModelList
+        data class Failed(val failure: GeminiFailure) : ModelList
     }
 
     /** Checks a key by listing one model. Null = the key works. */

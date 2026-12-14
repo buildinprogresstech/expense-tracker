@@ -122,6 +122,8 @@ data class AppSettings(
     val fxAuto: Boolean = true,
     /** Rates the user typed: 1 unit of the key currency = value units of [currency]. Used before fetching. */
     val fxManual: Map<String, Double> = emptyMap(),
+    /** The Gemini model that reads receipt fields and line items. */
+    val geminiModel: String = GeminiModels.DEFAULT,
 ) {
     val region: TaxRegion
         get() = if (regionId == TaxRegions.CUSTOM) TaxRegions.custom(customRegionName, customFullRate, customReducedRate)
@@ -136,10 +138,12 @@ data class AppSettings(
         KEY_AUTO_CLEANUP to autoPhotoCleanup.toString(),
         KEY_CUSTOM_NAME to customRegionName,
         KEY_FX_AUTO to fxAuto.toString(),
+        KEY_GEMINI_MODEL to geminiModel,
     ) + fxManual.mapKeys { (code, _) -> KEY_FX_MANUAL + code }.mapValues { (_, rate) -> rate.toString() }
 
     companion object {
         const val KEY_FX_AUTO = "setting.fx.auto"
+        const val KEY_GEMINI_MODEL = "setting.geminiModel"
         /** Followed by the currency code. */
         const val KEY_FX_MANUAL = "setting.fx.manual."
         const val KEY_CUSTOM_NAME = "setting.customRegionName"
@@ -167,9 +171,11 @@ fun settingsFromMeta(meta: Map<String, String>): AppSettings {
         val rate = v.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= MAX_FX_RATE }
         if (k.startsWith(AppSettings.KEY_FX_MANUAL) && CURRENCY_CODE.matches(code) && rate != null) code to rate else null
     }.toMap()
+    val model = meta[AppSettings.KEY_GEMINI_MODEL]?.takeIf { isGeminiModelName(it) } ?: d.geminiModel
     return AppSettings(
         region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency,
         photoDays = days, autoPhotoCleanup = auto, customRegionName = name, fxAuto = fxAuto, fxManual = fxManual,
+        geminiModel = model,
     )
 }
 
@@ -182,6 +188,7 @@ fun validateSettings(s: AppSettings): List<String> {
     val errors = mutableListOf<String>()
     if (!CURRENCY_CODE.matches(s.currency)) errors += "Currency must be a 3-letter code, like CAD or USD"
     if (s.regionId != TaxRegions.CUSTOM && TaxRegions.byId(s.regionId) == null) errors += "Unknown tax region"
+    if (!isGeminiModelName(s.geminiModel)) errors += "That isn't a Gemini model name"
     if (s.photoDays !in 0..MAX_PHOTO_DAYS) errors += "Photos can be kept for at most $MAX_PHOTO_DAYS days"
     for ((code, rate) in s.fxManual) {
         if (!CURRENCY_CODE.matches(code)) errors += "$code isn't a 3-letter currency code"

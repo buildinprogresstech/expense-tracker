@@ -7,6 +7,7 @@ import io.github.buildinprogresstech.expenses.core.GeminiFailure
 import io.github.buildinprogresstech.expenses.core.GeminiModels
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.Tax
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -54,6 +55,7 @@ class ReceiptReaderTest {
     private lateinit var reader: ReceiptReader
     private lateinit var store: FolderReceiptStore
 
+    private val now = java.time.Instant.parse("2026-12-13T20:00:00Z") // 12:00 on the 13th, Pacific
     private val photoBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
     private val meta = QueuedReceipt("c0ffee00-1111-2222-3333-444455556666", "2026-11-30T23:30:00-05:00")
 
@@ -64,7 +66,9 @@ class ReceiptReaderTest {
         repo = ExpenseRepo(db) { LocalDate.of(2026, 12, 1) }
         receipts = tmp.newFolder("receipts")
         val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
-        val gemini = GeminiClient({ key }, server.url("/").toString(), http)
+        val gemini = GeminiClient({ key }, server.url("/").toString(), http, usage = { m, c, t ->
+            kotlinx.coroutines.runBlocking { repo.recordUsage(m, c, t, now) }
+        })
         store = FolderReceiptStore(receipts)
         reader = ReceiptReader(repo, gemini, store, { ZoneId.of("America/Toronto") })
     }
@@ -120,7 +124,7 @@ class ReceiptReaderTest {
 
         // The request: the fields model, the key in a header (never in the URL), the photo inline.
         val req = server.takeRequest()
-        assertEquals("/v1beta/models/${GeminiModels.FIELDS}:generateContent", req.url.encodedPath)
+        assertEquals("/v1beta/models/${GeminiModels.DEFAULT}:generateContent", req.url.encodedPath)
         assertNull(req.url.queryParameter("key"))
         assertEquals("test-key-123", req.headers["x-goog-api-key"])
         val body = kotlinx.serialization.json.Json.parseToJsonElement(req.body!!.utf8()).jsonObject
@@ -211,12 +215,83 @@ class ReceiptReaderTest {
     }
 
     @Test
-    fun rateLimitsAndOverloadAreRetriedLater() = runTest {
+    fun overloadIsRetriedLaterAndAPerMinuteLimitIsNotDaily() = runTest {
         server.enqueue(failure(429, "RESOURCE_EXHAUSTED", "Quota exceeded."))
         server.enqueue(failure(503, "UNAVAILABLE", "The model is overloaded."))
-        assertTrue((reader.read(meta, photo()) as ReadOutcome.Failed).failure is GeminiFailure.Later)
+        val limit = (reader.read(meta, photo()) as ReadOutcome.Failed).failure
+        assertTrue(limit is GeminiFailure.Quota && !limit.daily)
         assertTrue((reader.read(meta, photo()) as ReadOutcome.Failed).failure is GeminiFailure.Later)
         assertTrue(db.dao().expenses().isEmpty())
+    }
+
+    @Test
+    fun theChosenModelReadsBothTheFieldsAndTheItems() = runTest {
+        repo.saveSettings(io.github.buildinprogresstech.expenses.core.AppSettings(geminiModel = "gemini-3.1-flash-lite"))
+        server.enqueue(answer(groceries))
+        val out = reader.read(meta, photo()) as ReadOutcome.Logged
+        assertEquals("/v1beta/models/gemini-3.1-flash-lite:generateContent", server.takeRequest().url.encodedPath)
+        server.enqueue(answer(itemsAnswer))
+        reader.readItems(out.expense.fileId, photo())
+        assertEquals("/v1beta/models/gemini-3.1-flash-lite:generateContent", server.takeRequest().url.encodedPath)
+    }
+
+    @Test
+    fun aMissingModelWaitsForTheUserInsteadOfFailingTheReceipt() = runTest {
+        server.enqueue(failure(404, "NOT_FOUND", "models/gemini-9 is not found for API version v1beta"))
+        val out = reader.read(meta, photo()) as ReadOutcome.Failed
+        assertTrue(out.failure is GeminiFailure.Model)
+        assertTrue(db.dao().expenses().isEmpty())
+    }
+
+    private fun dailyLimit() = MockResponse.Builder().code(429).body(
+        """{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[
+            {"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier","quotaValue":"20"}]}]}}""",
+    ).build()
+
+    @Test
+    fun aDailyLimitIsToldFromAPerMinuteOneAndNamesTheResetTime() = runTest {
+        server.enqueue(dailyLimit())
+        val out = reader.read(meta, photo()) as ReadOutcome.Failed
+        val q = out.failure as GeminiFailure.Quota
+        assertTrue(q.daily)
+        assertEquals(20L, q.limit)
+        // reset 2026-12-14 08:00 UTC = 03:00 in Toronto
+        val text = failureText(q, "gemini-3.5-flash", ZoneId.of("America/Toronto"), now)
+        assertTrue(text, "gemini-3.5-flash" in text && "03:00" in text)
+    }
+
+    @Test
+    fun aDailyLimitOnLineItemsSaysWhenItResets() = runTest {
+        repo.addRead(CoreExpense("app-1", LocalDate.of(2026, 11, 30), "Maple Market", "Groceries", 8.13, source = "app", hasReceipt = true))
+        server.enqueue(dailyLimit())
+        val e = runCatching { reader.readItems("app-1", photo()) }.exceptionOrNull()
+        assertTrue(e is IOException && "Daily limit" in e.message!!)
+    }
+
+    @Test
+    fun everyAnswerIsCountedAndTokensOnlyFromASuccess() = runTest {
+        val withTokens = MockResponse.Builder().code(200).body(
+            """{"candidates":[{"content":{"parts":[{"text":${kotlinx.serialization.json.JsonPrimitive(groceries)}}]},"finishReason":"STOP"}],
+               "usageMetadata":{"promptTokenCount":1200,"candidatesTokenCount":80,"thoughtsTokenCount":20}}""",
+        ).build()
+        server.enqueue(failure(429, "RESOURCE_EXHAUSTED", "Quota exceeded."))
+        server.enqueue(withTokens)
+        reader.read(meta, photo())
+        reader.read(meta, photo())
+        val row = db.dao().observeUsageSince("2026-12-13").first().single()
+        assertEquals("2026-12-13", row.day)
+        assertEquals(GeminiModels.DEFAULT, row.model)
+        assertEquals(2L, row.requests)
+        assertEquals(1L, row.limited)
+        assertEquals(1200L, row.promptTokens)
+        assertEquals(100L, row.outputTokens)
+    }
+
+    @Test
+    fun aKeyProblemOrNoKeyIsNotCountedAsUse() = runTest {
+        key = null
+        reader.read(meta, photo())
+        assertTrue(db.dao().observeUsageSince("2026-01-01").first().isEmpty())
     }
 
     @Test
@@ -272,7 +347,7 @@ class ReceiptReaderTest {
         assertEquals(7.48, items.receiptSubtotal!!, 0.0)
 
         val req = server.takeRequest()
-        assertEquals("/v1beta/models/${GeminiModels.ITEMS}:generateContent", req.url.encodedPath)
+        assertEquals("/v1beta/models/${GeminiModels.DEFAULT}:generateContent", req.url.encodedPath)
         assertTrue(""""mime_type":"application/pdf"""" in req.body!!.utf8())
         // Stored: the next look doesn't ask Gemini again.
         assertEquals(items, repo.receiptItems("app-1"))

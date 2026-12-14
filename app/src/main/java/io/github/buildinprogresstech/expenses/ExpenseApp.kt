@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
@@ -69,7 +70,8 @@ class ExpenseApp : Application(), Configuration.Provider {
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
         geminiKey = KeystoreSecret(this)
-        gemini = GeminiClient({ geminiKey.get() })
+        // Runs on the reading thread (Dispatchers.IO), where blocking for one small write is fine.
+        gemini = GeminiClient({ geminiKey.get() }, usage = { model, code, tokens -> runBlocking { expenses.recordUsage(model, code, tokens) } })
         store = GalleryStore(this)
         cleaner = PhotoCleaner(expenses, store)
         reader = ReceiptReader(expenses, gemini, store)
@@ -103,6 +105,7 @@ class ExpenseApp : Application(), Configuration.Provider {
         }
         scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
         scope.launch(Dispatchers.IO) { removeOldBackendFiles() }
+        scope.launch(Dispatchers.IO) { runCatching { expenses.pruneUsage() } }
         // A receipt left "reading" by a killed process is just waiting again.
         scans.scans.value.filter { it.state == ScanState.READING || it.state == ScanState.UPLOADING }
             .forEach { s -> scans.update(s.clientId) { it.copy(state = ScanState.WAITING) } }

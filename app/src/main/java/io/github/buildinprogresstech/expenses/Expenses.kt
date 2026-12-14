@@ -24,6 +24,10 @@ import io.github.buildinprogresstech.expenses.core.SaveDecision
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.SplitPlan
+import io.github.buildinprogresstech.expenses.core.TokenUsage
+import io.github.buildinprogresstech.expenses.core.UsageRow
+import io.github.buildinprogresstech.expenses.core.quotaDay
+import io.github.buildinprogresstech.expenses.core.usageCutoff
 import io.github.buildinprogresstech.expenses.core.decideSave
 import io.github.buildinprogresstech.expenses.core.budgetsAfterCategoryEdit
 import io.github.buildinprogresstech.expenses.core.editBudgets
@@ -140,6 +144,31 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.setMetas(n.toMeta().map { (k, v) -> MetaRow(k, v) })
         }
     }
+
+    // --- this phone's Gemini usage (a table of its own, not in backups) ---
+
+    /** One Gemini answer: counts a request (and a limited one for HTTP 429) and, for a 200, its tokens. */
+    suspend fun recordUsage(model: String, httpCode: Int, tokens: TokenUsage?, now: Instant = Instant.now()) {
+        dao.addUsage(
+            quotaDay(now).toString(), model, 1, if (httpCode == 429) 1 else 0,
+            if (httpCode == 200) tokens?.prompt ?: 0 else 0, if (httpCode == 200) tokens?.output ?: 0 else 0,
+        )
+    }
+
+    /** Gemini said the daily limit of [model] is reached: reading with it waits for the next quota day. */
+    suspend fun flagDailyLimit(model: String, limit: Long?, now: Instant = Instant.now()) =
+        dao.flagDailyLimit(quotaDay(now).toString(), model, limit ?: 0)
+
+    suspend fun dailyLimitReached(model: String, now: Instant = Instant.now()): Boolean =
+        dao.dailyLimitHit(quotaDay(now).toString(), model) == true
+
+    /** The usage rows of this quota month; follows the database. */
+    fun usage(now: () -> Instant = { Instant.now() }): Flow<List<UsageRow>> =
+        dao.observeUsageSince(quotaDay(now()).withDayOfMonth(1).toString()).map { rows ->
+            rows.map { UsageRow(LocalDate.parse(it.day), it.model, it.requests, it.limited, it.promptTokens, it.outputTokens, it.dailyLimitHit, it.dailyLimit) }
+        }
+
+    suspend fun pruneUsage(now: Instant = Instant.now()) = dao.deleteUsageBefore(usageCutoff(now).toString())
 
     /** How many foreign expenses are waiting for an exchange rate; follows the database and the home currency. */
     val waitingForRate: Flow<Int> = combine(dao.observeExpenses(), settings) { rows, s ->

@@ -5,6 +5,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -20,7 +21,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 3
+    private val latest = 4
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -108,6 +109,51 @@ class MigrationTest {
                 assertEquals(13.8, dao.expense("app-2")!!.toCore().homeAmount)
                 dao.upsertFxRates(listOf(FxRateRow("2026-11-21", "JPY", "CAD", 0.0092, "frankfurter", "2026-11-22")))
                 assertEquals(0.0092, dao.fxRate("2026-11-21", "JPY", "CAD")!!.rate, 0.0)
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** Version 3 to 4 adds the empty gemini_usage table; counts for the same day and model add up. */
+    @Test
+    fun version3To4KeepsEveryRowAndAddsUsage() {
+        helper.createDatabase(name, 3).use { db ->
+            db.execSQL("INSERT INTO expenses VALUES ('app-1','2026-11-20','Corner Grocer','Groceries',12.5,'CAD','Visa','','','app',1,NULL,NULL,NULL,'')")
+            db.execSQL("INSERT INTO fx_rates VALUES ('2026-11-21','JPY','CAD',0.0092,'frankfurter','2026-11-22')")
+            db.execSQL("INSERT INTO meta VALUES ('setting.currency','CAD')")
+        }
+        helper.runMigrationsAndValidate(name, 4, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT COUNT(*) FROM expenses").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM fx_rates").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM meta").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+            db.query("SELECT COUNT(*) FROM gemini_usage").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                dao.addUsage("2026-12-13", "gemini-3.5-flash", 1, 0, 1200, 300)
+                dao.addUsage("2026-12-13", "gemini-3.5-flash", 1, 1, 0, 0)
+                dao.addUsage("2026-12-13", "gemini-3.1-flash-lite", 1, 0, 10, 5)
+                assertEquals(null, dao.dailyLimitHit("2026-12-13", "gemini-3.5-flash")?.takeIf { it })
+                dao.flagDailyLimit("2026-12-13", "gemini-3.5-flash", 20)
+                dao.flagDailyLimit("2026-12-14", "gemini-3.5-flash", 0)
+                assertEquals(true, dao.dailyLimitHit("2026-12-13", "gemini-3.5-flash"))
+                assertEquals(false, dao.dailyLimitHit("2026-12-13", "gemini-3.1-flash-lite"))
+                dao.addUsage("2026-12-14", "gemini-3.5-flash", 1, 0, 5, 5) // keeps its flag
+                val rows = dao.observeUsageSince("2026-12-13").first().associateBy { it.day to it.model }
+                val flash = rows.getValue("2026-12-13" to "gemini-3.5-flash")
+                assertEquals(2L, flash.requests)
+                assertEquals(1L, flash.limited)
+                assertEquals(1200L, flash.promptTokens)
+                assertEquals(300L, flash.outputTokens)
+                assertEquals(true, flash.dailyLimitHit)
+                assertEquals(20L, flash.dailyLimit)
+                assertEquals(true, rows.getValue("2026-12-14" to "gemini-3.5-flash").dailyLimitHit)
+                dao.deleteUsageBefore("2026-12-14")
+                assertEquals(1, dao.observeUsageSince("2026-01-01").first().size)
             }
         } finally {
             room.close()

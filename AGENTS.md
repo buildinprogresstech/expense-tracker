@@ -32,6 +32,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Removing a category never changes stored expenses; "Other" can't be removed and new categories go above it (ADR 0010).
 - The n8n history was imported once and its bridge is removed; its receipt files were not kept, so receipts from before this app show as "isn't on this phone" (ADR 0011).
 - Budgets are one monthly amount per category in the home currency, the same every month, edited in Settings → Budgets (`BudgetEditor`; rules `editBudgets` in `core/Budgets.kt`). There is no separate overall total, and removing a category deletes its budget. (ADR 0012)
+- One Gemini model, a backed-up setting picked from the key's Flash models, reads fields and line items; this phone's usage is counted per Pacific day in `gemini_usage` (not backed up); a daily limit pauses reading until midnight PT; a missing model leaves receipts waiting (ADR 0014).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout
@@ -39,7 +40,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), the backup format (`Backup.kt`),
   receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
-  parsing and error kinds (`GeminiRequests.kt`, `GeminiItems.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+  parsing, error kinds and the model list (`GeminiRequests.kt`, `GeminiItems.kt`), usage counting and the Pacific quota day (`GeminiUsage.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
 - `docs/adr/`: architecture decisions (index in its README).
@@ -132,5 +133,6 @@ It is not part of `test` or CI (it needs a key and costs a few calls). The key c
 
 ```bash
 . ./.envrc   # exports GEMINI_API_KEY; .envrc is git-ignored
-./gradlew :core:evalGemini
+./gradlew :core:evalGemini                            # the default model
+GEMINI_MODEL=gemini-3.1-flash-lite ./gradlew :core:evalGemini   # another one
 ```

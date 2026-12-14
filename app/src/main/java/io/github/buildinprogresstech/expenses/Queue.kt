@@ -16,6 +16,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
+import io.github.buildinprogresstech.expenses.core.quotaResetAt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -135,11 +136,42 @@ class ReceiptQueue(context: Context) {
     }
 }
 
+/**
+ * Starts reading again after a daily Gemini limit, just after the quota day changes (midnight Pacific). It can't be
+ * ReadWorker itself: that is expedited (which can't have a delay) and a running worker can't reschedule itself.
+ */
+class ResumeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        ReadWorker.enqueue(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "resume-reading"
+        private val MARGIN = java.time.Duration.ofMinutes(5)
+
+        fun schedule(context: Context, now: java.time.Instant = java.time.Instant.now()) {
+            val delay = java.time.Duration.between(now, quotaResetAt(now)).plus(MARGIN)
+            val request = OneTimeWorkRequestBuilder<ResumeWorker>().setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
+
 /** Reads queued receipts one by one with Gemini, oldest first, picking up receipts added while it runs. */
 class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ExpenseApp
         var retry = false
+        // A daily limit already hit today for the chosen model: don't spend more calls on 429s until the quota day changes.
+        val model = app.expenses.settings().geminiModel
+        if (app.queue.next() != null && app.expenses.dailyLimitReached(model)) {
+            val text = failureText(GeminiFailure.Quota("", daily = true), model)
+            app.queue.next()?.let { (meta, _) -> app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) } }
+            app.setQueueError(text)
+            ResumeWorker.schedule(applicationContext)
+            return@withContext Result.success()
+        }
         loop@ while (true) {
             val (meta, file) = app.queue.next() ?: break
             app.scans.update(meta.clientId) { it.copy(state = ScanState.READING, detail = "") }
@@ -178,10 +210,25 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     }
                 }
                 is ReadOutcome.Failed -> when (val f = out.failure) {
-                    is GeminiFailure.Key -> {
-                        // Waits for a working key: saving Settings starts the worker again.
-                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = f.message) }
-                        app.setQueueError(f.message)
+                    is GeminiFailure.Key, is GeminiFailure.Model -> {
+                        // Waits for a working key or model: saving Settings starts the worker again.
+                        val text = failureText(f, model)
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) }
+                        app.setQueueError(text)
+                        break@loop
+                    }
+                    is GeminiFailure.Quota -> {
+                        val text = failureText(f, model)
+                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) }
+                        app.setQueueError(text)
+                        if (f.daily) {
+                            // No point retrying today: wait for the quota day to change (or another model).
+                            runCatching { app.expenses.flagDailyLimit(model, f.limit) }
+                            ResumeWorker.schedule(applicationContext)
+                        } else {
+                            app.queue.noteError(file, meta, f.message)
+                            retry = true
+                        }
                         break@loop
                     }
                     is GeminiFailure.Later -> {
