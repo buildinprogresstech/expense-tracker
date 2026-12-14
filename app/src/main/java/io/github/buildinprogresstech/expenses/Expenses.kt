@@ -35,6 +35,7 @@ import io.github.buildinprogresstech.expenses.core.editCategories
 import io.github.buildinprogresstech.expenses.core.BackupCategoryStyle
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.categoryHints
+import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.restorableStyles
 import io.github.buildinprogresstech.expenses.core.styleCategory as coreStyleCategory
 import io.github.buildinprogresstech.expenses.core.normalized
@@ -257,7 +258,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun styleCategory(name: String, emoji: String?, hint: String?): Unit = db.withTransaction {
         if (dao.categoryRows().isEmpty()) dao.replaceCategories(DEFAULT_CATEGORIES.mapIndexed { i, n -> CategoryRow(n, i) })
         val rows = dao.categoryRows()
-        val current = rows.firstOrNull { it.name.equals(name.trim(), ignoreCase = true) }?.let { CategoryStyle(it.emoji, it.hint) } ?: CategoryStyle()
+        val current = listedCategory(rows.map { it.name }, name)?.let { l -> rows.firstOrNull { it.name == l } }?.let { CategoryStyle(it.emoji, it.hint) } ?: CategoryStyle()
         val (listed, style) = coreStyleCategory(rows.map { it.name }, name, emoji, hint, current).getOrElse { throw IOException(it.message) }
         dao.updateCategoryStyle(listed, style.emoji, style.hint)
     }

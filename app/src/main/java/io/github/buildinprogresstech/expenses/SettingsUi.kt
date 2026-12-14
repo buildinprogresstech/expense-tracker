@@ -59,6 +59,7 @@ import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.FALLBACK_CATEGORY
 import io.github.buildinprogresstech.expenses.core.MAX_CATEGORY_HINT_LENGTH
 import io.github.buildinprogresstech.expenses.core.emojiFor
+import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.budgetText
 import io.github.buildinprogresstech.expenses.core.money
@@ -522,6 +523,8 @@ class CategoryEditorActions(
     val onSaveHint: (String, String) -> Unit = { _, _ -> },
     val onExpand: (String?) -> Unit = {},
     val onOpenPicker: (String?) -> Unit = {},
+    /** The user is typing a new name: an old message goes away. */
+    val onEdit: () -> Unit = {},
 )
 
 /** Add, remove and reorder categories; pick an emoji and write a Gemini hint for each. Expenses keep their category when it's removed from the list. */
@@ -535,8 +538,8 @@ fun CategoryEditor(app: ExpenseApp) {
     var adds by remember { mutableIntStateOf(0) }
     val used = remember(data.expenses) { data.expenses.groupingBy { it.category.lowercase() }.eachCount() }
 
-    fun edit(e: CategoryEdit, done: String? = null, then: () -> Unit = {}) = scope.launch {
-        status = runCatching { app.editCategories(e) }.fold({ then(); done }, { "⚠ ${it.message}" })
+    fun edit(e: CategoryEdit, done: String? = null, then: (List<String>) -> Unit = {}) = scope.launch {
+        status = runCatching { app.editCategories(e) }.fold({ then(it); done }, { "⚠ ${it.message}" })
     }
     fun style(name: String, emoji: String?, hint: String?, done: String? = null) = scope.launch {
         status = runCatching { app.styleCategory(name, emoji, hint) }.fold({ done }, { "⚠ ${it.message}" })
@@ -545,7 +548,7 @@ fun CategoryEditor(app: ExpenseApp) {
     CategoryEditorContent(
         CategoryEditorState(data.categories, data.categoryStyles, used, status, expanded, pickerFor, adds),
         CategoryEditorActions(
-            onAdd = { n -> edit(CategoryEdit.Add(n)) { adds++; pickerFor = n.trim() } },
+            onAdd = { n -> edit(CategoryEdit.Add(n)) { list -> adds++; pickerFor = listedCategory(list, n) } },
             onMove = { c, d -> edit(CategoryEdit.Move(c, d)) },
             onRemove = { c ->
                 val n = used[c.lowercase()] ?: 0
@@ -555,6 +558,7 @@ fun CategoryEditor(app: ExpenseApp) {
             onSaveHint = { c, h -> style(c, null, h, if (h.isBlank()) "Hint cleared" else "✓ Hint saved") },
             onExpand = { expanded = it },
             onOpenPicker = { pickerFor = it },
+            onEdit = { status = null },
         ),
     )
 }
@@ -584,7 +588,7 @@ fun CategoryEditorContent(state: CategoryEditorState, actions: CategoryEditorAct
             var hint by remember(c, style.hint) { mutableStateOf(style.hint) }
             Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
                 OutlinedTextField(
-                    hint, { hint = it.replace("\n", " ") }, label = { Text("Hint for Gemini (optional)") },
+                    hint, { hint = it.filterNot { ch -> ch.isISOControl() } }, label = { Text("Hint for Gemini (optional)") },
                     placeholder = { Text("e.g. diapers, formula, baby clothes, daycare", fontSize = 13.sp) },
                     supportingText = { Text("${hint.trim().length}/$MAX_CATEGORY_HINT_LENGTH · helps pick this category when reading a receipt", fontSize = 11.sp) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("hint-$c"),
@@ -597,7 +601,7 @@ fun CategoryEditorContent(state: CategoryEditorState, actions: CategoryEditorAct
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(name, { name = it }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f),
+        OutlinedTextField(name, { name = it; actions.onEdit() }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
         TextButton(enabled = name.isNotBlank(), onClick = { actions.onAdd(name) }) { Text("Add") }
     }

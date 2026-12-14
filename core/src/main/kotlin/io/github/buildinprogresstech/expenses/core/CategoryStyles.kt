@@ -37,10 +37,14 @@ fun categoryHints(categories: List<String>, styles: Map<String, CategoryStyle>):
 /** Why a style can't be saved, or null when [emoji] and [hint] are fine. */
 fun categoryStyleProblem(emoji: String, hint: String): String? = when {
     emoji.isNotEmpty() && emoji !in CATEGORY_EMOJIS -> "Pick an emoji from the list"
-    hint.any { it == '\n' || it == '\r' } -> "The hint must be a single line"
+    hint.any { it.isISOControl() || it == '\u2028' || it == '\u2029' } -> "The hint must be a single line"
     hint.trim().length > MAX_CATEGORY_HINT_LENGTH -> "The hint can be at most $MAX_CATEGORY_HINT_LENGTH characters"
     else -> null
 }
+
+/** The category's spelling on [categories] for a name typed by the user (spaces cleaned, case ignored), or null. */
+fun listedCategory(categories: List<String>, name: String): String? =
+    name.clean().let { n -> categories.firstOrNull { it.equals(n, ignoreCase = true) } }
 
 /**
  * Checks a change to one category's style. [emoji] or [hint] null = leave as it is ([current]). Returns the
@@ -53,8 +57,8 @@ fun styleCategory(
     hint: String?,
     current: CategoryStyle = CategoryStyle(),
 ): Result<Pair<String, CategoryStyle>> {
-    val listed = categories.firstOrNull { it.equals(name.trim(), ignoreCase = true) }
-        ?: return Result.failure(IllegalArgumentException("There's no category called \"${name.trim()}\""))
+    val listed = listedCategory(categories, name)
+        ?: return Result.failure(IllegalArgumentException("There's no category called \"${name.clean()}\""))
     val newEmoji = emoji ?: current.emoji
     val newHint = (hint ?: current.hint).trim()
     categoryStyleProblem(newEmoji, newHint)?.let { return Result.failure(IllegalArgumentException(it)) }

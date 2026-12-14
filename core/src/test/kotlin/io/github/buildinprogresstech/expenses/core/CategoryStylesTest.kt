@@ -63,6 +63,13 @@ class CategoryStylesTest {
     }
 
     @Test
+    fun `a name with extra spaces or other case finds the listed category, and odd line breaks are refused`() {
+        assertEquals("Home Gym", styleCategory(listOf("Home Gym"), " home   gym ", "🏋️", null).getOrThrow().first)
+        assertEquals("The hint must be a single line", error("Baby", null, "a\u2028b"))
+        assertEquals("The hint must be a single line", error("Baby", null, "a\tb"))
+    }
+
+    @Test
     fun `hints for Gemini keep the listed spelling and skip blank ones`() {
         val styles = mapOf("baby" to CategoryStyle("👶", "diapers"), "groceries" to CategoryStyle("🍕", "  "))
         assertEquals(mapOf("Baby" to "diapers"), categoryHints(cats, styles))
