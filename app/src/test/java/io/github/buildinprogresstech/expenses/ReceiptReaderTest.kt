@@ -249,6 +249,22 @@ class ReceiptReaderTest {
     ).build()
 
     @Test
+    fun aFailureNamesTheModelThatCalledNotTheOneChosenLater() = runTest {
+        server.enqueue(dailyLimit())
+        val first = reader.read(meta, photo()) as ReadOutcome.Failed
+        assertEquals(GeminiModels.DEFAULT, first.model)
+        repo.saveSettings(io.github.buildinprogresstech.expenses.core.AppSettings(geminiModel = "gemini-3.1-flash-lite"))
+        server.enqueue(dailyLimit())
+        val second = reader.read(meta, photo()) as ReadOutcome.Failed
+        assertEquals("gemini-3.1-flash-lite", second.model)
+        // a limit flagged for the model that was used leaves the other one free to read
+        repo.flagDailyLimit(second.model, 20, now)
+        assertTrue(repo.dailyLimitReached("gemini-3.1-flash-lite", now))
+        assertFalse(repo.dailyLimitReached(GeminiModels.DEFAULT, now))
+        assertFalse(repo.dailyLimitReached("gemini-3.1-flash-lite", now.plusSeconds(13 * 3600)))
+    }
+
+    @Test
     fun aDailyLimitIsToldFromAPerMinuteOneAndNamesTheResetTime() = runTest {
         server.enqueue(dailyLimit())
         val out = reader.read(meta, photo()) as ReadOutcome.Failed

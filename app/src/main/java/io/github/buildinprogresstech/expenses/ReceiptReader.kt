@@ -25,7 +25,8 @@ sealed interface ReadOutcome {
     data class Logged(val expense: CoreExpense, val dateNote: String, val amountText: String) : ReadOutcome
     /** Gemini found no merchant or no amount: nothing is stored. */
     data object Unreadable : ReadOutcome
-    data class Failed(val failure: GeminiFailure) : ReadOutcome
+    /** [model] is the one this call used: the setting can change while a read is running, and a daily limit belongs to it. */
+    data class Failed(val failure: GeminiFailure, val model: String) : ReadOutcome
     /** Gemini answered, but not in the expected form (cut off, not JSON). Worth another try. */
     data class BadAnswer(val message: String) : ReadOutcome
 }
@@ -63,7 +64,7 @@ class ReceiptReader(
         val currency = settings.currency
         val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), currency, zone().id)
         val response = when (val a = gemini.generate(settings.geminiModel, body)) {
-            is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure)
+            is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure, settings.geminiModel)
             is GeminiClient.Answer.Ok -> a.body
         }
         val fields = parseReceiptFields(response).getOrElse { return ReadOutcome.BadAnswer(it.message ?: "unreadable answer") }

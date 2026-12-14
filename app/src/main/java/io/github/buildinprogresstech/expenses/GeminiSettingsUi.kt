@@ -88,13 +88,16 @@ fun ModelPickerContent(ui: ModelPickerUi, onPick: (String) -> Unit) {
 
 /** Picks the Gemini model: the list comes from the saved key, and picking one saves it and wakes the reader. */
 @Composable
-fun ModelPicker(app: ExpenseApp) {
+fun ModelPicker(app: ExpenseApp, keyVersion: Int = 0) {
     val scope = rememberCoroutineScope()
     val settings by app.settings.collectAsStateWithLifecycle()
     var options by remember { mutableStateOf<List<GeminiModelInfo>>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    // Loads again when the key is saved or removed: another key can have other models.
+    LaunchedEffect(keyVersion) {
+        options = emptyList()
+        failed = false
         val list = runCatching { withContext(Dispatchers.IO) { app.gemini.models() } }.getOrNull()
         if (list is GeminiClient.ModelList.Ok && list.models.isNotEmpty()) options = list.models else failed = true
     }
@@ -164,9 +167,9 @@ fun GeminiUsage(app: ExpenseApp) {
 
 /** The Gemini section's model and usage parts, under the key editor. Only here (not in first-run setup). */
 @Composable
-fun GeminiModelAndUsage(app: ExpenseApp) {
+fun GeminiModelAndUsage(app: ExpenseApp, keyVersion: Int = 0) {
     HorizontalDivider()
-    ModelPicker(app)
+    ModelPicker(app, keyVersion)
     HorizontalDivider()
     GeminiUsage(app)
 }
