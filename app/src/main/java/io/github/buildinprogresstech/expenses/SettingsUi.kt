@@ -552,6 +552,8 @@ fun CategoryEditor(app: ExpenseApp) {
             onMove = { c, d -> edit(CategoryEdit.Move(c, d)) },
             onRemove = { c ->
                 val n = used[c.lowercase()] ?: 0
+                if (expanded == c) expanded = null
+                if (pickerFor == c) pickerFor = null
                 edit(CategoryEdit.Remove(c), if (n > 0) "$c removed from the list. Its $n expense${if (n == 1) "" else "s"} keep it." else null)
             },
             onPickEmoji = { c, e -> pickerFor = null; style(c, e, null) },
