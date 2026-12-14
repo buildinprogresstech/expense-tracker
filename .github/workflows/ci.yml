@@ -106,6 +106,8 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # Same 1080x2400 screen the flows were written on; a smaller one hides fields behind the keyboard.
+          profile: pixel_6
           disable-animations: true
           script: |
             adb install "$RUNNER_TEMP/smoke/app.apk"
