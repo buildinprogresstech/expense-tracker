@@ -4,6 +4,9 @@ appId: io.github.buildinprogresstech.expenses
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Next"
+    timeout: 30000
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
@@ -28,6 +31,10 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Reduced %"
 - eraseText
 - tapOn: "Save"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Washington, USA · Tax 10.25%.*"
+    direction: UP
 - assertVisible: "Washington, USA · Tax 10.25%.*"
 - tapOn: "Washington, USA · Tax 10.25%.*"
 - tapOn: "Ontario · .*"
