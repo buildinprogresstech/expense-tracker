@@ -18,9 +18,13 @@ appId: io.github.buildinprogresstech.expenses
     element: "Region.*optional.*"
 - tapOn: "Region.*optional.*"
 - inputText: "Washington, USA"
+- scrollUntilVisible:
+    element: "Tax %"
 - tapOn: "Tax %"
 - eraseText
 - inputText: "10.25"
+- scrollUntilVisible:
+    element: "Reduced %"
 - tapOn: "Reduced %"
 - eraseText
 - tapOn: "Save"
@@ -30,6 +34,8 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Ontario · .*"
 - tapOn: "Washington, USA · .*"
 - assertVisible: "Washington, USA · Tax 10.25%.*"
+- scrollUntilVisible:
+    element: "Reduced %"
 - tapOn: "Reduced %"
 - inputText: "12"
 - tapOn: "Save"

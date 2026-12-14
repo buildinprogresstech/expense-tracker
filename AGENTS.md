@@ -105,13 +105,13 @@ when a committed schema file changes, which means the database changed without a
 5. ~~Preview-first UI: shared theme, made-up sample data, `@Preview`s, Roborazzi PNGs~~
    (`Gallery` has the plain-data pieces and `RegionContent`; the other `app: ExpenseApp` screens are converted when next touched)
 6. ~~Drive backup (`drive.file`, daily WorkManager job, keep the 7 newest) and restore, round-trip tests~~
-   (tried on a real phone with a Google account: connect and first backup work; restore on a real phone not yet tried)
+   (tried on a real phone with a Google account: connect, first backup and restore all work)
 7. ~~Travel: foreign currencies converted to home (frankfurter.dev rates), the phone's time zone as a currency hint, split by share for foreign receipts~~
 8. ~~Tax region "Other region" with a name and its own rates~~ (name saved in meta, `TaxRegion.canadian` decides the Canadian prompt legend; tried on an emulator with `.maestro/other-region.yaml`)
 9. ~~Remove the n8n bridge (`Api.kt`, `LegacyImport.kt`, `importLegacy`, the "Old n8n backend" Settings section)~~
    (the app deletes `config.json` and `cacheDir/receipts` on every start, and `expenses.json` once `legacy_imported_at` is set)
 10. ~~Release signing + tagged GitHub Release with the APK and its SHA-256~~
-   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets in the `Prod` environment; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); CI builds the release APK (R8) on every push, and release.yml attaches `mapping.txt`; a release APK signed with the debug key passed all 4 Maestro flows on an emulator, but Gemini, Drive and rate calls were not run on it and there is no CI smoke test yet)
+   (`release.yml` on a `vX.Y.Z` tag, signing from the `RELEASE_*` secrets in the `Prod` environment; v0.2.0 and v0.3.0 released, so the workflow has run on a second tag; R8 is on since 2026-12-08 (`app/proguard-rules.pro`); CI builds the release APK (R8) on every push, and release.yml attaches `mapping.txt`; a release APK signed with the debug key passed all 4 Maestro flows on an emulator, but Gemini, Drive and rate calls were not run on it; the `release-smoke` CI job signs the R8 APK with a throwaway key and runs the Maestro flows on an emulator)
 12. ~~Budgets: set monthly budgets per category in Settings, with an "Edit budgets" link on the dashboard~~ (build before step 9, so its tests can set budgets through `saveBudgets`)
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots compared with references recorded on CI by the manual "Record screenshots" workflow; `SetupContent` and `BackupEditorContent` are stateless with their own tests (`BackupEditorTest` still drives the wired `BackupEditor` against a fake Drive, for the backup and restore logic). Both are in `Gallery`.
 
