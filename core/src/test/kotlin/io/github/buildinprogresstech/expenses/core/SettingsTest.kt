@@ -95,6 +95,17 @@ class SettingsTest {
     }
 
     @Test
+    fun `the Gemini model is a setting, checked and defaulted`() {
+        assertEquals(GeminiModels.DEFAULT, AppSettings().geminiModel)
+        val s = AppSettings(geminiModel = "gemini-3.1-flash-lite")
+        assertEquals(s, settingsFromMeta(s.toMeta()))
+        // an old install has no such key; a stored bad name is ignored
+        assertEquals(GeminiModels.DEFAULT, settingsFromMeta(s.toMeta() - AppSettings.KEY_GEMINI_MODEL).geminiModel)
+        assertEquals(GeminiModels.DEFAULT, settingsFromMeta(mapOf(AppSettings.KEY_GEMINI_MODEL to "../x")).geminiModel)
+        assertEquals(listOf("That isn't a Gemini model name"), validateSettings(AppSettings(geminiModel = "gpt-4")))
+    }
+
+    @Test
     fun `settings are checked before saving`() {
         assertEquals(emptyList(), validateSettings(AppSettings(regionId = "BC", currency = "usd").normalized()))
         assertEquals(listOf("Currency must be a 3-letter code, like CAD or USD"), validateSettings(AppSettings(currency = "C$")))

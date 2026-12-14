@@ -26,11 +26,11 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 3,
+    version = 4,
     exportSchema = true,
     entities = [
         ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
-        KeptReceiptRow::class, FxRateRow::class,
+        KeptReceiptRow::class, FxRateRow::class, GeminiUsageRow::class,
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,6 +57,16 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL(
                         "CREATE TABLE IF NOT EXISTS `fx_rates` (`date` TEXT NOT NULL, `base` TEXT NOT NULL, `quote` TEXT NOT NULL, " +
                             "`rate` REAL NOT NULL, `source` TEXT NOT NULL, `fetchedAt` TEXT NOT NULL, PRIMARY KEY(`date`, `base`, `quote`))",
+                    )
+                }
+            },
+            // 4: this phone's Gemini usage per quota day and model.
+            object : androidx.room.migration.Migration(3, 4) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `gemini_usage` (`day` TEXT NOT NULL, `model` TEXT NOT NULL, `requests` INTEGER NOT NULL, " +
+                            "`limited` INTEGER NOT NULL, `promptTokens` INTEGER NOT NULL, `outputTokens` INTEGER NOT NULL, " +
+                            "`dailyLimitHit` INTEGER NOT NULL DEFAULT 0, `dailyLimit` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`day`, `model`))",
                     )
                 }
             },
@@ -294,4 +304,48 @@ abstract class ExpenseDao {
 
     @Query("DELETE FROM fx_rates")
     abstract suspend fun clearFxRates()
+
+    // --- this phone's Gemini usage (not backed up) ---
+
+    /** Adds to the counts in one statement, so two reads at the same moment don't lose each other's. */
+    @Query(
+        "INSERT INTO gemini_usage (day, model, requests, limited, promptTokens, outputTokens, dailyLimitHit, dailyLimit) " +
+            "VALUES (:day, :model, :requests, :limited, :prompt, :output, 0, 0) " +
+            "ON CONFLICT(day, model) DO UPDATE SET requests = requests + :requests, limited = limited + :limited, " +
+            "promptTokens = promptTokens + :prompt, outputTokens = outputTokens + :output",
+    )
+    abstract suspend fun addUsage(day: String, model: String, requests: Long, limited: Long, prompt: Long, output: Long)
+
+    @Query(
+        "INSERT INTO gemini_usage (day, model, requests, limited, promptTokens, outputTokens, dailyLimitHit, dailyLimit) " +
+            "VALUES (:day, :model, 0, 0, 0, 0, 1, :limit) ON CONFLICT(day, model) DO UPDATE SET dailyLimitHit = 1, dailyLimit = :limit",
+    )
+    abstract suspend fun flagDailyLimit(day: String, model: String, limit: Long)
+
+    @Query("SELECT dailyLimitHit FROM gemini_usage WHERE day = :day AND model = :model")
+    abstract suspend fun dailyLimitHit(day: String, model: String): Boolean?
+
+    /** Rows from [fromDay] on (ISO dates sort as text). */
+    @Query("SELECT * FROM gemini_usage WHERE day >= :fromDay")
+    abstract fun observeUsageSince(fromDay: String): Flow<List<GeminiUsageRow>>
+
+    @Query("DELETE FROM gemini_usage WHERE day < :day")
+    abstract suspend fun deleteUsageBefore(day: String)
 }
+
+/**
+ * What this phone sent to one Gemini model on one quota day (Pacific time, see :core's GeminiUsage.kt).
+ * Not backed up: it describes this phone's use, like the rate cache. [dailyLimitHit] is set when Gemini said the daily limit was reached.
+ */
+@Entity(tableName = "gemini_usage", primaryKeys = ["day", "model"])
+data class GeminiUsageRow(
+    val day: String,
+    val model: String,
+    val requests: Long,
+    val limited: Long,
+    val promptTokens: Long,
+    val outputTokens: Long,
+    @ColumnInfo(defaultValue = "0") val dailyLimitHit: Boolean = false,
+    /** The daily request limit Google named when it was hit; 0 = it didn't say. */
+    @ColumnInfo(defaultValue = "0") val dailyLimit: Long = 0,
+)

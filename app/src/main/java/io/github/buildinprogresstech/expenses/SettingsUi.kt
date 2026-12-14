@@ -77,7 +77,12 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Section("Gemini API key") { GeminiKeyEditor(app) }
+            Section("Gemini API key") {
+                // The model list comes from the saved key, so it is loaded again whenever the key changes.
+                var keyVersion by remember { mutableIntStateOf(0) }
+                GeminiKeyEditor(app) { keyVersion++ }
+                GeminiModelAndUsage(app, keyVersion)
+            }
             Section("Tax region") { RegionEditor(app) }
             Section("Currency") { CurrencyEditor(app) }
             Section("Exchange rates") { FxEditor(app) }
@@ -196,7 +201,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Status(text: String?) {
+internal fun Status(text: String?) {
     if (text == null) return
     val color = when {
         text.startsWith("✓") -> Green
@@ -208,7 +213,7 @@ private fun Status(text: String?) {
 
 /** Enter, show, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key. */
 @Composable
-fun GeminiKeyEditor(app: ExpenseApp) {
+fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var saved by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
     var key by remember { mutableStateOf(saved) }
@@ -245,6 +250,7 @@ fun GeminiKeyEditor(app: ExpenseApp) {
                                 withContext(Dispatchers.IO) { app.geminiKey.set(key) }
                                 saved = key
                                 ReadWorker.enqueue(app)
+                                onKeyChanged()
                                 if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
                             } else "✗ ${f.message.trimEnd('.')}. Not saved."
                         },
@@ -253,6 +259,7 @@ fun GeminiKeyEditor(app: ExpenseApp) {
                             withContext(Dispatchers.IO) { app.geminiKey.set(key) }
                             saved = key
                             ReadWorker.enqueue(app)
+                            onKeyChanged()
                             "✓ Saved. Couldn't reach Gemini to check it (${it.message})"
                         },
                     )
@@ -264,6 +271,7 @@ fun GeminiKeyEditor(app: ExpenseApp) {
             OutlinedButton(enabled = !busy, onClick = {
                 app.geminiKey.set(null)
                 saved = ""; key = ""
+                onKeyChanged()
                 status = "Key removed. New receipts wait until you add one."
             }) { Text("Remove") }
         }

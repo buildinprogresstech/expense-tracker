@@ -175,10 +175,88 @@ class GeminiRequestsTest {
     }
 
     @Test
-    fun `rate limits and server errors are retried later`() {
-        assertIs<GeminiFailure.Later>(geminiFailure(429, error(429, "RESOURCE_EXHAUSTED", "Quota exceeded.")))
+    fun `server errors are retried later`() {
         assertIs<GeminiFailure.Later>(geminiFailure(503, error(503, "UNAVAILABLE", "The model is overloaded.")))
         assertIs<GeminiFailure.Later>(geminiFailure(502, "<html>Bad Gateway</html>"))
+    }
+
+    private fun quotaError(quotaId: String?, value: String? = null, retryDelay: String? = null) = buildJsonObject {
+        put("error", buildJsonObject {
+            put("code", 429)
+            put("message", "You exceeded your current quota.")
+            put("status", "RESOURCE_EXHAUSTED")
+            put("details", buildJsonArray {
+                if (quotaId != null) add(buildJsonObject {
+                    put("@type", "type.googleapis.com/google.rpc.QuotaFailure")
+                    put("violations", buildJsonArray {
+                        add(buildJsonObject {
+                            put("quotaId", quotaId)
+                            if (value != null) put("quotaValue", value)
+                        })
+                    })
+                })
+                if (retryDelay != null) add(buildJsonObject {
+                    put("@type", "type.googleapis.com/google.rpc.RetryInfo")
+                    put("retryDelay", retryDelay)
+                })
+            })
+        })
+    }.toString()
+
+    @Test
+    fun `a daily limit is told apart from a per-minute one`() {
+        val daily = geminiFailure(429, quotaError("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "20", "37s"))
+        assertIs<GeminiFailure.Quota>(daily)
+        assertTrue(daily.daily)
+        assertEquals(20L, daily.limit)
+        assertEquals(java.time.Duration.ofSeconds(37), daily.retryAfter)
+        val minute = geminiFailure(429, quotaError("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "5", "12.5s"))
+        assertIs<GeminiFailure.Quota>(minute)
+        assertFalse(minute.daily)
+        assertEquals(java.time.Duration.ofMillis(12500), minute.retryAfter)
+    }
+
+    @Test
+    fun `a 429 without details is a per-minute limit`() {
+        val f = geminiFailure(429, error(429, "RESOURCE_EXHAUSTED", "Quota exceeded."))
+        assertIs<GeminiFailure.Quota>(f)
+        assertFalse(f.daily)
+        assertNull(f.limit)
+        assertNull(f.retryAfter)
+    }
+
+    @Test
+    fun `a missing model waits for the user, a bad key still wins`() {
+        assertIs<GeminiFailure.Model>(geminiFailure(404, error(404, "NOT_FOUND", "models/gemini-9 is not found for API version v1beta")))
+        assertIs<GeminiFailure.Key>(geminiFailure(403, error(403, "PERMISSION_DENIED", "denied")))
+    }
+
+    private val modelList = """{"models":[
+        {"name":"models/gemini-3.1-flash-lite","displayName":"Gemini 3.1 Flash-Lite","supportedGenerationMethods":["generateContent","countTokens"]},
+        {"name":"models/gemini-3.5-flash","displayName":"Gemini 3.5 Flash","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-pro","displayName":"Gemini 3.5 Pro","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-3.5-flash-preview-tts","displayName":"TTS","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","supportedGenerationMethods":["generateContent"]},
+        {"name":"models/gemini-embedding-flash","displayName":"Embed","supportedGenerationMethods":["embedContent"]},
+        {"name":"models/gemini-3.6-flash-image","displayName":"Img","supportedGenerationMethods":["generateContent"]}
+    ]}"""
+
+    @Test
+    fun `only Flash models that can generate are offered, newest first`() {
+        assertEquals(
+            listOf("gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash"),
+            pickableModels(modelList).map { it.id },
+        )
+        assertEquals("Gemini 3.5 Flash", pickableModels(modelList).first().displayName)
+        assertEquals(emptyList(), pickableModels("not json"))
+    }
+
+    @Test
+    fun `model names are safe for a URL path`() {
+        assertTrue(isGeminiModelName("gemini-3.5-flash"))
+        assertFalse(isGeminiModelName("gemini-3.5-flash/../x"))
+        assertFalse(isGeminiModelName("gpt-4"))
+        assertFalse(isGeminiModelName("gemini-3.5-flash:generateContent?x"))
     }
 
     @Test

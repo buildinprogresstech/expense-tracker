@@ -14,11 +14,41 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** The models the old backend used: a light one for the receipt fields, a stronger one for line items. */
+/** One model reads both the receipt fields and the line items; the user can pick another in Settings. */
 object GeminiModels {
-    const val FIELDS = "gemini-3.1-flash-lite"
-    const val ITEMS = "gemini-3.5-flash"
+    const val DEFAULT = "gemini-3.5-flash"
 }
+
+private val MODEL_NAME = Regex("^gemini-[a-z0-9.\\-]{1,60}$")
+
+/** A model name is safe to put in the request URL path. */
+fun isGeminiModelName(name: String): Boolean = MODEL_NAME.matches(name)
+
+/** A model the user can pick: [id] goes in the URL, [displayName] is what Google calls it. */
+data class GeminiModelInfo(val id: String, val displayName: String)
+
+private val NOT_FOR_RECEIPTS = listOf("-tts", "-image", "-live", "embedding", "-audio", "-robotics", "-computer-use", "-customtools")
+
+/**
+ * Reads a `models.list` answer into the Flash models that can generateContent, newest version first.
+ * Pro models are left out on purpose: much more expensive, no gain for receipts.
+ */
+fun pickableModels(listJson: String): List<GeminiModelInfo> {
+    val models = runCatching { lenient.parseToJsonElement(listJson).jsonObject["models"] as? JsonArray }.getOrNull().orEmpty()
+    return models.mapNotNull { m ->
+        val o = m as? JsonObject ?: return@mapNotNull null
+        val id = (o["name"] as? JsonPrimitive)?.contentOrNull?.removePrefix("models/") ?: return@mapNotNull null
+        val methods = (o["supportedGenerationMethods"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        val display = (o["displayName"] as? JsonPrimitive)?.contentOrNull?.clean().orEmpty().ifEmpty { id }
+        if ("generateContent" !in methods || !isGeminiModelName(id) || "flash" !in id) return@mapNotNull null
+        if (NOT_FOR_RECEIPTS.any { it in id }) return@mapNotNull null
+        GeminiModelInfo(id, display)
+    }.distinctBy { it.id }.sortedWith(compareByDescending<GeminiModelInfo> { versionOf(it.id) }.thenBy { it.id })
+}
+
+/** The first number in "gemini-3.5-flash" (3.5) as a sortable value; 0 when there is none. */
+private fun versionOf(id: String): Double =
+    Regex("""\d+(\.\d+)?""").find(id)?.value?.toDoubleOrNull() ?: 0.0
 
 private val lenient = Json { ignoreUnknownKeys = true }
 
@@ -240,11 +270,44 @@ sealed interface GeminiFailure {
     /** The key is missing, wrong or not allowed to use the API: the user has to fix it in Settings. */
     data class Key(override val message: String) : GeminiFailure
 
-    /** Quota or rate limit, a server error or overload: try again later. */
+    /** A server error or overload: try again later. */
     data class Later(override val message: String) : GeminiFailure
+
+    /**
+     * The chosen model doesn't exist (any more): the user has to pick another in Settings. Receipts wait, like for a bad key.
+     */
+    data class Model(override val message: String) : GeminiFailure
+
+    /**
+     * A rate limit or quota (HTTP 429). [daily]: the per-day limit, which only resets at midnight Pacific time.
+     * [retryAfter]: what Google said to wait, if it did. [limit]: the limit's value Google reported, e.g. 20.
+     */
+    data class Quota(
+        override val message: String,
+        val retryAfter: java.time.Duration? = null,
+        val daily: Boolean = false,
+        val limit: Long? = null,
+    ) : GeminiFailure
 
     /** The request itself was refused (e.g. the file is too big or not a receipt Gemini can open). */
     data class Refused(override val message: String) : GeminiFailure
+}
+
+/** A 429: the details say which limit (a quotaId with "PerDay" is the daily one), what it is, and how long to wait. */
+private fun quotaFailure(err: JsonObject?): GeminiFailure.Quota {
+    val details = (err?.get("details") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+    val violations = details
+        .filter { (it["@type"] as? JsonPrimitive)?.contentOrNull?.endsWith("QuotaFailure") == true }
+        .flatMap { (it["violations"] as? JsonArray).orEmpty() }
+        .mapNotNull { it as? JsonObject }
+    val daily = violations.any { (it["quotaId"] as? JsonPrimitive)?.contentOrNull?.contains("PerDay") == true }
+    val limit = violations.firstNotNullOfOrNull { (it["quotaValue"] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() }
+    val retry = details
+        .firstNotNullOfOrNull { (it["retryDelay"] as? JsonPrimitive)?.contentOrNull }
+        ?.removeSuffix("s")?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }
+        ?.let { java.time.Duration.ofMillis((it * 1000).toLong()) }
+    val text = if (daily) "Gemini's daily limit for this model was reached" else "Gemini's per-minute limit was reached; will retry"
+    return GeminiFailure.Quota(text, retry, daily, limit)
 }
 
 /** Classifies a non-200 generateContent answer from its HTTP code and error body ({"error":{code,message,status,details}}). */
@@ -260,8 +323,10 @@ fun geminiFailure(code: Int, body: String): GeminiFailure {
         status == "UNAUTHENTICATED" || status == "PERMISSION_DENIED"
     return when {
         keyProblem -> GeminiFailure.Key("Gemini rejected the API key" + if (message.isNotEmpty()) ": $message" else "")
-        code == 429 || status == "RESOURCE_EXHAUSTED" -> GeminiFailure.Later("Gemini's rate limit or quota was reached; will retry")
+        code == 429 || status == "RESOURCE_EXHAUSTED" -> quotaFailure(err)
         code >= 500 || code == 408 -> GeminiFailure.Later("Gemini is unavailable (HTTP $code); will retry")
+        code == 404 || status == "NOT_FOUND" ->
+            GeminiFailure.Model("The Gemini model isn't available: choose another in Settings" + if (message.isNotEmpty()) " ($message)" else "")
         else -> GeminiFailure.Refused("Gemini refused the request (HTTP $code)" + if (message.isNotEmpty()) ": $message" else "")
     }
 }

@@ -4,6 +4,10 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.TaxRegions
+import io.github.buildinprogresstech.expenses.core.GeminiModelInfo
+import io.github.buildinprogresstech.expenses.core.UsageRow
+import io.github.buildinprogresstech.expenses.core.summarizeUsage
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -45,5 +49,24 @@ object SampleData {
     val budgetsRefused = budgetsState.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
 
     val queue = QueueState(pending = 2)
+
+    val models = listOf(
+        GeminiModelInfo("gemini-3.5-flash", "Gemini 3.5 Flash"),
+        GeminiModelInfo("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"),
+    )
+    /** 12:00 on 2026-12-13 in Pacific time. */
+    private val usageNow = Instant.parse("2026-12-13T20:00:00Z")
+    private val usageRows = listOf(
+        UsageRow(LocalDate.of(2026, 12, 13), "gemini-3.5-flash", 6, 0, 9_200, 1_400),
+        UsageRow(LocalDate.of(2026, 12, 13), "gemini-3.1-flash-lite", 2, 0, 3_100, 400),
+        UsageRow(LocalDate.of(2026, 12, 2), "gemini-3.5-flash", 14, 0, 21_000, 3_300),
+    )
+    private val usageLimitRows = listOf(
+        UsageRow(LocalDate.of(2026, 12, 13), "gemini-3.5-flash", 21, 1, 32_000, 4_800, dailyLimitHit = true, dailyLimit = 20),
+        UsageRow(LocalDate.of(2026, 12, 2), "gemini-3.5-flash", 14, 0, 21_000, 3_300),
+    )
+    val usage = GeminiUsageUi(summarizeUsage(usageRows, usageNow), "00:00")
+    val usageDailyLimit = GeminiUsageUi(summarizeUsage(usageLimitRows, usageNow), "00:00")
+    val usageNone = GeminiUsageUi(summarizeUsage(emptyList(), usageNow), "00:00")
     val named = AppSettings(TaxRegions.CUSTOM, 0.1025, 0.0, "USD", customRegionName = "Washington, USA")
 }

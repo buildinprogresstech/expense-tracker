@@ -1,7 +1,8 @@
 package io.github.buildinprogresstech.expenses
 
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
-import io.github.buildinprogresstech.expenses.core.GeminiModels
+import io.github.buildinprogresstech.expenses.core.quotaResetAt
+import java.time.format.DateTimeFormatter
 import io.github.buildinprogresstech.expenses.core.ReceiptOutcome
 import io.github.buildinprogresstech.expenses.core.finishReceipt
 import io.github.buildinprogresstech.expenses.core.parseReadItems
@@ -24,9 +25,19 @@ sealed interface ReadOutcome {
     data class Logged(val expense: CoreExpense, val dateNote: String, val amountText: String) : ReadOutcome
     /** Gemini found no merchant or no amount: nothing is stored. */
     data object Unreadable : ReadOutcome
-    data class Failed(val failure: GeminiFailure) : ReadOutcome
+    /** [model] is the one this call used: the setting can change while a read is running, and a daily limit belongs to it. */
+    data class Failed(val failure: GeminiFailure, val model: String) : ReadOutcome
     /** Gemini answered, but not in the expected form (cut off, not JSON). Worth another try. */
     data class BadAnswer(val message: String) : ReadOutcome
+}
+
+/** What to tell the user about a failure; a daily limit names the model and when it resets, in the user's own time. */
+fun failureText(failure: GeminiFailure, model: String, zone: ZoneId = ZoneId.systemDefault(), now: Instant = Instant.now()): String = when {
+    failure is GeminiFailure.Quota && failure.daily ->
+        "Daily limit for $model reached; receipts will be read after " +
+            quotaResetAt(now).atZone(zone).toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm")) + " (midnight Pacific), or choose another model in Settings"
+    failure is GeminiFailure.Model -> "The Gemini model $model isn't available: choose another in Settings"
+    else -> failure.message
 }
 
 /**
@@ -49,10 +60,11 @@ class ReceiptReader(
     @Throws(IOException::class)
     suspend fun read(meta: QueuedReceipt, file: File): ReadOutcome {
         val pdf = meta.mimeType == "application/pdf"
-        val currency = repo.settings().currency
+        val settings = repo.settings()
+        val currency = settings.currency
         val body = receiptFieldsRequest(base64(file), meta.mimeType, repo.categoryList(), currency, zone().id)
-        val response = when (val a = gemini.generate(GeminiModels.FIELDS, body)) {
-            is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure)
+        val response = when (val a = gemini.generate(settings.geminiModel, body)) {
+            is GeminiClient.Answer.Failed -> return ReadOutcome.Failed(a.failure, settings.geminiModel)
             is GeminiClient.Answer.Ok -> a.body
         }
         val fields = parseReceiptFields(response).getOrElse { return ReadOutcome.BadAnswer(it.message ?: "unreadable answer") }
@@ -80,8 +92,8 @@ class ReceiptReader(
         val base = repo.expense(baseFileId) ?: throw IOException("This expense no longer exists")
         val settings = repo.settings()
         val body = receiptItemsRequest(base64(file), fileType(file), settings.region, base.currency.ifBlank { settings.currency }, settings.currency)
-        val response = when (val a = gemini.generate(GeminiModels.ITEMS, body)) {
-            is GeminiClient.Answer.Failed -> throw IOException(a.failure.message)
+        val response = when (val a = gemini.generate(settings.geminiModel, body)) {
+            is GeminiClient.Answer.Failed -> throw IOException(failureText(a.failure, settings.geminiModel, zone(), clock()))
             is GeminiClient.Answer.Ok -> a.body
         }
         val read = parseReadItems(response, base.category.ifBlank { "Other" }).getOrElse { throw IOException(it.message) }

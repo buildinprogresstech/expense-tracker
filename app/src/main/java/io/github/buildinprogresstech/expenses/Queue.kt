@@ -16,11 +16,16 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
+import io.github.buildinprogresstech.expenses.core.FailureStep
+import io.github.buildinprogresstech.expenses.core.resumeAfterDailyLimit
+import io.github.buildinprogresstech.expenses.core.setAsideAfterBadAnswer
+import io.github.buildinprogresstech.expenses.core.stepAfterFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
@@ -31,6 +36,8 @@ data class QueuedReceipt(
     val takenAt: String,
     val mimeType: String = "image/jpeg",
     val attempts: Int = 0,
+    /** Cut-off or garbled answers only: rate limits and network problems don't count towards setting a receipt aside. */
+    val badAnswers: Int = 0,
     val lastError: String? = null,
 )
 
@@ -86,8 +93,13 @@ class ReceiptQueue(context: Context) {
     }
 
     @Synchronized
-    fun noteError(data: File, meta: QueuedReceipt, error: String) {
-        metaOf(data).writeText(json.encodeToString(QueuedReceipt.serializer(), meta.copy(attempts = meta.attempts + 1, lastError = error)))
+    fun noteError(data: File, meta: QueuedReceipt, error: String, badAnswer: Boolean = false) {
+        val next = meta.copy(
+            attempts = meta.attempts + 1,
+            badAnswers = meta.badAnswers + if (badAnswer) 1 else 0,
+            lastError = error,
+        )
+        metaOf(data).writeText(json.encodeToString(QueuedReceipt.serializer(), next))
     }
 
     @Synchronized
@@ -128,11 +140,41 @@ class ReceiptQueue(context: Context) {
     }
 }
 
+/**
+ * Starts reading again after a daily Gemini limit, just after the quota day changes (midnight Pacific). It can't be
+ * ReadWorker itself: that is expedited (which can't have a delay) and a running worker can't reschedule itself.
+ */
+class ResumeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        ReadWorker.enqueue(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        private const val NAME = "resume-reading"
+
+        fun schedule(context: Context, now: Instant = Instant.now()) {
+            val delay = java.time.Duration.between(now, resumeAfterDailyLimit(now))
+            val request = OneTimeWorkRequestBuilder<ResumeWorker>().setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
+
 /** Reads queued receipts one by one with Gemini, oldest first, picking up receipts added while it runs. */
 class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val app = applicationContext as ExpenseApp
         var retry = false
+        // A daily limit already hit today for the chosen model: don't spend more calls on 429s until the quota day changes.
+        val model = app.expenses.settings().geminiModel
+        if (app.queue.next() != null && app.expenses.dailyLimitReached(model)) {
+            val text = failureText(GeminiFailure.Quota("", daily = true), model)
+            app.queue.next()?.let { (meta, _) -> app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) } }
+            app.setQueueError(text)
+            ResumeWorker.schedule(applicationContext)
+            return@withContext Result.success()
+        }
         loop@ while (true) {
             val (meta, file) = app.queue.next() ?: break
             app.scans.update(meta.clientId) { it.copy(state = ScanState.READING, detail = "") }
@@ -160,33 +202,46 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     app.scans.update(meta.clientId) { it.copy(state = ScanState.UNREADABLE, detail = "") }
                 }
                 is ReadOutcome.BadAnswer -> {
-                    if (meta.attempts + 1 >= MAX_BAD_ANSWERS) {
+                    if (setAsideAfterBadAnswer(meta.badAnswers)) {
                         app.queue.moveToFailed(file, meta, out.message)
                         app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = out.message) }
                     } else {
-                        app.queue.noteError(file, meta, out.message)
+                        app.queue.noteError(file, meta, out.message, badAnswer = true)
                         app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = "Will try again") }
                         retry = true
                         break@loop
                     }
                 }
-                is ReadOutcome.Failed -> when (val f = out.failure) {
-                    is GeminiFailure.Key -> {
-                        // Waits for a working key: saving Settings starts the worker again.
-                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = f.message) }
-                        app.setQueueError(f.message)
-                        break@loop
-                    }
-                    is GeminiFailure.Later -> {
-                        app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = f.message) }
-                        app.queue.noteError(file, meta, f.message)
-                        app.setQueueError(f.message)
-                        retry = true
-                        break@loop
-                    }
-                    is GeminiFailure.Refused -> {
-                        app.queue.moveToFailed(file, meta, f.message)
-                        app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = f.message) }
+                is ReadOutcome.Failed -> {
+                    val f = out.failure
+                    // The model this call used, not the one chosen when the worker started: it may have been switched since.
+                    val text = failureText(f, out.model)
+                    when (val step = stepAfterFailure(f, Instant.now())) {
+                        // Waits for a working key or model: saving Settings starts the worker again.
+                        FailureStep.WaitForUser -> {
+                            app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) }
+                            app.setQueueError(text)
+                            break@loop
+                        }
+                        // No point retrying today: wait for the quota day to change (or another model).
+                        is FailureStep.PauseUntil -> {
+                            app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) }
+                            app.setQueueError(text)
+                            runCatching { app.expenses.flagDailyLimit(out.model, step.limit) }
+                            ResumeWorker.schedule(applicationContext)
+                            break@loop
+                        }
+                        FailureStep.RetryLater -> {
+                            app.scans.update(meta.clientId) { it.copy(state = ScanState.WAITING, detail = text) }
+                            app.queue.noteError(file, meta, f.message)
+                            app.setQueueError(text)
+                            retry = true
+                            break@loop
+                        }
+                        FailureStep.SetAside -> {
+                            app.queue.moveToFailed(file, meta, f.message)
+                            app.scans.update(meta.clientId) { it.copy(state = ScanState.FAILED, detail = f.message) }
+                        }
                     }
                 }
             }
@@ -198,9 +253,6 @@ class ReadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     companion object {
         private const val NAME = "read-receipts"
-        /** A receipt whose answers come back cut off or garbled this many times is set aside. */
-        const val MAX_BAD_ANSWERS = 3
-
         /** now = true replaces a worker that is only waiting out a retry delay, so a new receipt goes right away. */
         fun enqueue(context: Context, now: Boolean = true) {
             val wm = WorkManager.getInstance(context.applicationContext)
