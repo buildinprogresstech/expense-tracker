@@ -7,6 +7,7 @@ import io.github.buildinprogresstech.expenses.core.TaxRegions
 import io.github.buildinprogresstech.expenses.core.GeminiModelInfo
 import io.github.buildinprogresstech.expenses.core.UsageRow
 import io.github.buildinprogresstech.expenses.core.summarizeUsage
+import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -47,6 +48,14 @@ object SampleData {
     val categories = listOf("Groceries", "Dining", "Transport", "Home Improvement", "Shopping", "Other")
     val budgetsState = BudgetsState(categories, data.budgets, "CAD")
     val budgetsRefused = budgetsState.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+
+    val categoryEditor = CategoryEditorState(
+        categories = listOf("Groceries", "Dining", "Baby", "Home Improvement", "Other"),
+        styles = mapOf("baby" to CategoryStyle("👶", "diapers, formula, baby clothes, daycare"), "groceries" to CategoryStyle("🍕")),
+        used = mapOf("groceries" to 3, "dining" to 2),
+    )
+    val categoryEditorExpanded = categoryEditor.copy(expanded = "Baby")
+    val categoryEditorRefused = categoryEditorExpanded.copy(status = "⚠ The hint can be at most 120 characters")
 
     val queue = QueueState(pending = 2)
 

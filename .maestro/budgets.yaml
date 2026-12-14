@@ -4,6 +4,9 @@ appId: io.github.buildinprogresstech.expenses
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Next"
+    timeout: 30000
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"

@@ -3,6 +3,9 @@ appId: io.github.buildinprogresstech.expenses
 ---
 - launchApp:
     clearState: true
+- extendedWaitUntil:
+    visible: "Welcome"
+    timeout: 30000
 - assertVisible: "Welcome"
 - tapOn: "Next"
 - assertVisible: "Tax and currency"

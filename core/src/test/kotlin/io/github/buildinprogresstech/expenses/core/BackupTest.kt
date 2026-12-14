@@ -21,6 +21,7 @@ class BackupTest {
         ),
         budgets = listOf(BackupBudget("Groceries", 600.0), BackupBudget("Dining", 0.1 + 0.2)),
         categories = listOf("Groceries", "Shopping", "Pets", "Other"),
+        categoryStyles = listOf(BackupCategoryStyle("Pets", "🐶", "food, vet, grooming"), BackupCategoryStyle("Shopping", emoji = "🎁")),
         receipts = listOf(
             BackupReceipt("app-1", 44.25, 5.75, 50.0, listOf(
                 BackupItem("Organic bananas", "ORG BNNA", 3.49, "none", "Groceries"),
@@ -77,6 +78,35 @@ class BackupTest {
         val b = decodeBackup(gz(text)).getOrThrow()
         val e = b.expenses.single().toExpense()
         assertTrue(e.homeAmount == null && e.homeCurrency == null && e.fxRate == null && e.fxSource == "")
+    }
+
+    @Test
+    fun `a version 2 backup without styles restores with no styles`() {
+        val text = """{"format":"$BACKUP_FORMAT","version":2,"createdAt":"2026-12-04T03:15:00Z","categories":["Groceries","Other"]}"""
+        val b = decodeBackup(gz(text)).getOrThrow()
+        assertEquals(emptyList(), b.categoryStyles)
+        assertEquals(emptyMap(), b.restorableStyles())
+    }
+
+    @Test
+    fun `styles for categories that aren't listed or no longer valid never block a restore`() {
+        val b = sample.copy(categoryStyles = listOf(
+            BackupCategoryStyle("pets", "🐶", "  vet  "),       // spelled differently: listed spelling wins, hint trimmed
+            BackupCategoryStyle("Gone", "🎁", "x"),               // not listed: dropped
+            BackupCategoryStyle("Shopping", "🦄", "a".repeat(MAX_CATEGORY_HINT_LENGTH + 1)), // both invalid: dropped entirely
+            BackupCategoryStyle("Other", "🎁", "line\nbreak"),    // hint blanked, emoji kept
+        ))
+        assertEquals(emptyList(), checkBackup(b))
+        assertEquals(
+            mapOf("Pets" to CategoryStyle("🐶", "vet"), "Other" to CategoryStyle("🎁", "")),
+            decodeBackup(encodeBackup(b)).getOrThrow().restorableStyles(),
+        )
+    }
+
+    @Test
+    fun `a style listed twice is refused`() {
+        val b = sample.copy(categoryStyles = listOf(BackupCategoryStyle("Pets", "🐶"), BackupCategoryStyle("pets", "🐱")))
+        assertTrue("category styles listed twice: pets" in checkBackup(b))
     }
 
     @Test

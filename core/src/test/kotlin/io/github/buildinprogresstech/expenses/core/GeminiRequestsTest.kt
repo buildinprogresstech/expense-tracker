@@ -65,6 +65,23 @@ class GeminiRequestsTest {
     }
 
     @Test
+    fun `a category's hint follows the list, before the Home Improvement guidance, and blank hints are skipped`() {
+        val cats = listOf("Groceries", "Baby", "Home Improvement", "Other")
+        val d = categoryDescription(cats, mapOf("Baby" to "diapers, formula.", "Groceries" to "  "))
+        assertTrue(d.startsWith("Best-fit expense category: Groceries, Baby, Home Improvement, Other. Baby: diapers, formula. Use Home Improvement"), d)
+        assertFalse("Groceries:" in d)
+        assertEquals(categoryDescription(cats), categoryDescription(cats, emptyMap()))
+    }
+
+    @Test
+    fun `hints reach the fields request but the category enum is unchanged`() {
+        val cats = listOf("Groceries", "Baby", "Other")
+        val body = receiptFieldsRequest("x", "image/jpeg", cats, "CAD", hints = mapOf("Baby" to "diapers")).toString()
+        assertTrue("Baby: diapers." in body)
+        assertEquals(receiptFieldsRequest("x", "image/jpeg", cats, "CAD").toString(), receiptFieldsRequest("x", "image/jpeg", cats, "CAD", hints = emptyMap()).toString())
+    }
+
+    @Test
     fun `a file that isn't an image or PDF is sent as JPEG`() {
         assertEquals("application/pdf", receiptMime("application/pdf"))
         assertEquals("image/png", receiptMime("Image/PNG; charset=binary"))

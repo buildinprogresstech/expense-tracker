@@ -81,9 +81,10 @@ private const val HOME_IMPROVEMENT_HINT =
         "goods, clothing and other electronics (phones, computers, TVs, headphones, etc.). "
 
 /** The category field's description: the user's categories, with the old backend's Home Improvement guidance when that category exists. */
-internal fun categoryDescription(categories: List<String>): String {
+internal fun categoryDescription(categories: List<String>, hints: Map<String, String> = emptyMap()): String {
     val hint = if (categories.any { it.equals("Home Improvement", ignoreCase = true) }) HOME_IMPROVEMENT_HINT else ""
-    return "Best-fit expense category: " + categories.joinToString(", ") + ". " + hint +
+    val own = categories.mapNotNull { c -> hints[c]?.trim()?.takeIf { it.isNotEmpty() }?.let { "$c: ${it.trimEnd('.')}. " } }.joinToString("")
+    return "Best-fit expense category: " + categories.joinToString(", ") + ". " + own + hint +
         "For a return or refund, use the category the returned items would have had when bought."
 }
 
@@ -132,7 +133,7 @@ internal fun namesAPlace(zone: String): Boolean {
  * The generateContent body that reads a receipt's fields (merchant, date, category, amount, return, currency,
  * payment, description). [categories] are the user's; [defaultCurrency] is used when none is printed.
  */
-fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String, timeZone: String? = null): JsonObject {
+fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>, defaultCurrency: String, timeZone: String? = null, hints: Map<String, String> = emptyMap()): JsonObject {
     // Where the phone is gives a hint for receipts that show no currency; the receipt itself still wins.
     val zoneHint = timeZone?.takeIf { namesAPlace(it) }?.let { " The phone's time zone is $it. A currency printed on the receipt always wins. If none is printed, or only a symbol several currencies share (such as a plain \$), use the currency of that time zone's region when it uses that symbol; otherwise use $defaultCurrency." } ?: ""
     val schema = buildJsonObject {
@@ -140,7 +141,7 @@ fun receiptFieldsRequest(base64: String, mime: String, categories: List<String>,
         putJsonObject("properties") {
             put("date", prop("STRING", "Transaction date in YYYY-MM-DD format, exactly as shown on the receipt. If no date is visible anywhere on the receipt, leave this field empty — do not guess a date. Always write the year in the Gregorian calendar: convert a Buddhist-era (25xx) or other non-Gregorian year.", nullable = true))
             put("merchant", prop("STRING", "Name of the store, restaurant, or vendor"))
-            put("category", prop("STRING", categoryDescription(categories), enum = categories))
+            put("category", prop("STRING", categoryDescription(categories, hints), enum = categories))
             put("amount", prop("NUMBER", "Total amount paid, as a plain positive number with no currency symbol. Use the full total including taxes BEFORE any gift card, store credit or rewards points were applied (those are payment methods, not discounts), e.g. if the total was 35.41 and a gift card covered 21.21, amount is 35.41, not 14.20. For a return or refund, the total refunded, also as a positive number."))
             put("isReturn", prop("BOOLEAN", "true if this is a return or refund receipt (money given back to the customer, e.g. RETURN/REFUND printed, or a negative total); false for a normal purchase. Paying for a purchase with a gift card or store credit is still a normal purchase (false)."))
             put("currency", prop("STRING", "Default to $defaultCurrency. Only use a different 3-letter currency code (e.g. USD, EUR, GBP) if the receipt explicitly states or clearly shows a different currency.$zoneHint"))

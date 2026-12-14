@@ -61,6 +61,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.bareAuthority
@@ -75,8 +77,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ExpenseApp
         setContent {
+            val styles by remember { app.data.map { it.categoryStyles }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptyMap())
             ExpenseTheme {
-                AppRoot(app)
+                androidx.compose.runtime.CompositionLocalProvider(LocalCategoryStyles provides styles) {
+                    AppRoot(app)
+                }
             }
         }
     }

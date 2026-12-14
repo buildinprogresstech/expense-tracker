@@ -26,7 +26,7 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 4,
+    version = 5,
     exportSchema = true,
     entities = [
         ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
@@ -68,6 +68,13 @@ abstract class AppDatabase : RoomDatabase() {
                             "`limited` INTEGER NOT NULL, `promptTokens` INTEGER NOT NULL, `outputTokens` INTEGER NOT NULL, " +
                             "`dailyLimitHit` INTEGER NOT NULL DEFAULT 0, `dailyLimit` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`day`, `model`))",
                     )
+                }
+            },
+            // 5: a category's emoji and hint for Gemini (empty = default / none).
+            object : androidx.room.migration.Migration(4, 5) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE `categories` ADD COLUMN `emoji` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE `categories` ADD COLUMN `hint` TEXT NOT NULL DEFAULT ''")
                 }
             },
         )
@@ -118,7 +125,14 @@ data class BudgetRow(@PrimaryKey val category: String, val amount: Double)
 
 /** The category list, in the order the app shows it. */
 @Entity(tableName = "categories")
-data class CategoryRow(@PrimaryKey val name: String, val position: Int)
+data class CategoryRow(
+    @PrimaryKey val name: String,
+    val position: Int,
+    /** The emoji the user picked from :core's CATEGORY_EMOJIS; empty = the default. */
+    @ColumnInfo(defaultValue = "''") val emoji: String = "",
+    /** An optional hint for Gemini when it picks the category; empty = none. */
+    @ColumnInfo(defaultValue = "''") val hint: String = "",
+)
 
 /** The totals printed on a receipt whose line items were read. Null = not read. */
 @Entity(tableName = "receipt_reads")
@@ -197,11 +211,18 @@ abstract class ExpenseDao {
     @Insert
     abstract suspend fun insertCategories(rows: List<CategoryRow>)
 
+    @Query("SELECT * FROM categories ORDER BY position")
+    abstract suspend fun categoryRows(): List<CategoryRow>
+
+    /** Rewrites the whole list; rows carry their own emoji and hint, so a style survives a move, add or remove. */
     @Transaction
-    open suspend fun replaceCategories(names: List<String>) {
+    open suspend fun replaceCategories(rows: List<CategoryRow>) {
         clearCategories()
-        insertCategories(names.mapIndexed { i, n -> CategoryRow(n, i) })
+        insertCategories(rows.mapIndexed { i, r -> r.copy(position = i) })
     }
+
+    @Query("UPDATE categories SET emoji = :emoji, hint = :hint WHERE name = :name")
+    abstract suspend fun updateCategoryStyle(name: String, emoji: String, hint: String)
 
     @Query("SELECT * FROM receipt_reads WHERE fileId = :fileId")
     abstract suspend fun receiptRead(fileId: String): ReceiptReadRow?

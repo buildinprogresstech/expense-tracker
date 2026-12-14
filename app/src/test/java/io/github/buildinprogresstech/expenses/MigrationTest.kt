@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 4
+    private val latest = 5
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -154,6 +154,36 @@ class MigrationTest {
                 assertEquals(true, rows.getValue("2026-12-14" to "gemini-3.5-flash").dailyLimitHit)
                 dao.deleteUsageBefore("2026-12-14")
                 assertEquals(1, dao.observeUsageSince("2026-01-01").first().size)
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** Version 4 to 5 adds emoji and hint to categories: every category, its order and its name stay, both start empty. */
+    @Test
+    fun version4To5KeepsCategoriesWithEmptyStyles() {
+        helper.createDatabase(name, 4).use { db ->
+            db.execSQL("INSERT INTO categories VALUES ('Groceries', 0)")
+            db.execSQL("INSERT INTO categories VALUES ('Baby', 1)")
+            db.execSQL("INSERT INTO categories VALUES ('Other', 2)")
+            db.execSQL("INSERT INTO budgets VALUES ('Groceries', 400.0)")
+        }
+        helper.runMigrationsAndValidate(name, 5, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT name, position, emoji, hint FROM categories ORDER BY position").use {
+                val rows = generateSequence { if (it.moveToNext()) listOf(it.getString(0), it.getInt(1).toString(), it.getString(2), it.getString(3)) else null }.toList()
+                assertEquals(listOf(listOf("Groceries", "0", "", ""), listOf("Baby", "1", "", ""), listOf("Other", "2", "", "")), rows)
+            }
+            db.query("SELECT COUNT(*) FROM budgets").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                assertEquals(listOf("Groceries", "Baby", "Other"), dao.categories())
+                dao.updateCategoryStyle("Baby", "👶", "diapers")
+                assertEquals(CategoryRow("Baby", 1, "👶", "diapers"), dao.categoryRows()[1])
             }
         } finally {
             room.close()

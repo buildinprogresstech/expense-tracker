@@ -30,6 +30,8 @@ data class Backup(
     val budgets: List<BackupBudget> = emptyList(),
     /** In the order the app shows them. */
     val categories: List<String> = emptyList(),
+    /** Emoji and Gemini hint the user set per category; only categories with one of them are listed. Missing before version 3. */
+    val categoryStyles: List<BackupCategoryStyle> = emptyList(),
     val receipts: List<BackupReceipt> = emptyList(),
     /** Settings and facts such as setup_done_at; see [isBackedUpMeta]. */
     val meta: Map<String, String> = emptyMap(),
@@ -71,6 +73,9 @@ data class BackupExpense(
 }
 
 @Serializable
+data class BackupCategoryStyle(val name: String, val emoji: String = "", val hint: String = "")
+
+@Serializable
 data class BackupBudget(val category: String, val amount: Double)
 
 /** A receipt whose line items were read: its printed totals and the items as the user left them. */
@@ -104,8 +109,10 @@ const val BACKUP_FORMAT = "expense-tracker-backup"
  * 2: expenses carry their home amount, rate and its source. Version 1 backups restore as they are (their foreign
  * rows get a rate fetched again); an app that only knows version 1 refuses a version 2 file instead of silently
  * dropping the amounts a user typed from a card statement.
+ * 3: categories can carry an emoji and a hint for Gemini ([BackupCategoryStyle]). Older backups restore with the
+ * default emojis; an app that only knows version 2 refuses a version 3 file instead of dropping the typed hints.
  */
-const val BACKUP_VERSION = 2
+const val BACKUP_VERSION = 3
 
 /** How many backups are kept in the user's Drive; older ones are deleted after a new one is uploaded. */
 const val BACKUPS_KEPT = 7
@@ -177,11 +184,27 @@ fun checkBackup(b: Backup): List<String> {
     dup("expenses", b.expenses.map { it.fileId })
     dup("budgets", b.budgets.map { it.category })
     dup("categories", b.categories.map { it.lowercase() })
+    dup("category styles", b.categoryStyles.map { it.name.lowercase() })
     dup("receipts", b.receipts.map { it.fileId })
     dup("kept receipts", b.keptReceipts)
     if (b.budgets.any { !it.amount.isFinite() }) errors += "a budget has no valid amount"
     if (b.receipts.any { r -> r.items.any { !it.price.isFinite() } }) errors += "an item has no valid price"
     return errors.distinct().take(10)
+}
+
+/**
+ * The styles a restore writes, keyed by the category's spelling in [Backup.categories]. A style for a category that
+ * isn't listed is dropped, and an emoji or hint that no longer passes the rules (the emoji list may change between
+ * versions) is blanked: a restore never fails over a style.
+ */
+fun Backup.restorableStyles(): Map<String, CategoryStyle> {
+    val spelling = categories.associateBy { it.lowercase() }
+    return categoryStyles.mapNotNull { s ->
+        val name = spelling[s.name.lowercase()] ?: return@mapNotNull null
+        val emoji = s.emoji.takeIf { it in CATEGORY_EMOJIS } ?: ""
+        val hint = s.hint.trim().takeIf { categoryStyleProblem("", it) == null } ?: ""
+        if (emoji.isEmpty() && hint.isEmpty()) null else name to CategoryStyle(emoji, hint)
+    }.toMap()
 }
 
 /** A few facts to show before restoring. */

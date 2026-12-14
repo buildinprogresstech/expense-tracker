@@ -32,6 +32,12 @@ import io.github.buildinprogresstech.expenses.core.decideSave
 import io.github.buildinprogresstech.expenses.core.budgetsAfterCategoryEdit
 import io.github.buildinprogresstech.expenses.core.editBudgets
 import io.github.buildinprogresstech.expenses.core.editCategories
+import io.github.buildinprogresstech.expenses.core.BackupCategoryStyle
+import io.github.buildinprogresstech.expenses.core.CategoryStyle
+import io.github.buildinprogresstech.expenses.core.categoryHints
+import io.github.buildinprogresstech.expenses.core.listedCategory
+import io.github.buildinprogresstech.expenses.core.restorableStyles
+import io.github.buildinprogresstech.expenses.core.styleCategory as coreStyleCategory
 import io.github.buildinprogresstech.expenses.core.normalized
 import io.github.buildinprogresstech.expenses.core.settingsFromMeta
 import io.github.buildinprogresstech.expenses.core.validateSettings
@@ -101,6 +107,8 @@ data class ExpenseData(
     val expenses: List<Expense> = emptyList(),
     val budgets: Map<String, Double> = emptyMap(),
     val categories: List<String> = DEFAULT_CATEGORIES,
+    /** What the user set per category (emoji, Gemini hint), keyed by lower-case name; only categories with a style. */
+    val categoryStyles: Map<String, CategoryStyle> = emptyMap(),
 )
 
 val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
@@ -123,6 +131,8 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             // Budgets of categories not on the list (e.g. from an old backup) don't count, here or in the editor.
             budgets = budgetsAfterCategoryEdit(categories, budgets.associate { it.category to it.amount }),
             categories = categories,
+            categoryStyles = cats.filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
+                .associate { it.name.lowercase() to CategoryStyle(it.emoji, it.hint) },
         )
     }
 
@@ -228,13 +238,34 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     /** Changes the category list (:core's editCategories); expenses keep their category. Throws with the reason. */
     suspend fun editCategories(edit: CategoryEdit): List<String> = db.withTransaction {
         val next = editCategories(categories(), edit).getOrElse { throw IOException(it.message) }
-        dao.replaceCategories(next)
+        // Each kept category carries its emoji and hint over; a removed one takes its style with it.
+        val styles = dao.categoryRows().associateBy { it.name.lowercase() }
+        dao.replaceCategories(next.mapIndexed { i, n ->
+            val old = styles[n.lowercase()]
+            CategoryRow(n, i, old?.emoji.orEmpty(), old?.hint.orEmpty())
+        })
         // A removed category's budget goes with it.
         val stored = dao.budgets().associate { it.category to it.amount }
         val gone = stored.keys - budgetsAfterCategoryEdit(next, stored).keys
         if (gone.isNotEmpty()) dao.deleteBudgets(gone.toList())
         next
     }
+
+    /**
+     * Sets a category's emoji and/or hint (null = leave as it is; :core's styleCategory decides). Throws with the
+     * reason when refused. The category list is stored first if it was still only the defaults, so the update has a row.
+     */
+    suspend fun styleCategory(name: String, emoji: String?, hint: String?): Unit = db.withTransaction {
+        if (dao.categoryRows().isEmpty()) dao.replaceCategories(DEFAULT_CATEGORIES.mapIndexed { i, n -> CategoryRow(n, i) })
+        val rows = dao.categoryRows()
+        val current = listedCategory(rows.map { it.name }, name)?.let { l -> rows.firstOrNull { it.name == l } }?.let { CategoryStyle(it.emoji, it.hint) } ?: CategoryStyle()
+        val (listed, style) = coreStyleCategory(rows.map { it.name }, name, emoji, hint, current).getOrElse { throw IOException(it.message) }
+        dao.updateCategoryStyle(listed, style.emoji, style.hint)
+    }
+
+    /** The hints to give Gemini, by category name as listed. */
+    suspend fun categoryHints(): Map<String, String> =
+        categoryHints(categories(), dao.categoryRows().associate { it.name.lowercase() to CategoryStyle(it.emoji, it.hint) })
 
     /**
      * Saves the budgets the user typed ([typed]: category -> text, only changed fields; :core's editBudgets decides).
@@ -262,6 +293,8 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             expenses = dao.expenses().sortedBy { it.fileId }.map { BackupExpense.of(it.toCore()) },
             budgets = dao.budgets().map { BackupBudget(it.category, it.amount) },
             categories = dao.categories(),
+            categoryStyles = dao.categoryRows().filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
+                .map { BackupCategoryStyle(it.name, it.emoji, it.hint) },
             receipts = dao.allReceiptReads().map { r ->
                 BackupReceipt(r.fileId, r.subtotal, r.tax, r.total, items[r.fileId].orEmpty().map { BackupItem.of(it.toCore()) })
             },
@@ -285,7 +318,8 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.clearKept()
             dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
             dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount) })
-            dao.replaceCategories(b.categories)
+            val styles = b.restorableStyles()
+            dao.replaceCategories(b.categories.mapIndexed { i, n -> CategoryRow(n, i, styles[n]?.emoji.orEmpty(), styles[n]?.hint.orEmpty()) })
             dao.insertReceiptReads(b.receipts.map { ReceiptReadRow(it.fileId, it.subtotal, it.tax, it.total) })
             dao.insertReceiptItems(b.receipts.flatMap { r ->
                 r.items.mapIndexed { i, it -> ReceiptItemRow(r.fileId, i, it.name, it.readName, it.price, it.tax, it.category) }

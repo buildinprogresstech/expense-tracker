@@ -115,6 +115,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
+            adb shell settings put global hide_error_dialogs 1
             adb install "$RUNNER_TEMP/smoke/app.apk"
             maestro test .maestro
 
