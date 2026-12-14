@@ -30,3 +30,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0012](0012-monthly-budgets-per-category.md) | Monthly budgets: one amount per category, edited in Settings | Accepted |
 | [0013](0013-pr-only-main-and-release-environment.md) | `main` changes only through PRs with CI green; release signing secrets only in the `Prod` environment | Accepted |
 | [0014](0014-gemini-model-and-usage.md) | The Gemini model is a setting; this phone's usage is counted and a daily limit pauses reading | Accepted |
+| [0015](0015-category-emoji-and-gemini-hint.md) | A category has an emoji from a curated list and an optional hint for Gemini, both backed up | Accepted |

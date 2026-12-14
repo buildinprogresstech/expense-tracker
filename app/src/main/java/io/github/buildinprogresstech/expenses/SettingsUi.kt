@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,7 +54,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.CATEGORY_EMOJIS
+import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.FALLBACK_CATEGORY
+import io.github.buildinprogresstech.expenses.core.MAX_CATEGORY_HINT_LENGTH
+import io.github.buildinprogresstech.expenses.core.emojiFor
 import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.budgetText
 import io.github.buildinprogresstech.expenses.core.money
@@ -495,42 +500,142 @@ fun PhotoSettings(app: ExpenseApp) {
     Status(status)
 }
 
-/** Add, remove and reorder categories. Expenses keep their category when it's removed from the list. */
+/** What the category editor shows. [styles] is keyed by lower-case name; [used] counts expenses by lower-case name. */
+data class CategoryEditorState(
+    val categories: List<String>,
+    val styles: Map<String, CategoryStyle> = emptyMap(),
+    val used: Map<String, Int> = emptyMap(),
+    val status: String? = null,
+    /** The row open for its hint, if any. */
+    val expanded: String? = null,
+    /** The category whose emoji grid is open, if any. */
+    val pickerFor: String? = null,
+    /** Counts successful adds: the typed name starts over after each one. */
+    val adds: Int = 0,
+)
+
+class CategoryEditorActions(
+    val onAdd: (String) -> Unit = {},
+    val onMove: (String, Int) -> Unit = { _, _ -> },
+    val onRemove: (String) -> Unit = {},
+    val onPickEmoji: (String, String) -> Unit = { _, _ -> },
+    val onSaveHint: (String, String) -> Unit = { _, _ -> },
+    val onExpand: (String?) -> Unit = {},
+    val onOpenPicker: (String?) -> Unit = {},
+)
+
+/** Add, remove and reorder categories; pick an emoji and write a Gemini hint for each. Expenses keep their category when it's removed from the list. */
 @Composable
 fun CategoryEditor(app: ExpenseApp) {
     val scope = rememberCoroutineScope()
     val data by app.data.collectAsStateWithLifecycle()
-    var name by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
+    var expanded by remember { mutableStateOf<String?>(null) }
+    var pickerFor by remember { mutableStateOf<String?>(null) }
+    var adds by remember { mutableIntStateOf(0) }
     val used = remember(data.expenses) { data.expenses.groupingBy { it.category.lowercase() }.eachCount() }
 
-    fun edit(e: CategoryEdit, done: String? = null) = scope.launch {
-        status = runCatching { app.editCategories(e) }.fold({ done }, { "⚠ ${it.message}" })
+    fun edit(e: CategoryEdit, done: String? = null, then: () -> Unit = {}) = scope.launch {
+        status = runCatching { app.editCategories(e) }.fold({ then(); done }, { "⚠ ${it.message}" })
+    }
+    fun style(name: String, emoji: String?, hint: String?, done: String? = null) = scope.launch {
+        status = runCatching { app.styleCategory(name, emoji, hint) }.fold({ done }, { "⚠ ${it.message}" })
     }
 
-    data.categories.forEachIndexed { i, c ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
-            val n = used[c.lowercase()] ?: 0
-            if (n > 0) Text("$n", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(end = 4.dp))
-            TextButton(enabled = i > 0, onClick = { edit(CategoryEdit.Move(c, -1)) }) { Text("↑") }
-            TextButton(enabled = i < data.categories.lastIndex, onClick = { edit(CategoryEdit.Move(c, +1)) }) { Text("↓") }
-            TextButton(enabled = !c.equals(FALLBACK_CATEGORY, ignoreCase = true), onClick = {
+    CategoryEditorContent(
+        CategoryEditorState(data.categories, data.categoryStyles, used, status, expanded, pickerFor, adds),
+        CategoryEditorActions(
+            onAdd = { n -> edit(CategoryEdit.Add(n)) { adds++; pickerFor = n.trim() } },
+            onMove = { c, d -> edit(CategoryEdit.Move(c, d)) },
+            onRemove = { c ->
+                val n = used[c.lowercase()] ?: 0
                 edit(CategoryEdit.Remove(c), if (n > 0) "$c removed from the list. Its $n expense${if (n == 1) "" else "s"} keep it." else null)
-            }) { Text("✕", color = if (c.equals(FALLBACK_CATEGORY, ignoreCase = true)) Color.LightGray else Red) }
+            },
+            onPickEmoji = { c, e -> pickerFor = null; style(c, e, null) },
+            onSaveHint = { c, h -> style(c, null, h, if (h.isBlank()) "Hint cleared" else "✓ Hint saved") },
+            onExpand = { expanded = it },
+            onOpenPicker = { pickerFor = it },
+        ),
+    )
+}
+
+/** The category editor without the app behind it, so it can be previewed and tested. */
+@Composable
+fun CategoryEditorContent(state: CategoryEditorState, actions: CategoryEditorActions) {
+    var name by remember(state.adds) { mutableStateOf("") }
+    state.categories.forEach { c ->
+        val style = state.styles[c.lowercase()] ?: CategoryStyle()
+        val n = state.used[c.lowercase()] ?: 0
+        val last = c.equals(FALLBACK_CATEGORY, ignoreCase = true)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { actions.onOpenPicker(c) }, modifier = Modifier.testTag("emoji-$c")) {
+                Text(emojiFor(c, state.styles), fontSize = 20.sp)
+            }
+            Column(Modifier.weight(1f).clickable { actions.onExpand(if (state.expanded == c) null else c) }) {
+                Text(c, fontSize = 15.sp)
+                if (style.hint.isNotEmpty()) Text("hint: ${style.hint}", fontSize = 11.sp, color = Muted, maxLines = 1)
+            }
+            if (n > 0) Text("$n", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(end = 4.dp))
+            TextButton(enabled = c != state.categories.first(), onClick = { actions.onMove(c, -1) }) { Text("↑") }
+            TextButton(enabled = c != state.categories.last(), onClick = { actions.onMove(c, +1) }) { Text("↓") }
+            TextButton(enabled = !last, onClick = { actions.onRemove(c) }) { Text("✕", color = if (last) Color.LightGray else Red) }
+        }
+        if (state.expanded == c) {
+            var hint by remember(c, style.hint) { mutableStateOf(style.hint) }
+            Column(Modifier.padding(start = 12.dp, bottom = 8.dp)) {
+                OutlinedTextField(
+                    hint, { hint = it.replace("\n", " ") }, label = { Text("Hint for Gemini (optional)") },
+                    placeholder = { Text("e.g. diapers, formula, baby clothes, daycare", fontSize = 13.sp) },
+                    supportingText = { Text("${hint.trim().length}/$MAX_CATEGORY_HINT_LENGTH · helps pick this category when reading a receipt", fontSize = 11.sp) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("hint-$c"),
+                )
+                Row {
+                    TextButton(onClick = { actions.onSaveHint(c, hint) }) { Text("Save hint") }
+                    TextButton(enabled = hint.isNotEmpty() || style.hint.isNotEmpty(), onClick = { hint = ""; actions.onSaveHint(c, "") }) { Text("Clear") }
+                }
+            }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(name, { name = it; status = null }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f),
+        OutlinedTextField(name, { name = it }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words))
-        TextButton(enabled = name.isNotBlank(), onClick = {
-            val n = name
-            scope.launch {
-                status = runCatching { app.editCategories(CategoryEdit.Add(n)) }.fold({ name = ""; null }, { "⚠ ${it.message}" })
-            }
-        }) { Text("Add") }
+        TextButton(enabled = name.isNotBlank(), onClick = { actions.onAdd(name) }) { Text("Add") }
     }
-    Status(status)
+    Status(state.status)
+    state.pickerFor?.let { c ->
+        EmojiPickerSheet(selected = state.styles[c.lowercase()]?.emoji.orEmpty(), name = c, onPick = { actions.onPickEmoji(c, it) }, onDismiss = { actions.onOpenPicker(null) })
+    }
+}
+
+/** The grid of emojis a category can show; the first cell clears the pick. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun EmojiGrid(selected: String, name: String, onPick: (String) -> Unit) {
+    Column(Modifier.padding(16.dp)) {
+        Text("Emoji for $name", fontWeight = FontWeight.Medium, fontSize = 15.sp, modifier = Modifier.padding(bottom = 8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Cell("Default", selected.isEmpty(), "emoji-default") { onPick("") }
+            CATEGORY_EMOJIS.forEach { e -> Cell(e, e == selected, "pick-$e") { onPick(e) } }
+        }
+    }
+}
+
+@Composable
+private fun Cell(text: String, on: Boolean, tag: String, onClick: () -> Unit) {
+    Box(
+        Modifier.height(44.dp).then(if (text.length > 2 && text[0].isLetter()) Modifier else Modifier.width(44.dp))
+            .background(if (on) Color(0xFFD6E4FF) else Color(0xFFF0F1F4), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(horizontal = 8.dp).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, fontSize = if (text.length > 2 && text[0].isLetter()) 13.sp else 22.sp) }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun EmojiPickerSheet(selected: String, name: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { EmojiGrid(selected, name, onPick) }
+    }
 }
 
 /** What the budgets section shows: the list's categories, the saved budgets, and the last save's outcome. */

@@ -243,6 +243,9 @@ class ExpenseApp : Application(), Configuration.Provider {
     /** Adds, removes or moves a category; throws with the reason it was refused. */
     suspend fun editCategories(edit: CategoryEdit) = withContext(Dispatchers.IO) { expenses.editCategories(edit) }
 
+    /** Sets a category's emoji and/or hint for Gemini (null = leave as it is); throws with the reason when refused. */
+    suspend fun styleCategory(name: String, emoji: String?, hint: String?) = withContext(Dispatchers.IO) { expenses.styleCategory(name, emoji, hint) }
+
     /** Saves typed budgets (category -> text, changed fields only); throws with the reasons they were refused. */
     suspend fun saveBudgets(typed: Map<String, String>) = withContext(Dispatchers.IO) { expenses.saveBudgets(typed) }
 

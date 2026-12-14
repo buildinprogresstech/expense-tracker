@@ -4,7 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.BackupCategoryStyle
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.DEFAULT_CATEGORIES
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
@@ -87,6 +89,53 @@ class SettingsRepoTest {
 
         val e = runCatching { repo.editCategories(CategoryEdit.Add("pets")) }.exceptionOrNull()
         assertEquals("pets is already a category", e?.message)
+    }
+
+    @Test
+    fun aCategoryStyleSurvivesAddMoveAndIsGoneAfterRemove() = runTest {
+        repo.editCategories(CategoryEdit.Add("Baby"))          // the list was still the defaults: it is stored first
+        repo.styleCategory("baby", "👶", "diapers, formula")
+        repo.styleCategory("Groceries", "🍕", null)
+        assertEquals(CategoryStyle("👶", "diapers, formula"), repo.data.first().categoryStyles["baby"])
+        assertEquals(mapOf("Baby" to "diapers, formula"), repo.categoryHints())
+
+        repo.editCategories(CategoryEdit.Add("Pets"))
+        repo.editCategories(CategoryEdit.Move("Baby", -1))
+        repo.editCategories(CategoryEdit.Move("Groceries", +1))
+        val styles = repo.data.first().categoryStyles
+        assertEquals(CategoryStyle("👶", "diapers, formula"), styles["baby"])
+        assertEquals(CategoryStyle("🍕", ""), styles["groceries"])
+
+        repo.editCategories(CategoryEdit.Remove("Baby"))
+        assertEquals(null, repo.data.first().categoryStyles["baby"])
+        repo.editCategories(CategoryEdit.Add("Baby"))
+        assertEquals(null, repo.data.first().categoryStyles["baby"])
+        assertEquals(emptyMap<String, String>(), repo.categoryHints())
+    }
+
+    @Test
+    fun aBadStyleIsRefusedAndNothingChanges() = runTest {
+        val msgs = listOf(
+            runCatching { repo.styleCategory("Groceries", "🦄", null) }.exceptionOrNull()?.message,
+            runCatching { repo.styleCategory("Groceries", null, "a\nb") }.exceptionOrNull()?.message,
+            runCatching { repo.styleCategory("Nope", "🍕", null) }.exceptionOrNull()?.message,
+        )
+        assertEquals(listOf("Pick an emoji from the list", "The hint must be a single line", "There's no category called \"Nope\""), msgs)
+        assertEquals(emptyMap<String, CategoryStyle>(), repo.data.first().categoryStyles)
+    }
+
+    @Test
+    fun stylesGoThroughABackupAndAnOldBackupClearsThem() = runTest {
+        repo.styleCategory("Dining", "🍕", "restaurants, takeout")
+        val backup = repo.snapshot(java.time.Instant.parse("2026-12-04T03:15:00Z"))
+        assertEquals(listOf(BackupCategoryStyle("Dining", "🍕", "restaurants, takeout")), backup.categoryStyles)
+
+        repo.styleCategory("Dining", "", "")
+        repo.restore(backup)
+        assertEquals(CategoryStyle("🍕", "restaurants, takeout"), repo.data.first().categoryStyles["dining"])
+
+        repo.restore(backup.copy(version = 2, categoryStyles = emptyList()))
+        assertEquals(emptyMap<String, CategoryStyle>(), repo.data.first().categoryStyles)
     }
 
     @Test

@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import io.github.buildinprogresstech.expenses.core.CategoryStyle
+import io.github.buildinprogresstech.expenses.core.emojiFor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -54,10 +57,12 @@ private val Extra = listOf(Color(0xFF5E35B1), Color(0xFFC0CA33), Color(0xFF00ACC
 
 fun categoryColor(c: String): Color = CategoryColors[c] ?: Extra[(c.hashCode() and 0x7fffffff) % Extra.size]
 
-fun categoryEmoji(c: String): String = when (c) {
-    "Groceries" -> "🛒"; "Dining" -> "🍽️"; "Transport" -> "🚗"; "Utilities" -> "💡"; "Shopping" -> "🛍️"
-    "Home Improvement" -> "🔨"; "Travel" -> "✈️"; "Health" -> "💊"; "Entertainment" -> "🎬"; else -> "🧾"
-}
+/** What the user set per category, by lower-case name; provided once at the top of the app. Empty = every default. */
+val LocalCategoryStyles = staticCompositionLocalOf { emptyMap<String, CategoryStyle>() }
+
+/** The emoji of a category: the user's pick, else the built-in one (🧾 for others). */
+@Composable
+fun categoryEmoji(c: String): String = emojiFor(c, LocalCategoryStyles.current)
 
 /** green under 75 % of budget, amber 75–99 %, red at or over. */
 fun budgetColor(pct: Double): Color = when {

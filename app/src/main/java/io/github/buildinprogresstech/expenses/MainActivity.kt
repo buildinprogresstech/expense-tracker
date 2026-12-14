@@ -75,8 +75,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as ExpenseApp
         setContent {
+            val data by app.data.collectAsStateWithLifecycle()
             ExpenseTheme {
-                AppRoot(app)
+                androidx.compose.runtime.CompositionLocalProvider(LocalCategoryStyles provides data.categoryStyles) {
+                    AppRoot(app)
+                }
             }
         }
     }
