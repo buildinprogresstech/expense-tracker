@@ -67,6 +67,8 @@ jobs:
   release-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 1
     steps:
       - uses: actions/checkout@v5
 
@@ -88,8 +90,11 @@ jobs:
           APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
           "$APKSIGNER" sign --ks "$RUNNER_TEMP/smoke/k.jks" --ks-pass pass:android --key-pass pass:android \
             --out "$RUNNER_TEMP/smoke/app.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$APKSIGNER" verify "$RUNNER_TEMP/smoke/app.apk"
 
       - name: Install Maestro
+        env:
+          MAESTRO_VERSION: 2.13.0
         run: |
           curl -fsSL "https://get.maestro.mobile.dev" | bash
           echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
@@ -101,7 +106,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Maestro flows on the release APK
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
           arch: x86_64
