@@ -4,8 +4,9 @@ Run: python3 -I art/make_launcher_icon.py art/launcher-icon.png app/src/main/res
 
 The adaptive icon layer is 108dp square and only the centre 66dp circle always
 shows. The artwork reaches its own edges (calculator corner, wallet clasp), so
-its longer side is scaled to 58dp and centred, which keeps the corners inside
-that circle.
+its longer side is scaled to 60dp and centred. 58dp looked small in the circle,
+and 62dp put corner pixels outside the 66dp circle, so 60dp is the largest size
+that keeps the corners inside it.
 """
 import os
 import sys
@@ -13,7 +14,7 @@ import sys
 from PIL import Image
 
 DENSITIES = {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}
-CONTENT = 58 / 108
+CONTENT = 60 / 108
 
 
 def main(src, res):
