@@ -7,6 +7,7 @@ import io.github.buildinprogresstech.expenses.core.GeminiFailure
 import io.github.buildinprogresstech.expenses.core.GeminiModels
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.Tax
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonArray
@@ -66,9 +67,7 @@ class ReceiptReaderTest {
         repo = ExpenseRepo(db) { LocalDate.of(2026, 12, 1) }
         receipts = tmp.newFolder("receipts")
         val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
-        val gemini = GeminiClient({ key }, server.url("/").toString(), http, usage = { m, c, t ->
-            kotlinx.coroutines.runBlocking { repo.recordUsage(m, c, t, now) }
-        })
+        val gemini = GeminiClient({ key }, server.url("/").toString(), http, usage = { m, c, t -> repo.recordUsage(m, c, t, now) })
         store = FolderReceiptStore(receipts)
         reader = ReceiptReader(repo, gemini, store, { ZoneId.of("America/Toronto") })
     }
@@ -308,6 +307,24 @@ class ReceiptReaderTest {
         key = null
         reader.read(meta, photo())
         assertTrue(db.dao().observeUsageSince("2026-01-01").first().isEmpty())
+    }
+
+    private fun clientWith(sink: GeminiClient.UsageSink) =
+        GeminiClient({ key }, server.url("/").toString(), OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), usage = sink)
+
+    @Test
+    fun aFailingUsageSinkDoesNotFailTheRead() = runTest {
+        server.enqueue(answer(groceries))
+        val client = clientWith { _, _, _ -> throw IllegalStateException("disk full") }
+        assertTrue(client.generate(GeminiModels.DEFAULT, buildJsonObject { }) is GeminiClient.Answer.Ok)
+    }
+
+    @Test
+    fun cancellationInTheUsageSinkIsNotSwallowed() = runTest {
+        server.enqueue(answer(groceries))
+        val client = clientWith { _, _, _ -> throw CancellationException("stopped") }
+        val e = runCatching { client.generate(GeminiModels.DEFAULT, buildJsonObject { }) }.exceptionOrNull()
+        assertTrue(e is CancellationException)
     }
 
     @Test
