@@ -8,7 +8,10 @@ import io.github.buildinprogresstech.expenses.core.GeminiModels
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.Tax
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -313,18 +316,32 @@ class ReceiptReaderTest {
         GeminiClient({ key }, server.url("/").toString(), OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build(), usage = sink)
 
     @Test
-    fun aFailingUsageSinkDoesNotFailTheRead() = runTest {
+    fun aFailingUsageSinkDoesNotFailGenerate() = runTest {
         server.enqueue(answer(groceries))
         val client = clientWith { _, _, _ -> throw IllegalStateException("disk full") }
         assertTrue(client.generate(GeminiModels.DEFAULT, buildJsonObject { }) is GeminiClient.Answer.Ok)
     }
 
     @Test
-    fun cancellationInTheUsageSinkIsNotSwallowed() = runTest {
+    fun aCancellationFromTheUsageSinkIsRethrown() = runTest {
         server.enqueue(answer(groceries))
         val client = clientWith { _, _, _ -> throw CancellationException("stopped") }
         val e = runCatching { client.generate(GeminiModels.DEFAULT, buildJsonObject { }) }.exceptionOrNull()
         assertTrue(e is CancellationException)
+    }
+
+    @Test
+    fun anAnswerIsCountedEvenIfTheReadIsCancelledMeanwhile() = runTest {
+        // Gemini answers 500 ms after the request arrives; the read is cancelled while the call is in flight.
+        server.enqueue(answer(groceries).newBuilder().headersDelay(500, TimeUnit.MILLISECONDS).build())
+        val client = clientWith { m, c, t -> repo.recordUsage(m, c, t, now) }
+        val read = CoroutineScope(Dispatchers.IO).launch { client.generate(GeminiModels.DEFAULT, buildJsonObject { }) }
+        server.takeRequest() // the call is in flight
+        read.cancel()
+        read.join()
+        assertTrue(read.isCancelled)
+        val row = db.dao().observeUsageSince("2026-12-13").first().single()
+        assertEquals(1L, row.requests)
     }
 
     @Test

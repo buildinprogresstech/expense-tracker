@@ -11,6 +11,7 @@ import io.github.buildinprogresstech.expenses.core.pickableModels
 import io.github.buildinprogresstech.expenses.core.usageOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -92,7 +93,10 @@ class GeminiClient(
         .build(),
     private val usage: UsageSink = UsageSink.None,
 ) {
-    /** Told about every answer Gemini gives to a generateContent call (never about network errors or key checks). */
+    /**
+     * Told about every answer Gemini gives to a generateContent call (never about network errors or key checks),
+     * also when the caller is cancelled after the answer arrived.
+     */
     fun interface UsageSink {
         /** [tokens] only for a 200. It must not throw into the read (failures are swallowed, cancellation is not). */
         suspend fun record(model: String, httpCode: Int, tokens: TokenUsage?)
@@ -117,12 +121,18 @@ class GeminiClient(
             .header("x-goog-api-key", k)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        val (code, text) = withContext(Dispatchers.IO) { client.newCall(request).execute().use { it.code to it.body.string() } }
-        try {
-            usage.record(model, code, if (code == 200) usageOf(text) else null)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
+        val (code, text) = withContext(Dispatchers.IO) {
+            val (c, t) = client.newCall(request).execute().use { it.code to it.body.string() }
+            // Gemini answered, so it is counted even if the read was cancelled while we waited.
+            withContext(NonCancellable) {
+                try {
+                    usage.record(model, c, if (c == 200) usageOf(t) else null)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            c to t
         }
         return if (code in 200..299) Answer.Ok(text) else Answer.Failed(geminiFailure(code, text))
     }
