@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
@@ -70,8 +69,8 @@ class ExpenseApp : Application(), Configuration.Provider {
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
         geminiKey = KeystoreSecret(this)
-        // Runs on the reading thread (Dispatchers.IO), where blocking for one small write is fine.
-        gemini = GeminiClient({ geminiKey.get() }, usage = { model, code, tokens -> runBlocking { expenses.recordUsage(model, code, tokens) } })
+        // Called from the read's coroutine after each Gemini answer.
+        gemini = GeminiClient({ geminiKey.get() }, usage = { model, code, tokens -> expenses.recordUsage(model, code, tokens) })
         store = GalleryStore(this)
         cleaner = PhotoCleaner(expenses, store)
         reader = ReceiptReader(expenses, gemini, store)

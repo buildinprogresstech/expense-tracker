@@ -9,6 +9,10 @@ import io.github.buildinprogresstech.expenses.core.TokenUsage
 import io.github.buildinprogresstech.expenses.core.geminiFailure
 import io.github.buildinprogresstech.expenses.core.pickableModels
 import io.github.buildinprogresstech.expenses.core.usageOf
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -89,10 +93,13 @@ class GeminiClient(
         .build(),
     private val usage: UsageSink = UsageSink.None,
 ) {
-    /** Told about every answer Gemini gives to a generateContent call (never about network errors or key checks). */
+    /**
+     * Told about every answer Gemini gives to a generateContent call (never about network errors or key checks),
+     * also when the caller is cancelled after the answer arrived.
+     */
     fun interface UsageSink {
-        /** [tokens] only for a 200. Called on the calling thread; it must not throw into the read (failures are swallowed). */
-        fun record(model: String, httpCode: Int, tokens: TokenUsage?)
+        /** [tokens] only for a 200. It must not throw into the read (failures are swallowed, cancellation is not). */
+        suspend fun record(model: String, httpCode: Int, tokens: TokenUsage?)
 
         companion object { val None = UsageSink { _, _, _ -> } }
     }
@@ -106,7 +113,7 @@ class GeminiClient(
 
     /** Network problems throw IOException; everything Gemini answers is an [Answer]. */
     @Throws(IOException::class)
-    fun generate(model: String, body: JsonObject): Answer {
+    suspend fun generate(model: String, body: JsonObject): Answer {
         val k = key()?.trim().orEmpty()
         if (k.isEmpty()) return Answer.Failed(GeminiFailure.Key(NO_KEY))
         val request = Request.Builder()
@@ -114,11 +121,20 @@ class GeminiClient(
             .header("x-goog-api-key", k)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
-        client.newCall(request).execute().use { r ->
-            val text = r.body.string()
-            runCatching { usage.record(model, r.code, if (r.code == 200) usageOf(text) else null) }
-            return if (r.isSuccessful) Answer.Ok(text) else Answer.Failed(geminiFailure(r.code, text))
+        val (code, text) = withContext(Dispatchers.IO) {
+            val (c, t) = client.newCall(request).execute().use { it.code to it.body.string() }
+            // Gemini answered, so it is counted even if the read was cancelled while we waited.
+            withContext(NonCancellable) {
+                try {
+                    usage.record(model, c, if (c == 200) usageOf(t) else null)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            c to t
         }
+        return if (code in 200..299) Answer.Ok(text) else Answer.Failed(geminiFailure(code, text))
     }
 
     /** The Flash models this key can use, newest first. Network problems throw IOException; a refusal comes back as the failure. */
