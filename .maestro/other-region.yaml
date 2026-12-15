@@ -44,6 +44,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element: "Reduced %"
 - tapOn: "Reduced %"
+- eraseText
 - inputText: "12"
 - tapOn: "Save"
 - hideKeyboard
