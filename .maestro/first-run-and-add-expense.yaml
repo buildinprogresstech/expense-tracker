@@ -1,11 +1,15 @@
 # First run on a clean install: setup, then add an expense by hand. Synthetic data only. Run on an emulator.
 appId: io.github.buildinprogresstech.expenses
 ---
-- launchApp:
-    clearState: true
-- extendedWaitUntil:
-    visible: "Welcome"
-    timeout: 30000
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible: "Welcome"
+          timeout: 30000
 - assertVisible: "Welcome"
 - tapOn: "Next"
 - assertVisible: "Tax and currency"

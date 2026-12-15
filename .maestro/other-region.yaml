@@ -2,11 +2,15 @@
 # keeps the values; a reduced rate above the tax rate is refused. Run on an emulator (clearState wipes the app).
 appId: io.github.buildinprogresstech.expenses
 ---
-- launchApp:
-    clearState: true
-- extendedWaitUntil:
-    visible: "Next"
-    timeout: 30000
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible: "Next"
+          timeout: 30000
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
@@ -44,6 +48,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element: "Reduced %"
 - tapOn: "Reduced %"
+- eraseText
 - inputText: "12"
 - tapOn: "Save"
 - hideKeyboard
