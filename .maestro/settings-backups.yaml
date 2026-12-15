@@ -14,7 +14,13 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Done"
 - tapOn: "⚙"
+# Wait for Settings to settle before scrolling in it.
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000
+- waitForAnimationToEnd
 - assertVisible: "Settings"
 - scrollUntilVisible:
     element: "Connect Google Drive"
+    timeout: 30000
 - assertVisible: "Connect Google Drive"

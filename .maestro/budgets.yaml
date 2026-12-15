@@ -1,5 +1,6 @@
 # Settings → Budgets: type amounts, save, see the total; a bad amount is refused and nothing changes; the dashboard
 # link says "Edit budgets" once budgets exist. Run on an emulator (clearState wipes the app).
+# Each tap waits for the screen to stop moving (after a screen change or the keyboard closing) and for its target.
 appId: io.github.buildinprogresstech.expenses
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
@@ -18,38 +19,60 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Set budgets"
 - scrollUntilVisible:
     element: "Monthly, in .*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "No budget"
+      index: 0
+    timeout: 30000
 - tapOn:
     text: "No budget"
     index: 0
 - inputText: "400"
 - hideKeyboard
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      text: "No budget"
+      index: 0
+    timeout: 30000
 - tapOn:
     text: "No budget"
     index: 0
 - inputText: "150"
 - hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save budgets"
+    timeout: 30000
 - tapOn: "Save budgets"
 - scrollUntilVisible:
     element: "✓ Saved"
+    timeout: 30000
 - assertVisible: "Total: \\$550.00 a month"
 - scrollUntilVisible:
     direction: UP
     element: "150"
+    timeout: 30000
 - tapOn: "150"
 - eraseText
 - inputText: "abc"
 - hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Save budgets"
+    timeout: 30000
 - tapOn: "Save budgets"
 - scrollUntilVisible:
     element: ".*not a number.*"
+    timeout: 30000
 - assertVisible: "Total: \\$550.00 a month"
 - scrollUntilVisible:
     direction: UP
     element: "←"
+    timeout: 30000
 - tapOn: "←"
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Edit budgets"
+    timeout: 30000
