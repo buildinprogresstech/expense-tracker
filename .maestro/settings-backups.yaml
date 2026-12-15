@@ -1,11 +1,15 @@
 # After setup, Settings shows the Backups section offering Google Drive. Does not sign in. Run on an emulator.
 appId: io.github.buildinprogresstech.expenses
 ---
-- launchApp:
-    clearState: true
-- extendedWaitUntil:
-    visible: "Next"
-    timeout: 30000
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible: "Next"
+          timeout: 30000
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
