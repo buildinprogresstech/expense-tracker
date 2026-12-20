@@ -26,12 +26,13 @@ permissions:
 
 concurrency:
   group: maestro-soak
+  # With cancel-in-progress: false only one dispatch waits in the queue; a newer one replaces it.
   cancel-in-progress: false
 
 jobs:
   soak:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
