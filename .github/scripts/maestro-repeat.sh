@@ -53,7 +53,7 @@ for i in $(seq 1 "$repeats"); do
   [[ -s "$out/junit-$i.xml" ]] || { [[ $rc -ne 0 ]] || failed_runs=$((failed_runs + 1)); }
 done
 
-summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 {
   echo "### Maestro: $repeats run(s) of \`$flows\`"
   echo
@@ -88,6 +88,6 @@ summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
     }'
   echo
   echo "Failed runs: $failed_runs of $repeats"
-} >>"$summary"
+} | tee -a "$summary"
 
 [[ $failed_runs -eq 0 ]]
