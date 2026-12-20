@@ -19,10 +19,14 @@ appId: io.github.buildinprogresstech.expenses
 - assertVisible: "＋  Add without receipt"
 - tapOn: "＋  Add without receipt"
 - assertVisible: "Add an expense"
+- extendedWaitUntil:
+    visible: "Amount (CAD)"
+    timeout: 10000
 - tapOn: "Amount (CAD)"
 - inputText: "12.34"
 - tapOn: "Merchant"
 - inputText: "Test Cafe"
 - hideKeyboard
+- waitForAnimationToEnd
 - tapOn: "Save"
 - assertVisible: "Test Cafe"

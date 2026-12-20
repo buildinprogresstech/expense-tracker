@@ -15,43 +15,65 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Done"
 - tapOn: "⚙"
+- extendedWaitUntil:
+    visible: "Settings"
+    timeout: 10000
 - scrollUntilVisible:
     element: "Ontario · .*"
+    timeout: 30000
 - tapOn: "Ontario · .*"
 - scrollUntilVisible:
     element: "Other region…"
+    timeout: 30000
 - tapOn: "Other region…"
 - scrollUntilVisible:
     element: "Region.*optional.*"
+    timeout: 30000
 - tapOn: "Region.*optional.*"
 - inputText: "Washington, USA"
 - scrollUntilVisible:
     element: "Tax %"
+    timeout: 30000
 - tapOn: "Tax %"
 - eraseText
 - inputText: "10.25"
 - scrollUntilVisible:
     element: "Reduced %"
+    timeout: 30000
 - tapOn: "Reduced %"
 - eraseText
 - tapOn: "Save"
 - hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Washington, USA · Tax 10.25%.*"
     direction: UP
+    timeout: 30000
 - assertVisible: "Washington, USA · Tax 10.25%.*"
 - tapOn: "Washington, USA · Tax 10.25%.*"
+- extendedWaitUntil:
+    visible: "Ontario · .*"
+    timeout: 10000
 - tapOn: "Ontario · .*"
+- extendedWaitUntil:
+    visible: "Ontario · .*"
+    timeout: 10000
 - tapOn: "Ontario · .*"
+- extendedWaitUntil:
+    visible: "Washington, USA · .*"
+    timeout: 10000
 - tapOn: "Washington, USA · .*"
 - assertVisible: "Washington, USA · Tax 10.25%.*"
 - scrollUntilVisible:
     element: "Reduced %"
+    timeout: 30000
 - tapOn: "Reduced %"
 - eraseText
 - inputText: "12"
 - tapOn: "Save"
 - hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
     element: ".*reduced rate can't be more.*"
+    timeout: 30000
 - assertVisible: ".*reduced rate can't be more.*"
