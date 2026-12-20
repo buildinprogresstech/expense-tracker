@@ -1,0 +1,44 @@
+# Builds the R8 release APK, signs it with a throwaway key ($RUNNER_TEMP/smoke/app.apk), installs Maestro and enables KVM.
+# Shared by CI's release-smoke and the manual Maestro soak, so both test exactly the same thing.
+# The caller runs actions/checkout first. The emulator step can't live here (it must be a step in the job).
+name: smoke-apk
+description: Build and sign the R8 release APK, install Maestro, enable KVM
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 21
+
+    - uses: gradle/actions/setup-gradle@v5
+
+    - name: Build release APK (R8)
+      shell: bash
+      run: ./gradlew assembleRelease --console=plain
+
+    - name: Sign with a throwaway key
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/smoke"
+        keytool -genkeypair -keystore "$RUNNER_TEMP/smoke/k.jks" -storepass android -keypass android \
+          -alias smoke -keyalg RSA -keysize 2048 -validity 2 -dname "CN=smoke"
+        APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+        "$APKSIGNER" sign --ks "$RUNNER_TEMP/smoke/k.jks" --ks-pass pass:android --key-pass pass:android \
+          --out "$RUNNER_TEMP/smoke/app.apk" app/build/outputs/apk/release/app-release-unsigned.apk
+        "$APKSIGNER" verify "$RUNNER_TEMP/smoke/app.apk"
+
+    - name: Install Maestro
+      shell: bash
+      env:
+        MAESTRO_VERSION: 2.13.0
+      run: |
+        curl -fsSL "https://get.maestro.mobile.dev" | bash
+        echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+    - name: Enable KVM
+      shell: bash
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm

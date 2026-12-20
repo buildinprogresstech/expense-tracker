@@ -126,6 +126,8 @@ The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per ste
 ./gradlew installDebug && maestro --device emulator-5554 test .maestro
 ```
 
+"Maestro soak" (Actions tab, manual; `maestro-soak.yml`) runs the suite `repeats` × `shards` times on CI emulators and tabulates failures per flow in the job summary. Use it to check a flaky flow instead of local loops. CI never retries a failed flow: a failure is fixed in the flow or the app.
+
 ## Gemini evaluation
 
 `eval/receipts/` holds made-up receipt images with their expected answers (drawn by `eval/make_receipts.py`).

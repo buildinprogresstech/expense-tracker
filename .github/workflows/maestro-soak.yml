@@ -1,0 +1,70 @@
+# Maestro soak: manual only. Runs the Maestro flows `repeats` x `shards` times on CI emulators (the R8 release APK,
+# same setup as CI's release-smoke) and lists, per flow, how often it failed and the first failing step.
+# Use it to measure a flaky flow instead of local loops. It never retries a failed flow.
+# Start it: Actions tab -> "Maestro soak" -> Run workflow, or `gh workflow run maestro-soak.yml --ref <branch>`.
+name: Maestro soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      repeats:
+        description: Runs of the suite per shard (1-20)
+        type: number
+        default: 5
+      shards:
+        description: Parallel emulators
+        type: choice
+        options: ["1", "3", "5"]
+        default: "3"
+      flows:
+        description: Flow file or folder under .maestro (one flow to soak just that)
+        type: string
+        default: .maestro
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maestro-soak
+  # With cancel-in-progress: false only one dispatch waits in the queue; a newer one replaces it.
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards == '5' && '[1,2,3,4,5]' || inputs.shards == '1' && '[1]' || '[1,2,3]') }}
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/smoke-apk
+
+      - name: Maestro soak
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          REPEATS: ${{ inputs.repeats }}
+          FLOWS: ${{ inputs.flows }}
+        with:
+          # Keep these settings the same as in ci.yml (release-smoke).
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/scripts/maestro-repeat.sh "$REPEATS" "$RUNNER_TEMP/maestro" "$FLOWS"
+
+      - name: Maestro output
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          if-no-files-found: ignore
+          name: maestro-soak-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/maestro
+            ~/.maestro/tests/
+          retention-days: 14
