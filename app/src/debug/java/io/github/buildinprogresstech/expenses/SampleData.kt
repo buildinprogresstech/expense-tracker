@@ -59,6 +59,23 @@ object SampleData {
 
     val queue = QueueState(pending = 2)
 
+    private val editToday = LocalDate.of(2026, 11, 28)
+    val editExpense = EditExpenseUi(
+        form = ExpenseForm("14.75", false, "Corner Cafe", "Dining", "2026-11-26", "Card", "Latte and a muffin with a friend after work"),
+        adding = false, currency = "CAD", home = "CAD", foreign = false, counted = 14.75, fxSource = "",
+        categories = categories, today = editToday,
+    )
+    val editExpenseForeign = EditExpenseUi(
+        form = ExpenseForm("1500.00", false, "Ichiran Ramen", "Dining", "2026-11-22", "Card", ""),
+        adding = false, currency = "JPY", home = "CAD", foreign = true, counted = 13.80, fxSource = FX_FETCHED,
+        categories = categories, today = editToday,
+    )
+    val addExpenseError = EditExpenseUi(
+        form = ExpenseForm(date = "2026-11-28"),
+        adding = true, currency = "CAD", home = "CAD", foreign = false, counted = null, fxSource = "",
+        categories = categories, today = editToday, error = "Enter the amount, e.g. 45.20",
+    )
+
     val models = listOf(
         GeminiModelInfo("gemini-3.5-flash", "Gemini 3.5 Flash"),
         GeminiModelInfo("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"),
