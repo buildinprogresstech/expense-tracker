@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -44,6 +45,9 @@ object Gallery {
         "model-picker-offline" to { Column { ModelPickerContent(ModelPickerUi("gemini-3.1-flash-lite", loadFailed = true), {}) } },
         "gemini-usage" to { Column { GeminiUsageContent(SampleData.usage) {} } },
         "gemini-usage-daily-limit" to { Column { GeminiUsageContent(SampleData.usageDailyLimit) {} } },
+        "edit-expense" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpense, EditExpenseActions()) } },
+        "edit-expense-foreign" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpenseForeign, EditExpenseActions()) } },
+        "add-expense-error" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.addExpenseError, EditExpenseActions()) } },
         "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-categories" to { SetupContent(2, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-restored" to { SetupContent(0, true, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
@@ -69,3 +73,4 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Budget editor: refused", showBackground = true) @Composable fun BudgetEditorRefusedPreview() = Framed(Gallery.items.first { it.first == "budget-editor-refused" }.second)
 @Preview(name = "Region: other", showBackground = true) @Composable fun RegionOtherPreview() = Framed(Gallery.items[8].second)
 @Preview(name = "Region: error", showBackground = true) @Composable fun RegionErrorPreview() = Framed(Gallery.items[9].second)
+@Preview(name = "Edit expense", showBackground = true) @Composable fun EditExpensePreview() = Framed(Gallery.items.first { it.first == "edit-expense" }.second)

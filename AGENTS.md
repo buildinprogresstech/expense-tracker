@@ -53,6 +53,7 @@ Needs JDK 21 and the Android SDK (`ANDROID_HOME`). On macOS with Homebrew:
 ```bash
 export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"   # adb, emulator (not on PATH otherwise)
 ./gradlew :core:test        # fast unit tests, run after every change in core/
 ./gradlew assembleDebug     # build the app
 ./gradlew test              # all JVM tests (core, and app tests on Robolectric: repository, migrations)
@@ -121,6 +122,13 @@ The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per ste
 ## Maestro flows
 
 `.maestro/*.yaml` drive the debug app on an emulator (`brew install mobile-dev-inc/tap/maestro`). Never run them on a real phone: each starts with `clearState`, which wipes the app's data.
+
+Start an emulator first if none is running (`emulator -list-avds` lists them; this Mac has `expenses-test`):
+
+```bash
+emulator -avd <name> -no-snapshot-save &
+adb wait-for-device   # then wait until `adb shell getprop sys.boot_completed` prints 1
+```
 
 ```bash
 ./gradlew installDebug && maestro --device emulator-5554 test .maestro

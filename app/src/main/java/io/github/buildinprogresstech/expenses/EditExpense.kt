@@ -1,12 +1,25 @@
 package io.github.buildinprogresstech.expenses
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,9 +47,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -111,6 +133,115 @@ private fun Field(label: String, value: String) {
     HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
 }
 
+/** The values typed into the add/edit form. [homeText] is the statement amount of a foreign expense. */
+data class ExpenseForm(
+    val amount: String = "",
+    val refund: Boolean = false,
+    val merchant: String = "",
+    val category: String = "",
+    val date: String = "",
+    val payment: String = "",
+    val description: String = "",
+    val homeText: String = "",
+)
+
+/** What the add/edit screen shows. [today] is passed in so the Today/Yesterday chips draw the same every time. */
+data class EditExpenseUi(
+    val form: ExpenseForm,
+    val adding: Boolean,
+    val currency: String,
+    val home: String,
+    val foreign: Boolean,
+    val counted: Double?,
+    val fxSource: String,
+    val categories: List<String>,
+    val today: LocalDate,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val isSplitPart: Boolean = false,
+)
+
+class EditExpenseActions(
+    val onChange: (ExpenseForm) -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onCancel: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+)
+
+/** The editor itself: a top bar (✕, title, Save) over a scrolling form. Needs a bounded height; the window host adds the insets. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
+    val f = ui.form
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = on.onCancel, enabled = !ui.busy, modifier = Modifier.semantics { contentDescription = "Cancel" }) { Text("✕", fontSize = 20.sp) }
+            Text(if (ui.adding) "Add an expense" else "Edit expense", fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = on.onSave, enabled = !ui.busy) { Text(if (ui.busy) "Saving…" else "Save") }
+        }
+        // Outside the scrolling form, so a failed Save is seen whatever the form is scrolled to and with the keyboard up.
+        ui.error?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(f.amount, { on.onChange(f.copy(amount = it)) }, label = { Text("Amount (${ui.currency})") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            if (ui.foreign) HomeAmountField(
+                home = ui.home, value = f.homeText, onChange = { on.onChange(f.copy(homeText = it)) },
+                counted = ui.counted, fxSource = ui.fxSource,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Switch(checked = f.refund, onCheckedChange = { on.onChange(f.copy(refund = it)) })
+                Spacer(Modifier.padding(horizontal = 4.dp))
+                Text("Refund / return", fontSize = 14.sp)
+            }
+            OutlinedTextField(f.merchant, { on.onChange(f.copy(merchant = it)) }, label = { Text("Merchant") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Text("Category", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ui.categories.forEach { c ->
+                    FilterChip(selected = f.category == c, onClick = { on.onChange(f.copy(category = c)) }, label = { Text(categoryEmoji(c) + " " + c) })
+                }
+            }
+            OutlinedTextField(f.date, { on.onChange(f.copy(date = it)) }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val today = ui.today.toString()
+                val yesterday = ui.today.minusDays(1).toString()
+                FilterChip(selected = f.date == today, onClick = { on.onChange(f.copy(date = today)) }, label = { Text("Today") })
+                FilterChip(selected = f.date == yesterday, onClick = { on.onChange(f.copy(date = yesterday)) }, label = { Text("Yesterday") })
+            }
+            OutlinedTextField(f.payment, { on.onChange(f.copy(payment = it)) }, label = { Text("Payment method (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            // A fixed height range: the field doesn't grow with every line, longer text scrolls inside it.
+            // Keep the whole box above the keyboard while typing, not only the cursor line.
+            val descriptionRequester = remember { BringIntoViewRequester() }
+            var descriptionFocused by remember { mutableStateOf(false) }
+            val imeVisible = WindowInsets.isImeVisible
+            LaunchedEffect(descriptionFocused, f.description, imeVisible) {
+                if (descriptionFocused) descriptionRequester.bringIntoView()
+            }
+            OutlinedTextField(f.description, { on.onChange(f.copy(description = it)) }, label = { Text("Description (optional)") },
+                minLines = 2, maxLines = 5,
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(descriptionRequester).onFocusChanged { descriptionFocused = it.isFocused })
+            Text(
+                if (ui.adding) "Saved on this phone."
+                else "The change is saved on this phone.",
+                fontSize = 12.sp, color = Muted,
+            )
+            if (!ui.adding) {
+                HorizontalDivider(Modifier.padding(top = 4.dp), color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
+                if (ui.isSplitPart) Text(
+                    "This row is part of a split receipt. To remove it, open the receipt's Items & split and move these items back.",
+                    fontSize = 12.sp, color = Muted,
+                )
+                else OutlinedButton(
+                    onClick = on.onDelete, enabled = !ui.busy, modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Red),
+                ) { Text("🗑  Delete expense") }
+            }
+        }
+    }
+}
+
 /**
  * Add (existing = null) or edit an expense. Amount is typed as a positive number; "Refund / return" stores it
  * negative, so it's deducted from the category, like the receipt ingest does for return receipts.
@@ -120,16 +251,23 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     val data by app.data.collectAsStateWithLifecycle()
     val home = app.settings.value.currency
     val scope = rememberCoroutineScope()
-    var amount by remember { mutableStateOf(existing?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it.amount)) } ?: "") }
-    var refund by remember { mutableStateOf((existing?.amount ?: 0.0) < 0) }
-    var merchant by remember { mutableStateOf(existing?.merchant ?: "") }
-    var category by remember { mutableStateOf(existing?.category ?: "") }
-    var date by remember { mutableStateOf((existing?.date ?: LocalDate.now()).toString()) }
-    var payment by remember { mutableStateOf(existing?.payment ?: "") }
-    var description by remember { mutableStateOf(existing?.description ?: "") }
-    // A foreign expense can take the amount from the card statement; blank keeps what it counts as now.
+    val today = remember { LocalDate.now() }
+    var form by remember {
+        mutableStateOf(
+            ExpenseForm(
+                amount = existing?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it.amount)) } ?: "",
+                refund = (existing?.amount ?: 0.0) < 0,
+                merchant = existing?.merchant ?: "",
+                category = existing?.category ?: "",
+                date = (existing?.date ?: today).toString(),
+                payment = existing?.payment ?: "",
+                description = existing?.description ?: "",
+                // A foreign expense can take the amount from the card statement; blank keeps what it counts as now.
+                homeText = existing?.takeIf { it.fxSource == FX_MANUAL }?.homeAmount?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it)) } ?: "",
+            )
+        )
+    }
     val foreign = existing != null && !existing.currency.equals(home, ignoreCase = true)
-    var homeText by remember { mutableStateOf(existing?.takeIf { it.fxSource == FX_MANUAL }?.homeAmount?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it)) } ?: "") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val clientId = remember { java.util.UUID.randomUUID().toString() }
@@ -168,26 +306,26 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     }
 
     fun submit() {
-        val a = amount.replace(',', '.').replace("$", "").trim().toDoubleOrNull()
+        val a = form.amount.replace(',', '.').replace("$", "").trim().toDoubleOrNull()
         error = when {
             a == null || a <= 0 -> "Enter the amount, e.g. 45.20"
-            merchant.isBlank() -> "Enter the merchant"
-            category.isBlank() -> "Pick a category"
-            runCatching { LocalDate.parse(date.trim()) }.isFailure -> "Date must be YYYY-MM-DD"
+            form.merchant.isBlank() -> "Enter the merchant"
+            form.category.isBlank() -> "Pick a category"
+            runCatching { LocalDate.parse(form.date.trim()) }.isFailure -> "Date must be YYYY-MM-DD"
             else -> null
         }
-        val typedHome = homeText.replace(',', '.').replace("$", "").trim().takeIf { foreign && it.isNotEmpty() }?.toDoubleOrNull()
-        if (error == null && foreign && homeText.isNotBlank() && (typedHome == null || typedHome <= 0)) error = "Enter the amount from your statement, e.g. 14.57"
+        val typedHome = form.homeText.replace(',', '.').replace("$", "").trim().takeIf { foreign && it.isNotEmpty() }?.toDoubleOrNull()
+        if (error == null && foreign && form.homeText.isNotBlank() && (typedHome == null || typedHome <= 0)) error = "Enter the amount from your statement, e.g. 14.57"
         if (error != null) return
         val req = SaveRequest(
             fileId = existing?.fileId,
             clientId = if (existing == null) clientId else null,
-            date = date.trim(),
-            merchant = merchant.trim(),
-            category = category,
-            amount = if (refund) -a!! else a!!,
-            paymentMethod = payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
-            description = description.trim(),
+            date = form.date.trim(),
+            merchant = form.merchant.trim(),
+            category = form.category,
+            amount = if (form.refund) -a!! else a!!,
+            paymentMethod = form.payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
+            description = form.description.trim(),
             homeAmount = typedHome,
         )
         busy = true
@@ -198,59 +336,37 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDone(null) },
-        title = { Text(if (existing == null) "Add an expense" else "Edit expense") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(amount, { amount = it }, label = { Text("Amount (${existing?.currency ?: home})") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                if (foreign && existing != null) HomeAmountField(
-                    home = home, value = homeText, onChange = { homeText = it },
-                    counted = existing.spend(home), fxSource = existing.fxSource,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(checked = refund, onCheckedChange = { refund = it })
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text("Refund / return", fontSize = 14.sp)
-                }
-                OutlinedTextField(merchant, { merchant = it }, label = { Text("Merchant") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Category", style = MaterialTheme.typography.labelLarge)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    data.categories.forEach { c ->
-                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(categoryEmoji(c) + " " + c) })
-                    }
-                }
-                OutlinedTextField(date, { date = it }, label = { Text("Date (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = date == LocalDate.now().toString(), onClick = { date = LocalDate.now().toString() }, label = { Text("Today") })
-                    FilterChip(selected = date == LocalDate.now().minusDays(1).toString(), onClick = { date = LocalDate.now().minusDays(1).toString() }, label = { Text("Yesterday") })
-                }
-                OutlinedTextField(payment, { payment = it }, label = { Text("Payment method (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") }, modifier = Modifier.fillMaxWidth())
-                error?.let { Text(it, color = Red, fontSize = 13.sp) }
-                Text(
-                    if (existing == null) "Saved on this phone."
-                    else "The change is saved on this phone.",
-                    fontSize = 12.sp, color = Muted,
-                )
-                if (existing != null) {
-                    HorizontalDivider(Modifier.padding(top = 4.dp), color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
-                    if (existing.isSplitPart) Text(
-                        "This row is part of a split receipt. To remove it, open the receipt's Items & split and move these items back.",
-                        fontSize = 12.sp, color = Muted,
-                    )
-                    else OutlinedButton(
-                        onClick = { confirmDelete = true }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Red),
-                    ) { Text("🗑  Delete expense") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { submit() }, enabled = !busy) { Text(if (busy) "Saving…" else "Save") } },
-        dismissButton = { TextButton(onClick = { onDone(null) }, enabled = !busy) { Text("Cancel") } },
+    val ui = EditExpenseUi(
+        form = form, adding = existing == null, currency = existing?.currency ?: home, home = home, foreign = foreign,
+        counted = existing?.spend(home), fxSource = existing?.fxSource ?: "", categories = data.categories, today = today,
+        busy = busy, error = error, isSplitPart = existing?.isSplitPart == true,
     )
+    // Full screen, not a centred dialog: nothing re-centres when the keyboard or the description changes height.
+    Dialog(onDismissRequest = { if (!busy) onDone(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The dialog is its own window with a fixed light surface: dark status and navigation icons, in light and dark mode.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            if (window != null) WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = true
+                isAppearanceLightNavigationBars = true
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = Color(0xFFF5F6F9)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                EditExpenseContent(
+                    ui,
+                    EditExpenseActions(
+                        onChange = { form = it },
+                        onSave = { submit() },
+                        onCancel = { onDone(null) },
+                        onDelete = { confirmDelete = true },
+                    ),
+                )
+            }
+        }
+    }
 }
+
 
 /** The amount in the home currency as the card statement shows it. [counted] is what the expense counts as now. */
 @Composable
