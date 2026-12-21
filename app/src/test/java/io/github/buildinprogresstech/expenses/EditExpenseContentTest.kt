@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -61,7 +62,7 @@ class EditExpenseContentTest {
         show(editing)
 
         compose.onNodeWithText("Save").assertIsEnabled().tap()
-        compose.onNodeWithText("✕").assertIsEnabled().tap()
+        compose.onNodeWithContentDescription("Cancel").assertIsEnabled().tap()
 
         assertEquals(listOf("save", "cancel"), fired)
     }
@@ -81,7 +82,7 @@ class EditExpenseContentTest {
         show(editing.copy(busy = true))
 
         compose.onNodeWithText("Saving…").assertIsNotEnabled()
-        compose.onNodeWithText("✕").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Cancel").assertIsNotEnabled()
         compose.onNodeWithText("🗑  Delete expense").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Save").assertDoesNotExist()
     }
@@ -107,7 +108,14 @@ class EditExpenseContentTest {
     fun theErrorShows() {
         show(editing.copy(error = "Enter the amount, e.g. 45.20"))
 
-        compose.onNodeWithText("Enter the amount, e.g. 45.20").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Enter the amount, e.g. 45.20").assertIsDisplayed()
+    }
+
+    @Test
+    fun theErrorIsSeenWithoutScrollingTheForm() {
+        compose.setContent { Column(Modifier.height(300.dp)) { EditExpenseContent(editing.copy(error = "Enter the amount, e.g. 45.20"), actions) } }
+
+        compose.onNodeWithText("Enter the amount, e.g. 45.20").assertIsDisplayed()
     }
 
     @Test

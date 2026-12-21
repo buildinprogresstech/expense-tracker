@@ -47,6 +47,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -169,10 +171,12 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
     val f = ui.form
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = on.onCancel, enabled = !ui.busy) { Text("✕", fontSize = 20.sp) }
+            TextButton(onClick = on.onCancel, enabled = !ui.busy, modifier = Modifier.semantics { contentDescription = "Cancel" }) { Text("✕", fontSize = 20.sp) }
             Text(if (ui.adding) "Add an expense" else "Edit expense", fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = on.onSave, enabled = !ui.busy) { Text(if (ui.busy) "Saving…" else "Save") }
         }
+        // Outside the scrolling form, so a failed Save is seen whatever the form is scrolled to and with the keyboard up.
+        ui.error?.let { Text(it, color = Red, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -214,7 +218,6 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
             OutlinedTextField(f.description, { on.onChange(f.copy(description = it)) }, label = { Text("Description (optional)") },
                 minLines = 2, maxLines = 5,
                 modifier = Modifier.fillMaxWidth().bringIntoViewRequester(descriptionRequester).onFocusChanged { descriptionFocused = it.isFocused })
-            ui.error?.let { Text(it, color = Red, fontSize = 13.sp) }
             Text(
                 if (ui.adding) "Saved on this phone."
                 else "The change is saved on this phone.",
