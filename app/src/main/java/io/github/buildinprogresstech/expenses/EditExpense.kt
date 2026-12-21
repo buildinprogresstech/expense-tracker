@@ -1,6 +1,14 @@
 package io.github.buildinprogresstech.expenses
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -155,6 +163,7 @@ class EditExpenseActions(
 )
 
 /** The editor itself: a top bar (✕, title, Save) over a scrolling form. Needs a bounded height; the window host adds the insets. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
     val f = ui.form
@@ -195,8 +204,16 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
             }
             OutlinedTextField(f.payment, { on.onChange(f.copy(payment = it)) }, label = { Text("Payment method (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             // A fixed height range: the field doesn't grow with every line, longer text scrolls inside it.
+            // Keep the whole box above the keyboard while typing, not only the cursor line.
+            val descriptionRequester = remember { BringIntoViewRequester() }
+            var descriptionFocused by remember { mutableStateOf(false) }
+            val imeVisible = WindowInsets.isImeVisible
+            LaunchedEffect(descriptionFocused, f.description, imeVisible) {
+                if (descriptionFocused) descriptionRequester.bringIntoView()
+            }
             OutlinedTextField(f.description, { on.onChange(f.copy(description = it)) }, label = { Text("Description (optional)") },
-                minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                minLines = 2, maxLines = 5,
+                modifier = Modifier.fillMaxWidth().bringIntoViewRequester(descriptionRequester).onFocusChanged { descriptionFocused = it.isFocused })
             ui.error?.let { Text(it, color = Red, fontSize = 13.sp) }
             Text(
                 if (ui.adding) "Saved on this phone."
