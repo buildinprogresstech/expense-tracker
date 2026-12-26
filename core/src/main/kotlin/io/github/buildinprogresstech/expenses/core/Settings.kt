@@ -171,7 +171,7 @@ fun settingsFromMeta(meta: Map<String, String>): AppSettings {
         val rate = v.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 && it <= MAX_FX_RATE }
         if (k.startsWith(AppSettings.KEY_FX_MANUAL) && CURRENCY_CODE.matches(code) && rate != null) code to rate else null
     }.toMap()
-    val model = meta[AppSettings.KEY_GEMINI_MODEL]?.takeIf { isGeminiModelName(it) } ?: d.geminiModel
+    val model = meta[AppSettings.KEY_GEMINI_MODEL]?.takeIf { isGeminiModelName(it) }?.let { GeminiModels.REPLACED[it] ?: it } ?: d.geminiModel
     return AppSettings(
         region, rate(AppSettings.KEY_FULL, d.customFullRate), rate(AppSettings.KEY_REDUCED, d.customReducedRate), currency,
         photoDays = days, autoPhotoCleanup = auto, customRegionName = name, fxAuto = fxAuto, fxManual = fxManual,

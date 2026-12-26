@@ -26,14 +26,14 @@ class GeminiSettingsUiTest {
 
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
 
-    private val models = listOf(GeminiModelInfo("gemini-3.5-flash", "Gemini 3.5 Flash"), GeminiModelInfo("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"))
+    private val models = listOf(GeminiModelInfo("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite"), GeminiModelInfo("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite"))
 
     @Test
     fun theSavedModelShowsAndPickingAnotherSendsItsId() {
         val picked = mutableListOf<String>()
-        compose.setContent { ModelPickerContent(ModelPickerUi("gemini-3.5-flash", models)) { picked += it } }
+        compose.setContent { ModelPickerContent(ModelPickerUi("gemini-3.5-flash-lite", models)) { picked += it } }
 
-        compose.onNodeWithText("Gemini 3.5 Flash (gemini-3.5-flash) · recommended  ▾").assertIsDisplayed().tap()
+        compose.onNodeWithText("Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite) · recommended  ▾").assertIsDisplayed().tap()
         compose.onNodeWithText("Gemini 3.1 Flash-Lite (gemini-3.1-flash-lite)").tap()
         assertEquals(listOf("gemini-3.1-flash-lite"), picked)
     }
@@ -50,8 +50,8 @@ class GeminiSettingsUiTest {
         compose.setContent { ModelPickerContent(ModelPickerUi("gemini-3.1-flash-lite", loadFailed = true)) { picked += it } }
         compose.onNodeWithText("Couldn't load the list of models; showing the saved one and the recommended one.").assertIsDisplayed()
         compose.onNodeWithText("gemini-3.1-flash-lite  ▾").tap()
-        compose.onNodeWithText("gemini-3.5-flash · recommended").tap()
-        assertEquals(listOf("gemini-3.5-flash"), picked)
+        compose.onNodeWithText("gemini-3.5-flash-lite · recommended").tap()
+        assertEquals(listOf("gemini-3.5-flash-lite"), picked)
     }
 
     private val now = Instant.parse("2026-12-13T20:00:00Z")
