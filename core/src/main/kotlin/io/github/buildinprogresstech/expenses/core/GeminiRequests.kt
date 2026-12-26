@@ -16,7 +16,10 @@ import kotlinx.serialization.json.putJsonObject
 
 /** One model reads both the receipt fields and the line items; the user can pick another in Settings. */
 object GeminiModels {
-    const val DEFAULT = "gemini-3.5-flash"
+    const val DEFAULT = "gemini-3.5-flash-lite"
+
+    /** Models Google retires: a saved choice of one of these becomes [DEFAULT] when settings are read (ADR 0016). */
+    val REPLACED: Map<String, String> = mapOf("gemini-3.5-flash" to DEFAULT)
 }
 
 private val MODEL_NAME = Regex("^gemini-[a-z0-9.\\-]{1,60}$")

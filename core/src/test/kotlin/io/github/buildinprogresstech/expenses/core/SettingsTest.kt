@@ -106,6 +106,13 @@ class SettingsTest {
     }
 
     @Test
+    fun `a retired Gemini model becomes the default when settings are read`() {
+        val saved = AppSettings(geminiModel = "gemini-3.5-flash").toMeta()
+        assertEquals("gemini-3.5-flash-lite", settingsFromMeta(saved).geminiModel)
+        assertEquals("gemini-3.6-flash", settingsFromMeta(mapOf(AppSettings.KEY_GEMINI_MODEL to "gemini-3.6-flash")).geminiModel)
+    }
+
+    @Test
     fun `settings are checked before saving`() {
         assertEquals(emptyList(), validateSettings(AppSettings(regionId = "BC", currency = "usd").normalized()))
         assertEquals(listOf("Currency must be a 3-letter code, like CAD or USD"), validateSettings(AppSettings(currency = "C$")))
