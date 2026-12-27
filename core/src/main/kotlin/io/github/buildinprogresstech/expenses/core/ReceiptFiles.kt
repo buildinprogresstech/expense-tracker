@@ -71,3 +71,61 @@ fun linkReceipts(names: List<String>, expenses: List<Expense>): Map<String, Expe
     val byStem = expenses.filter { it.fileId.isNotBlank() && !it.isSplitPart }.associateBy { receiptStem(it.fileId) }
     return names.associateWith { n -> receiptStemOf(n)?.let { byStem[it] } }
 }
+
+/*
+ * Folder grants (ADR 0018): "Find older receipts" asks the user for access to the two receipt folders. Only these two
+ * folders are ever listed or deleted, whatever else the user granted.
+ */
+
+/** Android's storage provider: the only one whose trees can be the receipt folders. */
+const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+/** The receipt folders as storage document ids: photos first, then PDFs. */
+val RECEIPT_FOLDERS = listOf("primary:Pictures/Expenses", "primary:Documents/Expenses")
+
+/** A folder tree the user granted: its provider, its root document id and when the grant was made. */
+data class FolderGrant(val authority: String, val documentId: String, val grantedAt: Instant)
+
+/** [wanted] is listed through [grant]; [listId] is the document id to list (the grant's own id when it is the folder itself). */
+data class FolderCover(val wanted: String, val grant: FolderGrant, val listId: String)
+
+private fun folderKey(id: String) = id.trim().lowercase().let { if (it.endsWith(":")) it else it.trimEnd('/') }
+
+/** Whether [grant] is the [wanted] folder or a folder above it, on the storage provider. Names compare ignoring case. */
+fun folderCovers(grant: FolderGrant, wanted: String): Boolean {
+    if (grant.authority != EXTERNAL_STORAGE_AUTHORITY) return false
+    val g = folderKey(grant.documentId)
+    val w = folderKey(wanted)
+    if (g.isEmpty()) return false
+    return w == g || w.startsWith(if (g.endsWith(":")) g else "$g/")
+}
+
+/**
+ * For each [wanted] folder a grant covers, the grant to list it through (the closest one when several cover it).
+ * Grants that cover none of them are ignored: their files are never listed and never deleted.
+ */
+fun coveredFolders(grants: List<FolderGrant>, wanted: List<String>): List<FolderCover> = wanted.mapNotNull { w ->
+    val g = grants.filter { folderCovers(it, w) }.maxByOrNull { folderKey(it.documentId).length } ?: return@mapNotNull null
+    FolderCover(w, g, if (folderKey(g.documentId) == folderKey(w)) g.documentId else w)
+}
+
+/** The [wanted] folders no grant covers yet: the ones still to ask for. */
+fun missingFolders(grants: List<FolderGrant>, wanted: List<String>): List<String> {
+    val covered = coveredFolders(grants, wanted).map { it.wanted }.toSet()
+    return wanted.filter { it !in covered }
+}
+
+/** "primary:Pictures/Expenses" -> "Pictures/Expenses", for messages. */
+fun folderLabel(wanted: String): String = wanted.substringAfter(':')
+
+/**
+ * When a file found through a folder grant counts as saved, for the clean-up: its own date, but never before the
+ * grant was made, so a file that was already old when the user granted the folder gets a full period first.
+ */
+fun folderFileSavedAt(lastModified: Instant, grantedAt: Instant): Instant = maxOf(lastModified, grantedAt)
+
+/** How many receipt files ([receiptStemOf] names) in [after] weren't in [before]: what "Find older receipts" found. */
+fun newReceiptCount(before: Collection<String>, after: Collection<String>): Int {
+    val seen = before.toSet()
+    return after.toSet().count { it !in seen && receiptStemOf(it) != null }
+}

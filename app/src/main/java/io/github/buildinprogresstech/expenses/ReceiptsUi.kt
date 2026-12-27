@@ -4,6 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import io.github.buildinprogresstech.expenses.core.newReceiptCount
+import io.github.buildinprogresstech.expenses.core.folderLabel
+import io.github.buildinprogresstech.expenses.core.folderCovers
+import io.github.buildinprogresstech.expenses.core.FolderGrant
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.provider.DocumentsContract
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -378,36 +384,51 @@ fun rememberCleanup(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
 /**
  * "Find older receipts" (ADR 0018): explains, then asks for the Pictures/Expenses folder and the Documents/Expenses
  * folder, whichever isn't granted yet (Android hides the app's own older files after a reinstall; a granted folder is
- * listed by name, never copied, and needs no photo permission). Either picker can be cancelled. With both granted it
- * only looks again.
+ * listed by name, never copied, and needs no photo permission). A folder that isn't the one asked for (or a parent of
+ * it) is refused and not kept. Either picker can be cancelled. With both granted it only looks again.
  */
 @Composable
 fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var explaining by remember { mutableStateOf(false) }
-    var before by remember { mutableStateOf(0) }
+    // Saved, so a rotation or the app being killed behind the picker neither reopens a cancelled picker nor miscounts.
+    var before by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var asked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun finish() {
         scope.launch {
             app.refreshPhotos()
-            val found = app.photos.value.orEmpty().size - before
-            onMessage(if (found > 0) "Found $found more" else "No more receipts found")
+            val nothing = app.store.missingFolders().size == GalleryStore.FOLDER_HINTS.size
+            val found = newReceiptCount(before, app.photos.value.orEmpty().map { it.name })
+            onMessage(if (nothing) "No folder chosen" else if (found > 0) "Found $found more" else "No more receipts found")
         }
     }
 
     lateinit var next: () -> Unit
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val want = asking?.let { DocumentsContract.getDocumentId(Uri.parse(it)) }
+        if (uri != null && want != null) {
+            val tree = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            if (tree != null && folderCovers(FolderGrant(uri.authority.orEmpty(), tree, Instant.now()), want)) {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            } else {
+                // Not the folder we asked for: never keep it (ADR 0018: only the receipt folders are read or deleted).
+                runCatching { context.contentResolver.releasePersistableUriPermission(uri, flags) }
+                asking = null
+                onMessage("That isn't ${folderLabel(want)}")
+                return@rememberLauncherForActivityResult
+            }
         }
         next()
     }
-    var asked by remember { mutableStateOf(setOf<Uri>()) }
     next = {
         // One picker per folder that isn't granted yet; a cancelled one isn't asked again in this run.
-        val todo = app.store.missingFolders().firstOrNull { it !in asked }
-        if (todo != null) { asked = asked + todo; folder.launch(todo) } else finish()
+        val hint = app.store.missingFolders().firstOrNull { it.toString() !in asked }
+        if (hint == null) { asking = null; finish() }
+        else { asked = asked + hint.toString(); asking = hint.toString(); folder.launch(hint) }
     }
     if (explaining) {
         AlertDialog(
@@ -415,13 +436,21 @@ fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit 
             title = { Text("Find older receipts") },
             text = {
                 Text(
-                    "After a reinstall or on a new phone, Android hides the receipts this app saved before.\n\n" +
+                    "After a reinstall, Android hides the receipts this app saved before.\n\n" +
                         "1. Pick the Pictures/Expenses folder and tap \"Use this folder\", to see older photos.\n" +
                         "2. Pick the Documents/Expenses folder the same way, to see older PDFs.",
                 )
             },
             confirmButton = {
-                TextButton(onClick = { explaining = false; asked = emptySet(); before = app.photos.value.orEmpty().size; next() }) { Text("Continue") }
+                TextButton(onClick = {
+                    explaining = false
+                    asked = emptyList()
+                    scope.launch {
+                        app.refreshPhotos()   // count from what is visible now
+                        before = app.photos.value.orEmpty().map { it.name }
+                        next()
+                    }
+                }) { Text("Continue") }
             },
             dismissButton = { TextButton(onClick = { explaining = false }) { Text("Cancel") } },
         )

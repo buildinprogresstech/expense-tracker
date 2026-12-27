@@ -13,7 +13,12 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.FolderGrant
+import io.github.buildinprogresstech.expenses.core.RECEIPT_FOLDERS
 import io.github.buildinprogresstech.expenses.core.ReceiptFileInfo
+import io.github.buildinprogresstech.expenses.core.coveredFolders
+import io.github.buildinprogresstech.expenses.core.folderFileSavedAt
+import io.github.buildinprogresstech.expenses.core.missingFolders as coreMissingFolders
 import io.github.buildinprogresstech.expenses.core.photosToClean
 import io.github.buildinprogresstech.expenses.core.receiptFileName
 import kotlinx.coroutines.Dispatchers
@@ -92,7 +97,7 @@ const val PDF = "application/pdf"
  * The phone's gallery: photos in Pictures/Expenses, PDFs in Documents/Expenses. Saving needs no permission.
  * The app sees and deletes the files it saved itself; after a reinstall Android no longer counts them as the app's,
  * so it sees older photos and PDFs only through the folders the user granted (ADR 0018: Pictures/Expenses and
- * Documents/Expenses, see [missingFolderHints]). Files in a granted folder are listed by name, never copied, and can be
+ * Documents/Expenses, see [missingFolders]). Files in a granted folder are listed by name, never copied, and can be
  * deleted without Android's dialog; deleting any other older file needs the user to confirm.
  * The app asks for no photo permission.
  */
@@ -102,9 +107,10 @@ class GalleryStore(private val context: Context) : ReceiptStore {
     private val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     override suspend fun list(): List<ReceiptFile> = withContext(Dispatchers.IO) {
-        val media = query(images, PHOTO_DIR) + query(images, RESTORED_DIR) + query(files, PDF_DIR).filter { it.pdf }
-        val seen = media.map { it.name }.toSet()
-        (media + folderFiles().filter { it.name !in seen }).sortedByDescending { it.savedAt }
+        val own = query(images, PHOTO_DIR) + query(files, PDF_DIR).filter { it.pdf }
+        // Copies in Restored/ (made by v0.8.0) are separate files: both them and the original in the folder are listed.
+        val seen = own.map { it.name }.toSet()   // the folder grant lists these same folders: each file once
+        (own + query(images, RESTORED_DIR) + folderFiles().filter { it.name !in seen }).sortedByDescending { it.savedAt }
     }
 
     override suspend fun find(fileId: String): ReceiptFile? = withContext(Dispatchers.IO) {
@@ -186,22 +192,29 @@ class GalleryStore(private val context: Context) : ReceiptStore {
         return out
     }
 
-    /** Every folder the user granted (read and write), in grant order. */
-    private fun folderTrees(): List<Uri> =
-        resolver.persistedUriPermissions.filter { it.isReadPermission && it.isWritePermission }.map { it.uri }
+    /** Every folder tree the user granted (read and write), with when it was granted. */
+    private fun grants(): List<Pair<Uri, FolderGrant>> =
+        resolver.persistedUriPermissions.filter { it.isReadPermission && it.isWritePermission }.mapNotNull { p ->
+            val id = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull() ?: return@mapNotNull null
+            p.uri to FolderGrant(p.uri.authority.orEmpty(), id, Instant.ofEpochMilli(maxOf(p.persistedTime, 0L)))
+        }
 
-    /** The folder hints (from [FOLDER_HINTS]) the user hasn't granted yet, so "Find older receipts" knows which pickers to show. */
+    /** The receipt folders (as hints) the user hasn't granted yet, so "Find older receipts" knows which pickers to show. */
     fun missingFolders(): List<Uri> {
-        val granted = folderTrees().mapNotNull { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
-        val missing = missingFolderHints(granted, FOLDER_HINTS.map { DocumentsContract.getDocumentId(it) })
-        return FOLDER_HINTS.filter { DocumentsContract.getDocumentId(it) in missing }
+        val missing = coreMissingFolders(grants().map { it.second }, RECEIPT_FOLDERS)
+        return FOLDER_HINTS.filter { h -> DocumentsContract.getDocumentId(h) in missing }
     }
 
-    /** Files in the folders the user granted: these can be read and deleted without a dialog. Names seen twice are listed once. */
+    /**
+     * Files in the two receipt folders, through whichever grant covers each (a grant of a parent counts); other grants are
+     * ignored. They can be read and deleted without a dialog. A file counts as saved no earlier than its grant (ADR 0018).
+     */
     private fun folderFiles(): List<ReceiptFile> {
+        val all = grants()
         val out = mutableListOf<ReceiptFile>()
-        for (tree in folderTrees()) runCatching {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        for (cover in coveredFolders(all.map { it.second }, RECEIPT_FOLDERS)) runCatching {
+            val tree = all.first { it.second == cover.grant }.first
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, cover.listId)
             val cols = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
@@ -213,7 +226,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                     if (mime != PDF && !mime.startsWith("image/")) continue
                     out += ReceiptFile(
                         DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), c.getString(1) ?: continue, mime,
-                        Instant.ofEpochMilli(c.getLong(3)), c.getLong(4), deletable = true,
+                        folderFileSavedAt(Instant.ofEpochMilli(c.getLong(3)), cover.grant.grantedAt), c.getLong(4), deletable = true,
                     )
                 }
             }
@@ -252,11 +265,13 @@ class PhotoCleaner(
         val s = settings ?: repo.settings()
         val all = store.list()
         val plan = photosToClean(all.map { it.info() }, clock(), s.photoDays, repo.kept())
-        val byName = all.associateBy { it.name }
+        // A name can be on the phone twice (an older app-owned copy in Restored/ and the original): both go.
+        val byName = all.groupBy { it.name }
         var deleted = 0
         var failed = 0
-        val confirm = plan.needsConfirm.mapNotNull { byName[it] }.toMutableList()
-        for (f in plan.delete.mapNotNull { byName[it] }) {
+        val deleteNames = plan.delete.toSet()
+        val confirm = plan.needsConfirm.filter { it !in deleteNames }.distinct().flatMap { byName[it].orEmpty() }.toMutableList()
+        for (f in deleteNames.flatMap { byName[it].orEmpty() }) {
             when (runCatching { store.delete(f) }.getOrNull()) {
                 true -> deleted++
                 false -> confirm += f
@@ -301,9 +316,17 @@ class PhotoCleanupWorker(context: Context, params: WorkerParameters) : Coroutine
 }
 
 /**
- * Which of the [wanted] folder document ids ("primary:Pictures/Expenses") no tree in [granted] covers. A grant covers
- * its own folder and anything below it (a grant of the whole "primary:Pictures" counts for Pictures/Expenses); a grant of
- * a folder that only looks similar ("primary:Pictures/Expenses2") does not.
+ * Deletes [files] and every other file on the phone with the same name (an app-owned copy in Restored/ next to the
+ * original); returns the ones Android only deletes after the user confirms. A failure leaves that file and goes on.
  */
-fun missingFolderHints(granted: Collection<String>, wanted: List<String>): List<String> =
-    wanted.filter { w -> granted.none { g -> w == g || w.startsWith(g.trimEnd('/') + "/") } }
+suspend fun deleteNamed(store: ReceiptStore, files: List<ReceiptFile>): List<ReceiptFile> {
+    val names = files.map { it.name }.toSet()
+    val targets = (files + store.list().filter { it.name in names }).distinctBy { it.uri }
+    return targets.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }
+}
+
+/** Deletes every receipt file of [fileId] (photo or PDF, each copy of it); see [deleteNamed]. */
+suspend fun deleteReceiptFiles(store: ReceiptStore, fileId: String): List<ReceiptFile> {
+    val names = setOf(receiptFileName(fileId, false), receiptFileName(fileId, true))
+    return deleteNamed(store, store.list().filter { it.name in names })
+}

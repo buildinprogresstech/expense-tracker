@@ -80,4 +80,67 @@ class ReceiptFilesTest {
         // Whatever order the rows come in.
         assertEquals(whole, linkReceipts(listOf("receipt-app-1.jpg"), listOf(part, whole))["receipt-app-1.jpg"])
     }
+
+    private val storage = EXTERNAL_STORAGE_AUTHORITY
+    private val granted = Instant.parse("2026-12-01T00:00:00Z")
+    private fun grant(id: String, authority: String = storage) = FolderGrant(authority, id, granted)
+
+    @Test
+    fun `a grant of the folder or a parent covers it, other folders and providers do not`() {
+        val pics = "primary:Pictures/Expenses"
+        assertTrue(folderCovers(grant("primary:Pictures/Expenses"), pics))
+        assertTrue(folderCovers(grant("primary:Pictures"), pics))
+        assertTrue(folderCovers(grant("primary:Pictures/"), pics))
+        assertTrue(folderCovers(grant("primary:"), pics))
+        assertTrue(folderCovers(grant("PRIMARY:pictures/expenses"), pics))   // names compare ignoring case
+        assertTrue(!folderCovers(grant("primary:Pictures/Expenses/Restored"), pics))   // below it covers less
+        assertTrue(!folderCovers(grant("primary:Pictures/Expenses2"), pics))
+        assertTrue(!folderCovers(grant("primary:Documents"), pics))
+        assertTrue(!folderCovers(grant("primary:DCIM"), pics))
+        assertTrue(!folderCovers(grant("1234-ABCD:Pictures/Expenses"), pics))
+        assertTrue(!folderCovers(grant("primary:Pictures", "com.example.documents"), pics))   // another provider
+        assertTrue(!folderCovers(grant(""), pics))
+    }
+
+    @Test
+    fun `a parent grant lists the receipt folder and an unrelated grant lists nothing`() {
+        val parent = grant("primary:Pictures")
+        val cover = coveredFolders(listOf(parent, grant("primary:DCIM")), RECEIPT_FOLDERS)
+        assertEquals(listOf(FolderCover("primary:Pictures/Expenses", parent, "primary:Pictures/Expenses")), cover)   // lists the hint folder, not the tree root
+        assertEquals(emptyList(), coveredFolders(listOf(grant("primary:DCIM"), grant("primary:Download")), RECEIPT_FOLDERS))
+        // A grant of the folder itself is listed through its own id; the closest grant wins.
+        val own = grant("primary:Documents/Expenses")
+        val wide = grant("primary:")
+        assertEquals(own.documentId, coveredFolders(listOf(wide, own), RECEIPT_FOLDERS).single { it.wanted == "primary:Documents/Expenses" }.listId)
+        assertEquals(own, coveredFolders(listOf(wide, own), RECEIPT_FOLDERS).single { it.wanted == "primary:Documents/Expenses" }.grant)
+    }
+
+    @Test
+    fun `only the folders no grant covers are asked for`() {
+        assertEquals(RECEIPT_FOLDERS, missingFolders(emptyList(), RECEIPT_FOLDERS))
+        assertEquals(RECEIPT_FOLDERS, missingFolders(listOf(grant("primary:DCIM")), RECEIPT_FOLDERS))
+        assertEquals(listOf("primary:Documents/Expenses"), missingFolders(listOf(grant("primary:Pictures/Expenses")), RECEIPT_FOLDERS))
+        assertEquals(listOf("primary:Documents/Expenses"), missingFolders(listOf(grant("primary:Pictures")), RECEIPT_FOLDERS))
+        assertEquals(emptyList(), missingFolders(listOf(grant("primary:Pictures/Expenses"), grant("primary:Documents/Expenses")), RECEIPT_FOLDERS))
+        assertEquals("Pictures/Expenses", folderLabel("primary:Pictures/Expenses"))
+    }
+
+    @Test
+    fun `a file found through a grant is not cleaned before a full period after the grant`() {
+        val old = now.minus(Duration.ofDays(400))
+        assertEquals(old, folderFileSavedAt(old, Instant.EPOCH))
+        assertEquals(ago(1), folderFileSavedAt(old, ago(1)))
+        assertEquals(ago(1), folderFileSavedAt(ago(1), old))   // a newer file keeps its own date
+        val found = ReceiptFileInfo("receipt-app-1.jpg", folderFileSavedAt(old, ago(1)), true)
+        assertTrue(photosToClean(listOf(found), now, 30, emptySet()).isEmpty)
+        assertEquals(listOf("receipt-app-1.jpg"), photosToClean(listOf(found), now.plus(Duration.ofDays(30)), 30, emptySet()).delete)
+    }
+
+    @Test
+    fun `found receipts count the new receipt names only`() {
+        val before = listOf("receipt-app-1.jpg", "IMG_1.jpg")
+        val after = listOf("receipt-app-1.jpg", "IMG_1.jpg", "holiday.jpg", "receipt-app-2.jpg", "receipt-app-2.jpg", "receipt-app-3.pdf", "receipt-app-4 (1).jpg")
+        assertEquals(2, newReceiptCount(before, after))
+        assertEquals(0, newReceiptCount(after, after))
+    }
 }

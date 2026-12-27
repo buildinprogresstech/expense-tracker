@@ -211,7 +211,7 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     /** Deletes receipt files; returns the ones Android only deletes after the user confirms. */
     suspend fun deletePhotos(files: List<ReceiptFile>): List<ReceiptFile> = withContext(Dispatchers.IO) {
-        files.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }.also { refreshPhotos() }
+        deleteNamed(store, files).also { refreshPhotos() }
     }
 
     /** Keeps receipt files from the clean-up, or stops keeping them. */
@@ -262,7 +262,7 @@ class ExpenseApp : Application(), Configuration.Provider {
     suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) {
         expenses.delete(fileId).also {
             // Android may want a confirmation for a photo from before a reinstall; then it stays, unlinked.
-            runCatching { store.find(fileId)?.let { f -> store.delete(f) } }
+            runCatching { deleteReceiptFiles(store, fileId) }
             refreshPhotos()
         }
     }
