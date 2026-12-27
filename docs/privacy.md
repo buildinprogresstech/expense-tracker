@@ -34,6 +34,28 @@ The app contacts these services directly from your phone. We run none of them an
 - **frankfurter.dev**: for foreign-currency receipts the app asks for an exchange rate. The request contains only
   currency codes and a date.
 
+## Google user data (Google Drive)
+
+Backups are optional. Only if you choose "Connect Google Drive" in Settings → Backups, the app asks Google for the
+`https://www.googleapis.com/auth/drive.file` permission.
+
+- **What the app accesses:** only the backup files the app itself creates in your Drive. It cannot see, list or open
+  any other file in your Drive. It does not read your name, email address, contacts or any other Google account data.
+- **How it is used:** to write a daily backup file, keep the 7 newest, and read one back when you choose Restore. The
+  data goes straight between your phone and your Google Drive. It is not sent to us or to anyone else, and it is not
+  used for advertising, analytics or any purpose other than backing up and restoring your own expenses.
+- **Storage and retention:** the backup files stay in your Drive until you delete them (the app itself removes older
+  ones, keeping the 7 newest). The access token stays on your phone, managed by Google Play services, and is removed
+  when you disconnect or revoke access.
+- **Sharing:** we do not share, sell or transfer Google user data. No person at Build-in-progress can read it, because
+  it never reaches us.
+- **Disconnect and delete:** use Settings → Backups → Disconnect, delete the files in your Drive, and revoke the app at
+  <https://myaccount.google.com/permissions>.
+
+The app's use and transfer of information received from Google APIs to any other app will adhere to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
+Limited Use requirements.
+
 ## What we don't do
 
 No analytics, no advertising, no tracking, no crash-reporting service, and no account with us. We do not sell or share
