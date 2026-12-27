@@ -28,5 +28,16 @@ appId: io.github.buildinprogresstech.expenses
 - inputText: "Test Cafe"
 - hideKeyboard
 - waitForAnimationToEnd
+# Save is refused until a category is chosen.
+- tapOn: ".*Dining"
 - tapOn: "Save"
+# The editor closes with an "Added" confirmation, then the expense is in the dashboard's list.
+- extendedWaitUntil:
+    visible: "Added"
+    timeout: 10000
+- tapOn: "OK"
+- assertNotVisible: "Add an expense"
+- scrollUntilVisible:
+    element: "Test Cafe"
+    timeout: 20000
 - assertVisible: "Test Cafe"
