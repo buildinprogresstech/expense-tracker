@@ -1,5 +1,6 @@
 package io.github.buildinprogresstech.expenses
 
+import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction

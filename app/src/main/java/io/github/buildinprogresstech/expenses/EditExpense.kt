@@ -61,8 +61,10 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
-import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.FormCheck
+import io.github.buildinprogresstech.expenses.core.checkExpenseForm
 import io.github.buildinprogresstech.expenses.core.fxRateText
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -132,18 +134,6 @@ private fun Field(label: String, value: String) {
     }
     HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
 }
-
-/** The values typed into the add/edit form. [homeText] is the statement amount of a foreign expense. */
-data class ExpenseForm(
-    val amount: String = "",
-    val refund: Boolean = false,
-    val merchant: String = "",
-    val category: String = "",
-    val date: String = "",
-    val payment: String = "",
-    val description: String = "",
-    val homeText: String = "",
-)
 
 /** What the add/edit screen shows. [today] is passed in so the Today/Yesterday chips draw the same every time. */
 data class EditExpenseUi(
@@ -306,28 +296,11 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     }
 
     fun submit() {
-        val a = form.amount.replace(',', '.').replace("$", "").trim().toDoubleOrNull()
-        error = when {
-            a == null || a <= 0 -> "Enter the amount, e.g. 45.20"
-            form.merchant.isBlank() -> "Enter the merchant"
-            form.category.isBlank() -> "Pick a category"
-            runCatching { LocalDate.parse(form.date.trim()) }.isFailure -> "Date must be YYYY-MM-DD"
-            else -> null
+        val req = when (val check = checkExpenseForm(form, existing?.fileId, clientId, foreign)) {
+            is FormCheck.Invalid -> { error = check.message; return }
+            is FormCheck.Ok -> check.request
         }
-        val typedHome = form.homeText.replace(',', '.').replace("$", "").trim().takeIf { foreign && it.isNotEmpty() }?.toDoubleOrNull()
-        if (error == null && foreign && form.homeText.isNotBlank() && (typedHome == null || typedHome <= 0)) error = "Enter the amount from your statement, e.g. 14.57"
-        if (error != null) return
-        val req = SaveRequest(
-            fileId = existing?.fileId,
-            clientId = if (existing == null) clientId else null,
-            date = form.date.trim(),
-            merchant = form.merchant.trim(),
-            category = form.category,
-            amount = if (form.refund) -a!! else a!!,
-            paymentMethod = form.payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
-            description = form.description.trim(),
-            homeAmount = typedHome,
-        )
+        error = null
         busy = true
         scope.launch {
             runCatching { app.save(req) }

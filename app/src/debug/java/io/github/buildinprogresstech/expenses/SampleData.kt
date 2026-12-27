@@ -1,5 +1,6 @@
 package io.github.buildinprogresstech.expenses
 
+import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
