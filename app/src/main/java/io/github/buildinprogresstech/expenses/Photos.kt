@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.ReceiptFileInfo
+import io.github.buildinprogresstech.expenses.core.matchPickedReceipts
 import io.github.buildinprogresstech.expenses.core.photosToClean
 import io.github.buildinprogresstech.expenses.core.receiptFileName
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,14 @@ interface ReceiptStore {
      */
     suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant)
 
+    /**
+     * Brings back a receipt photo the user picked in "Find older receipts" (its original is hidden from the app after a
+     * reinstall): saves a copy under the same name, owned by this app. Does nothing when the receipt is already visible.
+     */
+    suspend fun restore(fileId: String, source: File) {
+        if (find(fileId) == null) save(fileId, source, false, Instant.now())
+    }
+
     /** Copies [file] to [dest], to show it or send it to Gemini. */
     suspend fun copy(file: ReceiptFile, dest: File)
 
@@ -91,8 +100,9 @@ const val PDF = "application/pdf"
 /**
  * The phone's gallery: photos in Pictures/Expenses, PDFs in Documents/Expenses. Saving needs no permission.
  * The app sees and deletes the files it saved itself; after a reinstall Android no longer counts them as the app's,
- * so it sees older photos only with photo access, older PDFs only through a folder the user picked
- * ([hasFolderAccess]), and deleting an older photo needs the user to confirm in Android's dialog.
+ * so it sees older photos only after the user picks them (copied back by [restore]), older PDFs only through a
+ * folder the user picked ([hasFolderAccess]), and deleting an older file needs the user to confirm in Android's dialog.
+ * The app asks for no photo permission.
  */
 class GalleryStore(private val context: Context) : ReceiptStore {
     private val resolver get() = context.contentResolver
@@ -100,7 +110,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
     private val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     override suspend fun list(): List<ReceiptFile> = withContext(Dispatchers.IO) {
-        val media = query(images, PHOTO_DIR) + query(files, PDF_DIR).filter { it.pdf }
+        val media = query(images, PHOTO_DIR) + query(images, RESTORED_DIR) + query(files, PDF_DIR).filter { it.pdf }
         val seen = media.map { it.name }.toSet()
         (media + folderFiles().filter { it.name !in seen }).sortedByDescending { it.savedAt }
     }
@@ -109,13 +119,20 @@ class GalleryStore(private val context: Context) : ReceiptStore {
         val photo = receiptFileName(fileId, false)
         val pdf = receiptFileName(fileId, true)
         query(images, PHOTO_DIR, photo).firstOrNull()
+            ?: query(images, RESTORED_DIR, photo).firstOrNull()
             ?: query(files, PDF_DIR, pdf).firstOrNull()
             ?: folderFiles().firstOrNull { it.name == photo || it.name == pdf }
     }
 
-    override suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant) = withContext(Dispatchers.IO) {
-        val name = receiptFileName(fileId, pdf)
-        val (collection, dir) = if (pdf) files to PDF_DIR else images to PHOTO_DIR
+    override suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant) =
+        write(if (pdf) files else images, if (pdf) PDF_DIR else PHOTO_DIR, receiptFileName(fileId, pdf), pdf, source)
+
+    /** Photos brought back by "Find older receipts" go in their own folder: the original, hidden from the app, keeps its name in [PHOTO_DIR]. */
+    override suspend fun restore(fileId: String, source: File) {
+        if (find(fileId) == null) write(images, RESTORED_DIR, receiptFileName(fileId, false), false, source)
+    }
+
+    private suspend fun write(collection: Uri, dir: String, name: String, pdf: Boolean, source: File) = withContext(Dispatchers.IO) {
         if (query(collection, dir, name).isNotEmpty()) return@withContext
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -215,6 +232,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
     companion object {
         const val PHOTO_DIR = "Pictures/Expenses/"
         const val PDF_DIR = "Documents/Expenses/"
+        const val RESTORED_DIR = "Pictures/Expenses/Restored/"
 
         /** Where the folder picker opens, so the user only has to tap "Use this folder". */
         val PDF_FOLDER_HINT: Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/Expenses")
@@ -284,4 +302,21 @@ class PhotoCleanupWorker(context: Context, params: WorkerParameters) : Coroutine
             WorkManager.getInstance(context.applicationContext).cancelUniqueWork(NAME)
         }
     }
+}
+
+/** A photo the user picked: its display [name] and a readable copy of it in [file]. */
+class PickedFile(val name: String, val file: File)
+
+/**
+ * "Find older receipts" for photos: those of [picked] that are receipt photos of a known expense (:core's
+ * matchPickedReceipts) are brought back through [ReceiptStore.restore]. Returns how many receipts were found.
+ */
+suspend fun restorePicked(store: ReceiptStore, expenses: List<io.github.buildinprogresstech.expenses.core.Expense>, picked: List<PickedFile>): Int {
+    val byName = picked.associateBy { it.name }
+    var n = 0
+    for (m in matchPickedReceipts(picked.map { it.name }, expenses)) {
+        val f = byName[m.name] ?: continue
+        if (runCatching { store.restore(m.fileId, f.file) }.isSuccess) n++
+    }
+    return n
 }

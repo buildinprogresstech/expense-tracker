@@ -71,3 +71,23 @@ fun linkReceipts(names: List<String>, expenses: List<Expense>): Map<String, Expe
     val byStem = expenses.filter { it.fileId.isNotBlank() && !it.isSplitPart }.associateBy { receiptStem(it.fileId) }
     return names.associateWith { n -> receiptStemOf(n)?.let { byStem[it] } }
 }
+
+/** A picked photo that belongs to an expense: the picked file's [name] and the expense's [fileId]. */
+data class PickedReceipt(val name: String, val fileId: String)
+
+/**
+ * "Find older receipts": which of the photos the user picked are receipt photos of [expenses]. A photo matches when its
+ * name is exactly `receipt-<stem>.jpg` ([receiptStemOf]) for the receipt's own row (not a split part). PDFs, other
+ * names, renamed copies ("receipt-x (1).jpg"), upper-case names and receipts that no longer exist are skipped; a
+ * receipt picked twice is returned once, from its first name.
+ */
+fun matchPickedReceipts(names: List<String>, expenses: List<Expense>): List<PickedReceipt> {
+    val byStem = expenses.filter { it.fileId.isNotBlank() && !it.isSplitPart }.associateBy { receiptStem(it.fileId) }
+    val seen = mutableSetOf<String>()
+    return names.mapNotNull { n ->
+        if (!n.endsWith(".jpg")) return@mapNotNull null
+        val stem = receiptStemOf(n) ?: return@mapNotNull null
+        val e = byStem[stem] ?: return@mapNotNull null
+        if (seen.add(stem)) PickedReceipt(n, e.fileId) else null
+    }
+}
