@@ -35,14 +35,15 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - One Gemini model, a backed-up setting picked from the key's Flash models, reads fields and line items; this phone's usage is counted per Pacific day in `gemini_usage` (not backed up); a daily limit pauses reading until midnight PT; a missing model leaves receipts waiting (ADR 0014).
 - The Gemini default is `gemini-3.5-flash-lite`; `GeminiModels.REPLACED` swaps retired saved models for it in `settingsFromMeta` (ADR 0016).
 - A category has an emoji from `CATEGORY_EMOJIS` and an optional one-line hint (≤120) for Gemini, stored on its row, backed up (format v3), and only in the fields request's category description; editing the list keeps them (ADR 0015).
-- Shipped on Google Play and GitHub with one applicationId and one release key (Play App Signing uses the existing key; it is also the upload key, only in `Prod`); `release.yml` builds the APK and AAB from one commit; no `READ_MEDIA_IMAGES`: "Find older receipts" uses the photo picker and `matchPickedReceipts` (ADR 0017).
+- Shipped on Google Play and GitHub with one applicationId and one release key (Play App Signing uses the existing key; it is also the upload key, only in `Prod`); `release.yml` builds the APK and AAB from one commit; no `READ_MEDIA_IMAGES` or `READ_EXTERNAL_STORAGE` (ADR 0017).
+- "Find older receipts" asks for folder access (SAF trees) to Pictures/Expenses and Documents/Expenses; receipts there are listed by name, never copied (ADR 0018; supersedes the photo-picker part of ADR 0017).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), category emoji and hints (`CategoryStyles.kt`), the backup format (`Backup.kt`),
-  receipt file names, linking, matching picked photos (`matchPickedReceipts`) and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
+  receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
   parsing, error kinds and the model list (`GeminiRequests.kt`, `GeminiItems.kt`), usage counting and the Pacific quota day (`GeminiUsage.kt`), what the reader does after each failure (`ReadFailure.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
