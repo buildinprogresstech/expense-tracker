@@ -22,6 +22,19 @@ object GeminiModels {
     val REPLACED: Map<String, String> = mapOf("gemini-3.5-flash" to DEFAULT)
 }
 
+private val KEY_TOKEN = Regex("AIza[0-9A-Za-z_-]{35}")
+private val KEY_LIKE = Regex("[A-Za-z0-9_-]{30,100}")
+
+/**
+ * The Gemini key in text pasted from the clipboard, or null when there is none to be found.
+ * Takes the first `AIza…` key; failing that, text that is a single key-like token (in case Google changes the format).
+ */
+fun keyFromPasted(text: String): String? {
+    KEY_TOKEN.find(text)?.let { return it.value }
+    val bare = text.trim { it.isWhitespace() || it == '"' || it == '\'' || it == '`' }
+    return bare.takeIf { KEY_LIKE.matches(it) }
+}
+
 private val MODEL_NAME = Regex("^gemini-[a-z0-9.\\-]{1,60}$")
 
 /** A model name is safe to put in the request URL path. */
