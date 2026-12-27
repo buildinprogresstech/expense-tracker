@@ -7,6 +7,7 @@ import android.content.Intent
 import io.github.buildinprogresstech.expenses.core.newReceiptCount
 import io.github.buildinprogresstech.expenses.core.newestSavedAt
 import io.github.buildinprogresstech.expenses.core.pickedFolderFor
+import io.github.buildinprogresstech.expenses.core.receiptGroupKey
 import io.github.buildinprogresstech.expenses.core.folderLabel
 import io.github.buildinprogresstech.expenses.core.folderCovers
 import io.github.buildinprogresstech.expenses.core.FolderGrant
@@ -116,7 +117,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
         val files = photos.orEmpty()
         val links = linkReceipts(files.map { it.name }, data.expenses.map { it.toCore() })
         val newest = newestSavedAt(files.map { it.info() })
-        files.groupBy { it.name }.values.map { copies ->
+        files.groupBy { receiptGroupKey(it.name, it.uri.toString()) }.values.map { copies ->
             val f = copies.firstOrNull { !it.restoredCopy } ?: copies.first()
             val coreE = links[f.name]
             val e = coreE?.let { c -> data.expenses.firstOrNull { it.fileId == c.fileId } }
@@ -129,7 +130,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
     val chosen = tiles.filter { it.file.name in selected }
     val chosenFiles = photos.orEmpty().count { it.name in selected }   // real files: a name can be on the phone twice
 
-    val confirmDeleteRequest = rememberSystemDelete(app) { ok -> if (ok) message = "Deleted" }
+    val confirmDeleteRequest = rememberSystemDelete(app) { ok -> message = if (ok) "Deleted" else "Not deleted" }
     val cleanup = rememberCleanup(app) { message = it }
     val findOlder = rememberFindOlder(app) { message = it }
 
@@ -220,9 +221,15 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
                     confirmDelete = false
                     scope.launch {
                         val files = chosen.map { it.file }
-                        val needConfirm = app.deletePhotos(files)
+                        val out = app.deletePhotos(files)
                         selected = emptySet()
-                        if (needConfirm.isEmpty()) message = "Deleted $chosenFiles" else confirmDeleteRequest(needConfirm)
+                        val deleted = chosenFiles - out.failed - out.needsConfirm.size
+                        message = when {
+                            out.failed > 0 -> (if (deleted > 0) "Deleted $deleted, " else "") + "${out.failed} couldn't be deleted"
+                            out.needsConfirm.isEmpty() -> "Deleted $chosenFiles"
+                            else -> null
+                        }
+                        if (out.needsConfirm.isNotEmpty()) confirmDeleteRequest(out.needsConfirm)
                     }
                 }) { Text("Delete", color = Red) }
             },
@@ -314,7 +321,14 @@ fun GalleryFileScreen(app: ExpenseApp, file: ReceiptFile, onBack: () -> Unit, on
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    scope.launch { val left = app.deletePhotos(listOf(file)); if (left.isEmpty()) onBack() else systemDelete(left) }
+                    scope.launch {
+                        val out = app.deletePhotos(listOf(file))
+                        when {
+                            out.failed > 0 -> note = "Couldn't delete this file"
+                            out.needsConfirm.isNotEmpty() -> systemDelete(out.needsConfirm)
+                            else -> onBack()
+                        }
+                    }
                 }) { Text("Delete", color = Red) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },

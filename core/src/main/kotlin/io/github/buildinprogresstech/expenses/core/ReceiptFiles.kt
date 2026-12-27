@@ -127,6 +127,12 @@ fun missingFolders(grants: List<FolderGrant>, wanted: List<String>): List<String
 /** The first of the [missing] receipt folders that [picked] (what the user just chose) covers; null = it covers none of them. */
 fun pickedFolderFor(picked: FolderGrant, missing: List<String>): String? = missing.firstOrNull { folderCovers(picked, it) }
 
+/**
+ * What makes two receipt files "the same one": this app's receipt names ([receiptStemOf]) are the same receipt whatever
+ * folder they are in; any other file is its own, identified by [id] (its URI), even when another file has its name.
+ */
+fun receiptGroupKey(name: String, id: String): String = if (receiptStemOf(name) != null) "name:$name" else "id:$id"
+
 /** "primary:Pictures/Expenses" -> "Pictures/Expenses", for messages. */
 fun folderLabel(wanted: String): String = wanted.substringAfter(':')
 

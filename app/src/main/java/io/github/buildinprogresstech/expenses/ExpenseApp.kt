@@ -209,8 +209,8 @@ class ExpenseApp : Application(), Configuration.Provider {
         cleaner.clean().also { refreshPhotos() }
     }
 
-    /** Deletes receipt files; returns the ones Android only deletes after the user confirms. */
-    suspend fun deletePhotos(files: List<ReceiptFile>): List<ReceiptFile> = withContext(Dispatchers.IO) {
+    /** Deletes receipt files; says which ones Android only deletes after the user confirms and how many couldn't be deleted. */
+    suspend fun deletePhotos(files: List<ReceiptFile>): DeleteOutcome = withContext(Dispatchers.IO) {
         deleteNamed(store, files).also { refreshPhotos() }
     }
 

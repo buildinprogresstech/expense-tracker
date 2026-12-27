@@ -169,4 +169,13 @@ class ReceiptFilesTest {
         assertEquals(null, pickedFolderFor(grant("primary:Documents/Expenses"), listOf("primary:Pictures/Expenses")))   // an already granted folder picked again
         assertEquals(null, pickedFolderFor(grant("primary:Pictures", "com.example.documents"), missing))
     }
+
+    @Test
+    fun `receipt names are one file wherever they are, other files are each their own`() {
+        assertEquals(receiptGroupKey("receipt-app-1.jpg", "uri-a"), receiptGroupKey("receipt-app-1.jpg", "uri-b"))
+        assertTrue(receiptGroupKey("IMG_1.jpg", "uri-a") != receiptGroupKey("IMG_1.jpg", "uri-b"))
+        assertTrue(receiptGroupKey("receipt-app-1.jpg", "uri-a") != receiptGroupKey("receipt-app-2.jpg", "uri-a"))
+        val files = listOf("receipt-app-1.jpg" to "a", "receipt-app-1.jpg" to "b", "IMG_1.jpg" to "c", "IMG_1.jpg" to "d")
+        assertEquals(listOf("a", "c", "d"), files.distinctBy { receiptGroupKey(it.first, it.second) }.map { it.second })
+    }
 }

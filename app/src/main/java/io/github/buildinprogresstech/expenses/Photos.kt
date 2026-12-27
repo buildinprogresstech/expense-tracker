@@ -21,6 +21,7 @@ import io.github.buildinprogresstech.expenses.core.folderFileSavedAt
 import io.github.buildinprogresstech.expenses.core.missingFolders as coreMissingFolders
 import io.github.buildinprogresstech.expenses.core.photosToClean
 import io.github.buildinprogresstech.expenses.core.receiptFileName
+import io.github.buildinprogresstech.expenses.core.receiptGroupKey
 import io.github.buildinprogresstech.expenses.core.receiptStemOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -243,7 +244,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                 }
             }
         }
-        return out.distinctBy { it.name }
+        return out.distinctBy { receiptGroupKey(it.name, it.uri.toString()) }   // a receipt name once; other files each
     }
 
     companion object {
@@ -330,16 +331,28 @@ class PhotoCleanupWorker(context: Context, params: WorkerParameters) : Coroutine
 
 /**
  * Deletes [files] and every other file on the phone with the same name (an app-owned copy in Restored/ next to the
- * original); returns the ones Android only deletes after the user confirms. A failure leaves that file and goes on.
+ * original); returns the ones Android only deletes after the user confirms and how many failed. A failure leaves that file and goes on.
  */
-suspend fun deleteNamed(store: ReceiptStore, files: List<ReceiptFile>): List<ReceiptFile> {
+suspend fun deleteNamed(store: ReceiptStore, files: List<ReceiptFile>): DeleteOutcome {
     val names = files.map { it.name }.filter { receiptStemOf(it) != null }.toSet()   // only this app's receipt names have copies to match
     val targets = (files + store.list().filter { it.name in names }).distinctBy { it.uri }
-    return targets.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }
+    val confirm = mutableListOf<ReceiptFile>()
+    var failed = 0
+    for (t in targets) when (runCatching { store.delete(t) }.getOrNull()) {
+        true -> Unit
+        false -> confirm += t
+        null -> failed++   // an error (for example the folder's access was removed): the file is still there
+    }
+    return DeleteOutcome(confirm, failed)
+}
+
+/** What [deleteNamed] did: [needsConfirm] only Android's dialog can delete; [failed] files couldn't be deleted at all. */
+data class DeleteOutcome(val needsConfirm: List<ReceiptFile>, val failed: Int) {
+    val ok get() = needsConfirm.isEmpty() && failed == 0
 }
 
 /** Deletes every receipt file of [fileId] (photo or PDF, each copy of it); see [deleteNamed]. */
-suspend fun deleteReceiptFiles(store: ReceiptStore, fileId: String): List<ReceiptFile> {
+suspend fun deleteReceiptFiles(store: ReceiptStore, fileId: String): DeleteOutcome {
     val names = setOf(receiptFileName(fileId, false), receiptFileName(fileId, true))
     return deleteNamed(store, store.list().filter { it.name in names })
 }

@@ -21,6 +21,7 @@ import java.time.LocalDate
 private class TwoCopiesStore : ReceiptStore {
     val files = mutableListOf<ReceiptFile>()
     val refusing = mutableSetOf<String>()
+    val throwing = mutableSetOf<String>()   // delete fails with an error, like a folder whose access was removed
 
     fun add(where: String, name: String, savedAt: Instant, deletable: Boolean = true) {
         files += ReceiptFile(Uri.parse("content://fake/$where/$name"), name, "image/jpeg", savedAt, 1000, deletable)
@@ -31,6 +32,7 @@ private class TwoCopiesStore : ReceiptStore {
     override suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant) = Unit
     override suspend fun copy(file: ReceiptFile, dest: File) = Unit
     override suspend fun delete(file: ReceiptFile): Boolean {
+        if (file.uri.toString() in throwing) throw java.io.IOException("folder access was removed")
         if (file.uri.toString() in refusing) return false
         files.remove(file)
         return true
@@ -60,7 +62,7 @@ class SameNameReceiptsTest {
         store.add("restored", "receipt-app-1.jpg", ago(2))
         store.add("folder", "receipt-app-1.jpg", ago(60))
         store.add("folder", "receipt-app-2.jpg", ago(60))
-        assertTrue(deleteReceiptFiles(store, "app-1").isEmpty())
+        assertTrue(deleteReceiptFiles(store, "app-1").ok)
         assertEquals(listOf("receipt-app-2.jpg"), store.files.map { it.name })
     }
 
@@ -70,8 +72,9 @@ class SameNameReceiptsTest {
         store.add("folder", "receipt-app-1.jpg", ago(60), deletable = false)
         store.refusing += "content://fake/folder/receipt-app-1.jpg"
         val tile = store.files.first { it.uri.toString().contains("restored") }
-        val confirm = deleteNamed(store, listOf(tile))
-        assertEquals(listOf("content://fake/folder/receipt-app-1.jpg"), confirm.map { it.uri.toString() })
+        val out = deleteNamed(store, listOf(tile))
+        assertEquals(listOf("content://fake/folder/receipt-app-1.jpg"), out.needsConfirm.map { it.uri.toString() })
+        assertEquals(0, out.failed)
         assertEquals(1, store.files.size)
     }
 
@@ -108,7 +111,19 @@ class SameNameReceiptsTest {
         store.add("restored", "IMG_1.jpg", ago(2))
         store.add("folder", "IMG_1.jpg", ago(60))
         val tile = store.files.first { it.uri.toString().contains("folder") }
-        assertTrue(deleteNamed(store, listOf(tile)).isEmpty())
+        assertTrue(deleteNamed(store, listOf(tile)).ok)
         assertEquals(listOf("content://fake/restored/IMG_1.jpg"), store.files.map { it.uri.toString() })   // the other IMG_1.jpg isn't ours
+    }
+
+    @Test
+    fun `a delete that throws is counted as failed, not deleted`() = runTest {
+        store.add("folder", "receipt-app-1.jpg", ago(5))
+        store.add("restored", "receipt-app-1.jpg", ago(5))
+        store.throwing += "content://fake/folder/receipt-app-1.jpg"
+        val out = deleteNamed(store, listOf(store.files.first()))
+        assertEquals(1, out.failed)
+        assertTrue(out.needsConfirm.isEmpty())
+        assertTrue(!out.ok)
+        assertEquals(listOf("content://fake/folder/receipt-app-1.jpg"), store.files.map { it.uri.toString() })   // the other copy went; this one is still there
     }
 }
