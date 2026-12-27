@@ -32,3 +32,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0014](0014-gemini-model-and-usage.md) | The Gemini model is a setting; this phone's usage is counted and a daily limit pauses reading | Accepted |
 | [0015](0015-category-emoji-and-gemini-hint.md) | A category has an emoji from a curated list and an optional hint for Gemini, both backed up | Accepted |
 | [0016](0016-gemini-default-and-retired-models.md) | Gemini default is 3.5 Flash-Lite; retired models are replaced when settings are read | Accepted |
+| [0017](0017-google-play-distribution.md) | Distributed on Google Play and GitHub; Play App Signing with the existing release key | Accepted |
