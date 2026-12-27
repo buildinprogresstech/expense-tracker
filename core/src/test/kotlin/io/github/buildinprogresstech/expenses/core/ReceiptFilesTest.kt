@@ -143,4 +143,30 @@ class ReceiptFilesTest {
         assertEquals(2, newReceiptCount(before, after))
         assertEquals(0, newReceiptCount(after, after))
     }
+
+    @Test
+    fun `a name with two copies is cleaned only when its newest copy is due`() {
+        val oldCopy = file("receipt-app-1.jpg", 40)
+        val foundToday = file("receipt-app-1.jpg", 2)
+        assertEquals(PhotoCleanup(emptyList(), emptyList()), photosToClean(listOf(oldCopy, foundToday), now, 30, emptySet()))
+        assertEquals(PhotoCleanup(emptyList(), emptyList()), photosToClean(listOf(foundToday, oldCopy), now, 30, emptySet()))   // whichever order
+        assertEquals(PhotoCleanup(listOf("receipt-app-1.jpg"), emptyList()), photosToClean(listOf(oldCopy, file("receipt-app-1.jpg", 35)), now, 30, emptySet()))   // both old: the name once
+        // Other names are decided on their own; a copy that needs confirming makes the whole name need it.
+        val mixed = listOf(oldCopy, foundToday, file("receipt-app-2.jpg", 50), file("receipt-app-3.jpg", 50), file("receipt-app-3.jpg", 60, deletable = false))
+        assertEquals(PhotoCleanup(listOf("receipt-app-2.jpg"), listOf("receipt-app-3.jpg")), photosToClean(mixed, now, 30, emptySet()))
+        assertEquals(mapOf("receipt-app-1.jpg" to ago(2)), newestSavedAt(listOf(oldCopy, foundToday)))
+        // The days-left label uses the same newest date.
+        assertEquals(28, daysUntilCleanup("receipt-app-1.jpg", newestSavedAt(listOf(oldCopy, foundToday)).getValue("receipt-app-1.jpg"), now, 30, emptySet()))
+    }
+
+    @Test
+    fun `a pick is accepted when it covers a receipt folder that is still missing`() {
+        val missing = listOf("primary:Pictures/Expenses", "primary:Documents/Expenses")
+        assertEquals("primary:Pictures/Expenses", pickedFolderFor(grant("primary:Pictures/Expenses"), missing))
+        assertEquals("primary:Documents/Expenses", pickedFolderFor(grant("primary:Documents/Expenses"), missing))   // not the one asked for, still wanted
+        assertEquals("primary:Pictures/Expenses", pickedFolderFor(grant("primary:Pictures"), missing))
+        assertEquals(null, pickedFolderFor(grant("primary:DCIM"), missing))
+        assertEquals(null, pickedFolderFor(grant("primary:Documents/Expenses"), listOf("primary:Pictures/Expenses")))   // an already granted folder picked again
+        assertEquals(null, pickedFolderFor(grant("primary:Pictures", "com.example.documents"), missing))
+    }
 }

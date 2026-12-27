@@ -21,6 +21,7 @@ import io.github.buildinprogresstech.expenses.core.folderFileSavedAt
 import io.github.buildinprogresstech.expenses.core.missingFolders as coreMissingFolders
 import io.github.buildinprogresstech.expenses.core.photosToClean
 import io.github.buildinprogresstech.expenses.core.receiptFileName
+import io.github.buildinprogresstech.expenses.core.receiptStemOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -28,7 +29,11 @@ import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** One receipt photo or PDF on the phone. [deletable]: the app may delete it without asking the user. */
+/**
+ * One receipt photo or PDF on the phone. [deletable]: the app may delete it without asking the user. [savedAt] is the
+ * clean-up clock (for a file found through a folder grant, no earlier than the grant: ADR 0018); [takenAt] is the file's
+ * own date, for showing and sorting. [restoredCopy]: an app-owned copy made by v0.8.0 in Pictures/Expenses/Restored/.
+ */
 data class ReceiptFile(
     val uri: Uri,
     val name: String,
@@ -36,6 +41,8 @@ data class ReceiptFile(
     val savedAt: Instant,
     val size: Long,
     val deletable: Boolean,
+    val takenAt: Instant = savedAt,
+    val restoredCopy: Boolean = false,
 ) {
     val pdf get() = mime == "application/pdf"
     fun info() = ReceiptFileInfo(name, savedAt, deletable)
@@ -110,7 +117,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
         val own = query(images, PHOTO_DIR) + query(files, PDF_DIR).filter { it.pdf }
         // Copies in Restored/ (made by v0.8.0) are separate files: both them and the original in the folder are listed.
         val seen = own.map { it.name }.toSet()   // the folder grant lists these same folders: each file once
-        (own + query(images, RESTORED_DIR) + folderFiles().filter { it.name !in seen }).sortedByDescending { it.savedAt }
+        (own + query(images, RESTORED_DIR, restored = true) + folderFiles().filter { it.name !in seen }).sortedByDescending { it.takenAt }
     }
 
     override suspend fun find(fileId: String): ReceiptFile? = withContext(Dispatchers.IO) {
@@ -156,14 +163,17 @@ class GalleryStore(private val context: Context) : ReceiptStore {
             else resolver.delete(file.uri, null, null)
             true
         } catch (e: SecurityException) {
-            false   // not this app's file: needs MediaStore.createDeleteRequest, which shows Android's dialog
+            // A MediaStore file that isn't the app's: Android's dialog (MediaStore.createDeleteRequest) can delete it. A file
+            // in a granted folder has no such dialog (its grant was revoked): that is a failure, never a "needs confirming".
+            if (DocumentsContract.isDocumentUri(context, file.uri)) throw IOException("The receipt file can't be deleted: folder access was removed", e)
+            false
         } catch (e: java.io.FileNotFoundException) {
             true
         }
     }
 
     /** Files in [dir] (all of them, or the one called [name]) that the app can see. */
-    private fun query(collection: Uri, dir: String, name: String? = null): List<ReceiptFile> {
+    private fun query(collection: Uri, dir: String, name: String? = null, restored: Boolean = false): List<ReceiptFile> {
         val cols = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.SIZE,
@@ -185,6 +195,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                         savedAt = Instant.ofEpochSecond(c.getLong(3)),
                         size = c.getLong(4),
                         deletable = c.getString(5) == context.packageName,
+                        restoredCopy = restored,
                     )
                 }
             }
@@ -227,6 +238,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                     out += ReceiptFile(
                         DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), c.getString(1) ?: continue, mime,
                         folderFileSavedAt(Instant.ofEpochMilli(c.getLong(3)), cover.grant.grantedAt), c.getLong(4), deletable = true,
+                        takenAt = Instant.ofEpochMilli(c.getLong(3)),
                     )
                 }
             }
@@ -265,13 +277,14 @@ class PhotoCleaner(
         val s = settings ?: repo.settings()
         val all = store.list()
         val plan = photosToClean(all.map { it.info() }, clock(), s.photoDays, repo.kept())
-        // A name can be on the phone twice (an older app-owned copy in Restored/ and the original): both go.
+        // A name can be on the phone twice (an older app-owned copy in Restored/ and the original): :core decides per name,
+        // from the newest copy, and then every copy of a due name goes.
         val byName = all.groupBy { it.name }
         var deleted = 0
         var failed = 0
-        val deleteNames = plan.delete.toSet()
-        val confirm = plan.needsConfirm.filter { it !in deleteNames }.distinct().flatMap { byName[it].orEmpty() }.toMutableList()
-        for (f in deleteNames.flatMap { byName[it].orEmpty() }) {
+        val confirm = mutableListOf<ReceiptFile>()
+        for (f in (plan.delete + plan.needsConfirm).flatMap { byName[it].orEmpty() }) {
+            if (!f.deletable) { confirm += f; continue }
             when (runCatching { store.delete(f) }.getOrNull()) {
                 true -> deleted++
                 false -> confirm += f
@@ -320,7 +333,7 @@ class PhotoCleanupWorker(context: Context, params: WorkerParameters) : Coroutine
  * original); returns the ones Android only deletes after the user confirms. A failure leaves that file and goes on.
  */
 suspend fun deleteNamed(store: ReceiptStore, files: List<ReceiptFile>): List<ReceiptFile> {
-    val names = files.map { it.name }.toSet()
+    val names = files.map { it.name }.filter { receiptStemOf(it) != null }.toSet()   // only this app's receipt names have copies to match
     val targets = (files + store.list().filter { it.name in names }).distinctBy { it.uri }
     return targets.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }
 }

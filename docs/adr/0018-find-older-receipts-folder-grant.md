@@ -27,12 +27,20 @@ the user. The app already lists PDFs from a folder the user grants (ADR 0003), a
 - Files in a granted folder can be deleted by the clean-up without Android's confirmation dialog.
 - Only the two receipt folders are ever read or deleted (`coveredFolders` in `core/ReceiptFiles.kt`). A grant counts
   when it is the folder or a parent of it on Android's storage provider, names compared ignoring case; a parent grant
-  lists the receipt folder, not its own root. The picker's answer is checked against the folder asked for: any other
-  folder is refused and not kept, and grants to unrelated folders (for example from v0.8.0) are ignored.
+  lists the receipt folder, not its own root. A pick is kept when it is, or is above, any receipt folder still missing
+  (`pickedFolderFor`); otherwise it is dropped (the picker only gave a temporary grant, so a grant the user already had is
+  never touched), the app says so, and it moves on to the next folder. Grants to unrelated folders (for example from
+  v0.8.0) are ignored.
 - A file found through a grant counts its age from the later of its own date and the time of the grant
   (`UriPermission.persistedTime`, `folderFileSavedAt`), so older receipts get a full clean-up period after they are found.
-  Granting a folder again starts that period again.
+  A grant that is removed and made again is a new grant with a new time, so it starts a new period. The file's own
+  date is still what the gallery shows and sorts by.
+- The clean-up decides per file name, from the newest copy: a name that is on the phone twice (a v0.8.0 copy in
+  `Restored/` and the original) is deleted, every copy of it, only when all its copies are due. The gallery shows one tile
+  per name; counts and dialogs count files.
+- A file in a granted folder is never offered to Android's delete dialog (that works only for the gallery's own files):
+  if its folder access was removed, deleting it fails and the file stays.
 - A v0.8.0 copy in `Pictures/Expenses/Restored/` and the original it was copied from can both be listed; deleting a receipt,
-  a tile or running the clean-up removes every file with that name.
+  a tile or running the clean-up removes every file with that name (receipt names only).
 - ADR 0017's note that matched receipts come back as copies in `Pictures/Expenses/Restored/` no longer applies to new
   runs; the app still reads that folder for copies made by earlier versions.

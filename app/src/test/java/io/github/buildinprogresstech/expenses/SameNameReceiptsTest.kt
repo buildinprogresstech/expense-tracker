@@ -93,4 +93,22 @@ class SameNameReceiptsTest {
         assertEquals(0, out.deleted)
         assertEquals(2, out.needsConfirm.size)
     }
+
+    @Test
+    fun `the clean-up keeps both copies while the newest one isn't due`() = runTest {
+        store.add("restored", "receipt-app-1.jpg", ago(40))   // an old v0.8.0 copy
+        store.add("folder", "receipt-app-1.jpg", ago(2))      // the original, found through a grant two days ago
+        val out = PhotoCleaner(repo, store) { now }.clean()
+        assertEquals(0, out.deleted)
+        assertEquals(2, store.files.size)
+    }
+
+    @Test
+    fun `only this app's receipt names are matched to same-named files`() = runTest {
+        store.add("restored", "IMG_1.jpg", ago(2))
+        store.add("folder", "IMG_1.jpg", ago(60))
+        val tile = store.files.first { it.uri.toString().contains("folder") }
+        assertTrue(deleteNamed(store, listOf(tile)).isEmpty())
+        assertEquals(listOf("content://fake/restored/IMG_1.jpg"), store.files.map { it.uri.toString() })   // the other IMG_1.jpg isn't ours
+    }
 }

@@ -36,7 +36,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - The Gemini default is `gemini-3.5-flash-lite`; `GeminiModels.REPLACED` swaps retired saved models for it in `settingsFromMeta` (ADR 0016).
 - A category has an emoji from `CATEGORY_EMOJIS` and an optional one-line hint (≤120) for Gemini, stored on its row, backed up (format v3), and only in the fields request's category description; editing the list keeps them (ADR 0015).
 - Shipped on Google Play and GitHub with one applicationId and one release key (Play App Signing uses the existing key; it is also the upload key, only in `Prod`); `release.yml` builds the APK and AAB from one commit; no `READ_MEDIA_IMAGES` or `READ_EXTERNAL_STORAGE` (ADR 0017).
-- "Find older receipts" asks for folder access (SAF trees) to Pictures/Expenses and Documents/Expenses; receipts there are listed by name, never copied, only those two folders are read or deleted, and a found file's age starts at the grant (ADR 0018; supersedes the photo-picker part of ADR 0017).
+- "Find older receipts" asks for folder access (SAF trees) to Pictures/Expenses and Documents/Expenses; receipts there are listed by name, never copied, only those two folders are read or deleted, a found file's age starts at the grant, and the clean-up decides per name from the newest copy (ADR 0018; supersedes the photo-picker part of ADR 0017).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout

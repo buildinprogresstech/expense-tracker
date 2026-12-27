@@ -36,18 +36,27 @@ data class PhotoCleanup(val delete: List<String>, val needsConfirm: List<String>
 }
 
 /**
- * Which receipt files the clean-up deletes: files this app saved ([receiptStemOf]) that are at least [days] days
- * old and not kept ([keptStems]). Files the user put in the folder themselves are never deleted. [days] = 0 turns
- * the clean-up off.
+ * The newest [ReceiptFileInfo.savedAt] of each file name. A name can be on the phone twice (an older app-owned copy
+ * and the original found through a folder grant): its clean-up clock is that of the newest copy.
+ */
+fun newestSavedAt(files: List<ReceiptFileInfo>): Map<String, Instant> =
+    files.groupBy { it.name }.mapValues { (_, copies) -> copies.maxOf { it.savedAt } }
+
+/**
+ * Which receipt names the clean-up deletes: files this app saved ([receiptStemOf]) that are at least [days] days old
+ * and not kept ([keptStems]). Decided per name: a name is due only when its newest copy is ([newestSavedAt]), and then
+ * every copy goes. Each name is listed once; it is in [PhotoCleanup.needsConfirm] when some copy needs Android's
+ * dialog. Files the user put in the folder themselves are never deleted. [days] = 0 turns the clean-up off.
  */
 fun photosToClean(files: List<ReceiptFileInfo>, now: Instant, days: Int, keptStems: Set<String>): PhotoCleanup {
     if (days <= 0) return PhotoCleanup(emptyList(), emptyList())
-    val due = files.filter { f ->
-        val stem = receiptStemOf(f.name) ?: return@filter false
-        stem !in keptStems && !f.savedAt.plus(Duration.ofDays(days.toLong())).isAfter(now)
+    val newest = newestSavedAt(files)
+    val due = files.groupBy { it.name }.filter { (name, _) ->
+        val stem = receiptStemOf(name) ?: return@filter false
+        stem !in keptStems && !newest.getValue(name).plus(Duration.ofDays(days.toLong())).isAfter(now)
     }
-    val (now_, later) = due.partition { it.deletable }
-    return PhotoCleanup(now_.map { it.name }, later.map { it.name })
+    val (now_, later) = due.entries.partition { (_, copies) -> copies.all { it.deletable } }
+    return PhotoCleanup(now_.map { it.key }, later.map { it.key })
 }
 
 /**
@@ -114,6 +123,9 @@ fun missingFolders(grants: List<FolderGrant>, wanted: List<String>): List<String
     val covered = coveredFolders(grants, wanted).map { it.wanted }.toSet()
     return wanted.filter { it !in covered }
 }
+
+/** The first of the [missing] receipt folders that [picked] (what the user just chose) covers; null = it covers none of them. */
+fun pickedFolderFor(picked: FolderGrant, missing: List<String>): String? = missing.firstOrNull { folderCovers(picked, it) }
 
 /** "primary:Pictures/Expenses" -> "Pictures/Expenses", for messages. */
 fun folderLabel(wanted: String): String = wanted.substringAfter(':')
