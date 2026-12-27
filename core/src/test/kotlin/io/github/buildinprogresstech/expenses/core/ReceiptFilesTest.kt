@@ -80,4 +80,27 @@ class ReceiptFilesTest {
         // Whatever order the rows come in.
         assertEquals(whole, linkReceipts(listOf("receipt-app-1.jpg"), listOf(part, whole))["receipt-app-1.jpg"])
     }
+
+    @Test
+    fun `picked photos are matched to receipts by name`() {
+        val day = LocalDate.of(2026, 11, 20)
+        val whole = Expense("app-1", day, "Corner Grocer", "Groceries", 40.0, hasReceipt = true)
+        val part = Expense("app-1~shopping", day, "Corner Grocer", "Shopping", 10.0, hasReceipt = true)
+        val other = Expense("drive:9", day, "Hardware Barn", "Home Improvement", 120.0, hasReceipt = true)
+        val expenses = listOf(part, whole, other, Expense("", day, "Old Row", "Dining", 9.5))
+        val picked = listOf(
+            "receipt-app-1.jpg",      // matches the whole receipt, not its split part
+            "receipt-drive_9.jpg",    // a fileId with unsafe characters is matched by its safe stem
+            "receipt-app-1.jpg",      // picked twice: once
+            "receipt-app-1.pdf",      // a PDF is not a photo
+            "receipt-app-2.jpg",      // no such expense
+            "receipt-app-1 (1).jpg",  // a renamed copy
+            "Receipt-app-1.JPG",      // wrong case
+            "IMG_2041.jpg",           // not ours
+            "receipt-.jpg",
+        )
+        assertEquals(listOf(PickedReceipt("receipt-app-1.jpg", "app-1"), PickedReceipt("receipt-drive_9.jpg", "drive:9")), matchPickedReceipts(picked, expenses))
+        assertEquals(emptyList(), matchPickedReceipts(emptyList(), expenses))
+        assertEquals(emptyList(), matchPickedReceipts(listOf("receipt-app-1.jpg"), emptyList()))
+    }
 }

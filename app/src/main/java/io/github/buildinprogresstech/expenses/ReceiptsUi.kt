@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
@@ -14,6 +13,7 @@ import android.util.LruCache
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -61,7 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.buildinprogresstech.expenses.core.CLEANUP_WARNING_DAYS
 import io.github.buildinprogresstech.expenses.core.daysUntilCleanup
@@ -156,11 +155,9 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
                 item { FilterChip(selected = month == null, onClick = { month = null }, label = { Text("All months") }) }
                 items(months) { m -> FilterChip(selected = month == m, onClick = { month = if (month == m) null else m }, label = { Text(MonthChip.format(m)) }) }
             }
-            if (!hasOlderAccess(context, app)) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Saved before a reinstall or on another phone?", fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f))
-                    TextButton(onClick = findOlder) { Text("Find older receipts", fontSize = 13.sp) }
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Saved before a reinstall or on another phone?", fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f))
+                TextButton(onClick = findOlder) { Text("Find older receipts", fontSize = 13.sp) }
             }
             message?.let {
                 Text(it, fontSize = 13.sp, color = Indigo, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -169,7 +166,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
             if (photos != null && shown.isEmpty()) {
                 Text(
                     if (tiles.isEmpty()) "No receipts in the gallery yet. Scanned receipts are saved in Pictures/Expenses, PDFs in Documents/Expenses." +
-                        if (!hasOlderAccess(context, app)) " Receipts saved before a reinstall show up after \"Find older receipts\"." else ""
+                        " Receipts saved before a reinstall show up after \"Find older receipts\"."
                     else "Nothing matches these filters.",
                     color = Muted, modifier = Modifier.padding(24.dp),
                 )
@@ -378,15 +375,10 @@ fun rememberCleanup(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
     return { scope.launch { app.refreshPhotos(); asking = true } }
 }
 
-private val photoPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-
-/** Whether the app can already see receipts saved before a reinstall: photo access and the PDF folder. */
-fun hasOlderAccess(context: Context, app: ExpenseApp) =
-    ContextCompat.checkSelfPermission(context, photoPermission) == PackageManager.PERMISSION_GRANTED && app.store.hasFolderAccess()
-
 /**
- * "Find older receipts": explains, asks for photo access (older photos), then for the Documents/Expenses folder
- * (older PDFs, which photo access doesn't cover). Either can be declined.
+ * "Find older receipts": explains, then opens Android's photo picker (older receipt photos, which Android hides from the
+ * app after a reinstall; no photo permission is needed) and then the Documents/Expenses folder picker (older PDFs).
+ * Either can be skipped.
  */
 @Composable
 fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
@@ -404,9 +396,12 @@ fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit 
             onMessage(if (found > 0) "Found $found more" else "No more receipts found")
         }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (app.store.hasFolderAccess()) scope.launch { app.refreshPhotos(); onMessage("Looked again") }
-        else folder.launch(GalleryStore.PDF_FOLDER_HINT)
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        scope.launch {
+            val found = if (uris.isEmpty()) 0 else app.restorePickedPhotos(uris)
+            if (app.store.hasFolderAccess()) onMessage(if (uris.isEmpty()) "Looked again" else "Found $found receipt photo${if (found == 1) "" else "s"}")
+            else folder.launch(GalleryStore.PDF_FOLDER_HINT)
+        }
     }
     if (explaining) {
         AlertDialog(
@@ -415,11 +410,11 @@ fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit 
             text = {
                 Text(
                     "After a reinstall or on a new phone, Android hides the receipts this app saved before.\n\n" +
-                        "1. Allow access to photos, to see older receipt photos.\n" +
+                        "1. Pick the receipt photos (named receipt-…) from Pictures/Expenses. Select as many as you like.\n" +
                         "2. Pick the Documents/Expenses folder and tap \"Use this folder\", to see older PDFs.",
                 )
             },
-            confirmButton = { TextButton(onClick = { explaining = false; permission.launch(photoPermission) }) { Text("Continue") } },
+            confirmButton = { TextButton(onClick = { explaining = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Continue") } },
             dismissButton = { TextButton(onClick = { explaining = false }) { Text("Cancel") } },
         )
     }

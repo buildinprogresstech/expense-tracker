@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag like v0.2.0 to build, sign and publish the APK with its SHA-256.
+# Push a tag like v0.2.0 to build, sign and publish the APK and the AAB (for Google Play, ADR 0017), each with its SHA-256.
 on:
   push:
     tags: ['v*.*.*']
@@ -44,14 +44,14 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "RELEASE_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build signed release APK and AAB
         env:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || vars.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           VERSION_NAME: ${{ steps.v.outputs.name }}
           VERSION_CODE: ${{ steps.v.outputs.code }}
-        run: ./gradlew assembleRelease "-PversionName=$VERSION_NAME" "-PversionCode=$VERSION_CODE" --console=plain
+        run: ./gradlew assembleRelease bundleRelease "-PversionName=$VERSION_NAME" "-PversionCode=$VERSION_CODE" --console=plain
 
       - name: Name the APK, checksum it, check it is signed
         env:
@@ -74,7 +74,19 @@ jobs:
           echo "APK=$apk" >> "$GITHUB_ENV"
           echo "MAPPING=expenses-$VERSION_NAME-mapping.txt" >> "$GITHUB_ENV"
 
+          # The same commit, version and key as an AAB: what is uploaded to Google Play (Play App Signing, existing key).
+          aab="expenses-$VERSION_NAME.aab"
+          cp app/build/outputs/bundle/release/app-release.aab "$aab"
+          sha256sum "$aab" > "$aab.sha256"
+          cat "$aab.sha256"
+          keytool -printcert -jarfile "$aab" > aab-signature.txt
+          grep -E "SHA1:|SHA256:" aab-signature.txt
+          # keytool prints "SHA1: 0D:89:…": drop the colons to compare.
+          grep -E "SHA1:" aab-signature.txt | sed 's/.*SHA1: *//' | tr -d ':' | grep -qiE "^$EXPECTED_SHA1\$" \
+            || { echo "The AAB isn't signed with the expected release key" >&2; exit 1; }
+          echo "AAB=$aab" >> "$GITHUB_ENV"
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$MAPPING" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$AAB" "$AAB.sha256" "$MAPPING" --title "$GITHUB_REF_NAME" --generate-notes

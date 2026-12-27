@@ -1,0 +1,5 @@
+# GitHub Pages (Settings → Pages → main, /docs) publishes the privacy policy; the ADRs stay on GitHub only.
+title: Expense Tracker
+theme: jekyll-theme-minimal
+exclude:
+  - adr
