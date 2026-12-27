@@ -38,6 +38,9 @@ import java.time.format.DateTimeFormatter
 /** Where Google shows the user's own limits (they depend on the Google project and its billing tier). */
 const val AI_STUDIO_LIMITS_URL = "https://aistudio.google.com/rate-limit"
 
+/** Where the user creates a free Gemini key. */
+const val AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey"
+
 /** What the model picker shows. [options] is empty until the list has loaded; [loadFailed]: it couldn't be loaded. */
 data class ModelPickerUi(
     val saved: String,
@@ -162,7 +165,10 @@ fun GeminiUsage(app: ExpenseApp) {
     val now = Instant.now()
     val summary = summarizeUsage(rows, now)
     val resetLocal = summary.resetAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
-    GeminiUsageContent(GeminiUsageUi(summary, resetLocal)) { uri.openUri(AI_STUDIO_LIMITS_URL) }
+    GeminiUsageContent(GeminiUsageUi(summary, resetLocal)) {
+        // With no browser installed Compose's handler throws; the link just does nothing then.
+        try { uri.openUri(AI_STUDIO_LIMITS_URL) } catch (_: IllegalArgumentException) {} catch (_: android.content.ActivityNotFoundException) {}
+    }
 }
 
 /** The Gemini section's model and usage parts, under the key editor. Only here (not in first-run setup). */
