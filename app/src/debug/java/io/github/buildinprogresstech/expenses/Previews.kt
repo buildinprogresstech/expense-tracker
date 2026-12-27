@@ -8,7 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import android.content.res.Configuration
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.ThemeMode
 
 /**
  * One composable per screen piece, shared by the @Previews below and the screenshot test (ScreenshotTest.kt),
@@ -51,6 +53,12 @@ object Gallery {
         "gemini-key-empty" to { Column { GeminiKeyContent(SampleData.keyEmpty, GeminiKeyActions()) } },
         "gemini-key-saved" to { Column { GeminiKeyContent(SampleData.keySaved, GeminiKeyActions()) } },
         "gemini-key-refused" to { Column { GeminiKeyContent(SampleData.keyRefused, GeminiKeyActions()) } },
+        "theme-picker" to { Column { ThemeContent(ThemeMode.SYSTEM) {} } },
+        "theme-picker-dark" to { Dark { Column { ThemeContent(ThemeMode.DARK) {} } } },
+        "summary-dark" to { Dark { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) } },
+        "budgets-dark" to { Dark { BudgetBars(SampleData.spend) {} } },
+        "expense-rows-dark" to { Dark { Column { SampleData.expenses.forEach { ExpenseRow(it, "CAD") {} } } } },
+        "edit-expense-dark" to { Dark { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpense, EditExpenseActions()) } } },
         "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-categories" to { SetupContent(2, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-restored" to { SetupContent(0, true, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
@@ -61,6 +69,10 @@ object Gallery {
         androidx.compose.material3.Text(label, color = androidx.compose.ui.graphics.Color.Gray, modifier = Modifier.padding(vertical = 24.dp))
     }
 }
+
+/** The piece in the dark colours, on its own dark surface (the screenshot test frames every item in the light theme). */
+@Composable
+private fun Dark(content: @Composable () -> Unit) = ExpenseTheme(dark = true) { Surface { Column(Modifier.padding(16.dp)) { content() } } }
 
 @Composable
 private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { Column(Modifier.padding(16.dp)) { content() } } }
@@ -80,3 +92,5 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Gemini key: saved", showBackground = true) @Composable fun GeminiKeySavedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-saved" }.second)
 @Preview(name = "Gemini key: refused", showBackground = true) @Composable fun GeminiKeyRefusedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-refused" }.second)
 @Preview(name = "Edit expense", showBackground = true) @Composable fun EditExpensePreview() = Framed(Gallery.items.first { it.first == "edit-expense" }.second)
+@Preview(name = "Theme picker", showBackground = true) @Composable fun ThemePickerPreview() = Framed(Gallery.items.first { it.first == "theme-picker" }.second)
+@Preview(name = "Summary: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun SummaryDarkPreview() = Framed(Gallery.items.first { it.first == "summary-dark" }.second)
