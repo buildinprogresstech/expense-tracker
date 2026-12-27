@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -65,6 +66,7 @@ val LocalCategoryStyles = staticCompositionLocalOf { emptyMap<String, CategorySt
 fun categoryEmoji(c: String): String = emojiFor(c, LocalCategoryStyles.current)
 
 /** green under 75 % of budget, amber 75–99 %, red at or over. */
+@Composable
 fun budgetColor(pct: Double): Color = when {
     pct >= 1.0 -> Red
     pct >= 0.75 -> Amber
@@ -132,7 +134,7 @@ fun BudgetBars(spend: List<CategorySpend>, onCategory: (String) -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 if (c.budget > 0) {
                     val color = budgetColor(c.pct)
-                    Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0xFFE6E8EE), RoundedCornerShape(4.dp))) {
+                    Box(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
                         Box(Modifier.fillMaxWidth(c.pct.coerceIn(0.0, 1.0).toFloat()).height(8.dp).background(color, RoundedCornerShape(4.dp)))
                     }
                     Spacer(Modifier.height(2.dp))
@@ -158,6 +160,9 @@ fun BudgetBars(spend: List<CategorySpend>, onCategory: (String) -> Unit) {
 @Composable
 fun TrendChart(data: ExpenseData, months: List<YearMonth>, selected: YearMonth, home: String, onSelect: (YearMonth) -> Unit) {
     val measurer = rememberTextMeasurer()
+    // Read here: the canvas drawing below isn't composable.
+    val indigo = Indigo; val muted = Muted; val red = Red; val green = Green
+    val neutral = MaterialTheme.colorScheme.onSurfaceVariant
     val budget = data.budgets.values.sum()
     val stacks = months.map { m ->
         data.expenses.filter { it.month == m }.groupBy { it.category }
@@ -182,7 +187,7 @@ fun TrendChart(data: ExpenseData, months: List<YearMonth>, selected: YearMonth, 
         months.forEachIndexed { i, m ->
             val x = i * slot + (slot - barW) / 2
             var y = chartH
-            if (m == selected) drawRoundRect(Indigo.copy(alpha = 0.08f), Offset(i * slot + 1, 0f), Size(slot - 2, size.height), CornerRadius(6f))
+            if (m == selected) drawRoundRect(indigo.copy(alpha = 0.08f), Offset(i * slot + 1, 0f), Size(slot - 2, size.height), CornerRadius(6f))
             for ((cat, v) in stacks[i]) {
                 val h = (v / max * chartH).toFloat()
                 drawRect(categoryColor(cat), Offset(x, y - h), Size(barW, h))
@@ -191,16 +196,16 @@ fun TrendChart(data: ExpenseData, months: List<YearMonth>, selected: YearMonth, 
             val total = totals[i]
             if (total > 0) {
                 val t = measurer.measure(total.moneyShort(), TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    color = if (budget > 0 && total > budget) Red else if (budget > 0) Green else Color.DarkGray))
+                    color = if (budget > 0 && total > budget) red else if (budget > 0) green else neutral))
                 drawText(t, topLeft = Offset(i * slot + (slot - t.size.width) / 2, (y - t.size.height - 2).coerceAtLeast(0f)))
             }
             val label = measurer.measure(m.month.getDisplayName(JTextStyle.SHORT, Locale.CANADA).take(3),
-                TextStyle(fontSize = 10.sp, color = if (m == selected) Indigo else Muted, fontWeight = if (m == selected) FontWeight.Bold else FontWeight.Normal))
+                TextStyle(fontSize = 10.sp, color = if (m == selected) indigo else muted, fontWeight = if (m == selected) FontWeight.Bold else FontWeight.Normal))
             drawText(label, topLeft = Offset(i * slot + (slot - label.size.width) / 2, chartH + 3))
         }
         if (budget > 0) {
             val by = (chartH - budget / max * chartH).toFloat()
-            drawLine(Red.copy(alpha = 0.7f), Offset(0f, by), Offset(size.width, by), strokeWidth = 1.5.dp.toPx(),
+            drawLine(red.copy(alpha = 0.7f), Offset(0f, by), Offset(size.width, by), strokeWidth = 1.5.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
         }
     }

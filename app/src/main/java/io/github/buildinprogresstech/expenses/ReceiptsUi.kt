@@ -51,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -243,7 +244,7 @@ private fun ReceiptTile(t: Tile, home: String, isKept: Boolean, daysLeft: Long?,
     val context = LocalContext.current
     val thumb by produceState<Bitmap?>(null, t.file.uri) { value = thumbnail(context, t.file, 320) }
     Box(
-        Modifier.aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE5E7EC))
+        Modifier.aspectRatio(0.75f).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .then(if (isSelected) Modifier.border(3.dp, Indigo, RoundedCornerShape(10.dp)) else Modifier)
             .then(modifier),
     ) {

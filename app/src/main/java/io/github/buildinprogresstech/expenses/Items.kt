@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -132,7 +133,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
     }
 
     Dialog(onDismissRequest = { if (!saving) onDone(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFFF5F6F9)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { onDone(null) }, enabled = !saving) { Text("✕", fontSize = 20.sp) }
@@ -201,7 +202,7 @@ fun ItemsSplitDialog(app: ExpenseApp, expense: Expense, onDone: (String?) -> Uni
 @Composable
 private fun HeaderNotes(r: ReceiptItems, m: SplitResult, region: TaxRegion) {
     val rates = region.choices.filter { it != Tax.NONE }.joinToString(", ") { region.label(it) }
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Receipt total", fontSize = 14.sp, modifier = Modifier.weight(1f))
             Text(r.money(r.total), fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -241,7 +242,7 @@ private fun ItemCard(
     val moved = item.category != baseCategory
     Column(
         Modifier.fillMaxWidth()
-            .background(Color.White, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(12.dp))
             .then(if (moved) Modifier.border(2.dp, categoryColor(item.category), RoundedCornerShape(12.dp)) else Modifier)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -290,12 +291,12 @@ private fun CategoryPicker(current: String, categories: List<String>, onPick: (S
 private fun SplitSummary(r: ReceiptItems, m: SplitResult, saving: Boolean, saveError: String?, onSave: () -> Unit) {
     val over = m.splitSum > r.total + 0.005
     Column(
-        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         SummaryLine("${categoryEmoji(r.category)} ${r.category} (stays)", r.money(m.remainder), if (m.remainder <= 0) Red else Color.Unspecified)
         m.others.forEach { (c, a) -> SummaryLine("${categoryEmoji(c)} $c", r.money(a), if (a <= 0) Red else Color.Unspecified) }
-        HorizontalDivider(Modifier.padding(vertical = 3.dp), color = Color(0xFFEDEDED))
+        HorizontalDivider(Modifier.padding(vertical = 3.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Split off ${r.money(m.splitSum)} of ${r.money(r.total)}", fontSize = 13.sp, color = if (over) Red else Muted, modifier = Modifier.weight(1f))
             if (r.split.isNotEmpty() && m.others.isEmpty()) Text("removes the split", fontSize = 12.sp, color = Amber)

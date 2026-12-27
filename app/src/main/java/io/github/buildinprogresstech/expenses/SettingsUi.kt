@@ -33,6 +33,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,7 +85,7 @@ import java.time.format.DateTimeFormatter
 /** All settings on one screen: Gemini key, tax region, currency, categories, and budgets. */
 @Composable
 fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -153,7 +154,7 @@ fun SetupContent(
     categories: @Composable () -> Unit,
 ) {
     val last = restored || step >= SETUP_STEPS - 1
-    Column(Modifier.fillMaxSize().background(Color(0xFFF5F6F9)).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!restored) Text("Step ${step + 1} of $SETUP_STEPS", fontSize = 13.sp, color = Muted)
             if (restored) {
@@ -194,7 +195,7 @@ fun SetupContent(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (step > 0 && !restored) TextButton(onClick = onBack) { Text("Back") }
             Spacer(Modifier.weight(1f))
             Button(onClick = if (last) onDone else onNext, colors = ButtonDefaults.buttonColors(containerColor = Indigo)) { Text(if (last) "Done" else "Next") }
@@ -205,7 +206,7 @@ fun SetupContent(
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(12.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -698,7 +699,7 @@ fun CategoryEditorContent(state: CategoryEditorState, actions: CategoryEditorAct
             if (n > 0) Text("$n", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(end = 4.dp))
             TextButton(enabled = c != state.categories.first(), onClick = { actions.onMove(c, -1) }) { Text("↑") }
             TextButton(enabled = c != state.categories.last(), onClick = { actions.onMove(c, +1) }) { Text("↓") }
-            TextButton(enabled = !last, onClick = { actions.onRemove(c) }) { Text("✕", color = if (last) Color.LightGray else Red) }
+            TextButton(enabled = !last, onClick = { actions.onRemove(c) }) { Text("✕", color = if (last) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f) else Red) }
         }
         if (state.expanded == c) {
             var hint by remember(c, style.hint) { mutableStateOf(style.hint) }
@@ -744,7 +745,7 @@ fun EmojiGrid(selected: String, name: String, onPick: (String) -> Unit) {
 private fun Cell(text: String, on: Boolean, tag: String, onClick: () -> Unit) {
     Box(
         Modifier.height(44.dp).then(if (text.length > 2 && text[0].isLetter()) Modifier else Modifier.width(44.dp))
-            .background(if (on) Color(0xFFD6E4FF) else Color(0xFFF0F1F4), RoundedCornerShape(8.dp))
+            .background(if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick).padding(horizontal = 8.dp).testTag(tag),
         contentAlignment = Alignment.Center,
     ) { Text(text, fontSize = if (text.length > 2 && text[0].isLetter()) 13.sp else 22.sp) }

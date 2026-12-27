@@ -26,6 +26,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,7 +83,7 @@ fun ago(ms: Long): String = when {
 
 @Composable
 fun SectionCard(title: String, action: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -143,16 +147,18 @@ fun DashboardScreen(
                 actions = {
                     TextButton(onClick = { onOpenList(null, null) }) { Text("🔍", fontSize = 18.sp) }
                     TextButton(onClick = onReceipts) { Text("🧾", fontSize = 18.sp) }
-                    TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
+                    IconButton(onClick = onSettings) {
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 },
             )
         },
         floatingActionButton = {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ExtendedFloatingActionButton(onClick = onAdd, containerColor = Color.White, contentColor = Indigo) {
+                ExtendedFloatingActionButton(onClick = onAdd, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.primary) {
                     Text("＋  Add without receipt", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                ExtendedFloatingActionButton(onClick = onScan, containerColor = Indigo, contentColor = Color.White) {
+                ExtendedFloatingActionButton(onClick = onScan, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
                     Text("📷  Scan receipt", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -208,7 +214,7 @@ fun DashboardScreen(
                 }) {
                     if (monthExpenses.isEmpty()) Text("Nothing logged this month.", color = Muted)
                     monthExpenses.take(6).forEachIndexed { i, e ->
-                        if (i > 0) HorizontalDivider(color = Color(0xFFEDEDED))
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                         ExpenseRow(e, settings.currency) { onOpenExpense(e) }
                     }
                 }
@@ -220,23 +226,28 @@ fun DashboardScreen(
 @Composable
 internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal: Double, count: Int) {
     val isNow = ym == YearMonth.now()
+    val on = MaterialTheme.colorScheme.onPrimary
+    val dark = LocalExpenseDark.current
     Card(colors = CardDefaults.cardColors(containerColor = Indigo), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(18.dp)) {
-            Text(if (isNow) "Spent this month" else "Spent", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
-            Text(total.money(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            Text(if (isNow) "Spent this month" else "Spent", color = on.copy(alpha = 0.8f), fontSize = 13.sp)
+            Text(total.money(), color = on, fontSize = 34.sp, fontWeight = FontWeight.Bold)
             val delta = total - prevTotal
             if (prevTotal != 0.0) {
                 Text(
                     (if (delta >= 0) "▲ " else "▼ ") + kotlin.math.abs(delta).money() + " vs last month (" + prevTotal.moneyShort() + ")",
-                    color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                    color = on.copy(alpha = 0.85f), fontSize = 12.sp,
                 )
             }
             if (budget > 0) {
                 Spacer(Modifier.height(12.dp))
                 val pct = total / budget
-                Box(Modifier.fillMaxWidth().height(10.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(5.dp))) {
+                Box(Modifier.fillMaxWidth().height(10.dp).background(on.copy(alpha = 0.25f), RoundedCornerShape(5.dp))) {
                     Box(Modifier.fillMaxWidth(pct.coerceIn(0.0, 1.0).toFloat()).height(10.dp)
-                        .background(if (pct >= 1) Color(0xFFFF8A80) else if (pct >= 0.75) Color(0xFFFFCC80) else Color(0xFFB9F6CA), RoundedCornerShape(5.dp)))
+                        .background(
+                            if (dark) { if (pct >= 1) Color(0xFFC62828) else if (pct >= 0.75) Color(0xFFEF6C00) else Color(0xFF2E7D32) }
+                            else if (pct >= 1) Color(0xFFFF8A80) else if (pct >= 0.75) Color(0xFFFFCC80) else Color(0xFFB9F6CA),
+                            RoundedCornerShape(5.dp)))
                 }
                 Spacer(Modifier.height(6.dp))
                 val left = budget - total
@@ -245,11 +256,11 @@ internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal
                     "${(pct * 100).toInt()}% of ${budget.money()} budget · " +
                         (if (left >= 0) "${left.money()} left" else "${(-left).money()} over") +
                         (if (isNow) " · $daysLeft day" + (if (daysLeft == 1) "" else "s") + " to go" else ""),
-                    color = Color.White, fontSize = 13.sp,
+                    color = on, fontSize = 13.sp,
                 )
             }
             Spacer(Modifier.height(4.dp))
-            Text("$count expense" + (if (count == 1) "" else "s"), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+            Text("$count expense" + (if (count == 1) "" else "s"), color = on.copy(alpha = 0.7f), fontSize = 12.sp)
         }
     }
 }
@@ -282,7 +293,7 @@ fun ExpenseRow(e: Expense, homeCurrency: String, onClick: () -> Unit) {
             )
         }
         Column(horizontalAlignment = Alignment.End) {
-            Text(e.amountText(homeCurrency), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else Color(0xFF1C1C1C))
+            Text(e.amountText(homeCurrency), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (e.amount < 0) Green else MaterialTheme.colorScheme.onSurface)
             if (!e.currency.equals(homeCurrency, ignoreCase = true)) {
                 val home = e.spend(homeCurrency)
                 if (home == null) Text("rate pending", fontSize = 11.sp, color = Amber)
@@ -350,7 +361,7 @@ fun ExpenseListScreen(app: ExpenseApp, startMonth: YearMonth?, startCategory: St
                     }
                 }
                 ExpenseRow(e, settings.currency) { onOpenExpense(e) }
-                HorizontalDivider(color = Color(0xFFEDEDED))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             }
         }
     }
