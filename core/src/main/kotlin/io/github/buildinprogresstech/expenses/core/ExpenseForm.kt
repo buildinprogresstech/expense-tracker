@@ -1,6 +1,8 @@
 package io.github.buildinprogresstech.expenses.core
 
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
 
 /** The values typed into the add/edit form. [homeText] is the statement amount of a foreign expense. */
 data class ExpenseForm(
@@ -58,3 +60,7 @@ fun checkExpenseForm(form: ExpenseForm, fileId: String?, clientId: String?, fore
 
 private fun typedAmount(text: String): Double? = text.replace(',', '.').replace("$", "").trim().toDoubleOrNull()
 
+
+/** How long from [now] until the next day starts in [now]'s zone, when the form's Today and Yesterday chips move. */
+fun untilTomorrow(now: ZonedDateTime): Duration =
+    Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone))

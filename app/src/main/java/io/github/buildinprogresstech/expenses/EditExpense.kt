@@ -65,6 +65,11 @@ import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.FormCheck
 import io.github.buildinprogresstech.expenses.core.checkExpenseForm
+import io.github.buildinprogresstech.expenses.core.untilTomorrow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
+import java.time.ZonedDateTime
 import io.github.buildinprogresstech.expenses.core.fxRateText
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -241,7 +246,15 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     val data by app.data.collectAsStateWithLifecycle()
     val home = app.settings.value.currency
     val scope = rememberCoroutineScope()
-    val today = remember { LocalDate.now() }
+    // Read again at midnight and whenever the app comes back, so Today and Yesterday stay right if the editor stays open.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today = LocalDate.now() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(untilTomorrow(ZonedDateTime.now()).toMillis() + 1_000)
+            today = LocalDate.now()
+        }
+    }
     var form by remember {
         mutableStateOf(
             ExpenseForm(

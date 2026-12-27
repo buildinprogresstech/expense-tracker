@@ -1,5 +1,8 @@
 package io.github.buildinprogresstech.expenses.core
 
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -68,5 +71,15 @@ class ExpenseFormTest {
     fun `a home-currency expense ignores the statement amount`() {
         assertNull(ok(form.copy(homeText = "19.90")).homeAmount)
         assertNull(ok(form.copy(homeText = "abc")).homeAmount)
+    }
+
+    @Test
+    fun `the chips move at the next midnight, in the phone's zone`() {
+        val toronto = ZoneId.of("America/Toronto")
+        fun at(t: String) = LocalDateTime.parse(t).atZone(toronto)
+        assertEquals(Duration.ofMinutes(1), untilTomorrow(at("2026-11-28T23:59")))
+        assertEquals(Duration.ofHours(24), untilTomorrow(at("2026-11-28T00:00")))
+        // the night the clocks go back (2026-11-01) is 25 hours long
+        assertEquals(Duration.ofHours(25), untilTomorrow(at("2026-11-01T00:00")))
     }
 }
