@@ -14,9 +14,9 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
-- tapOn: "⚙"
+- tapOn: "Settings"
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Gemini API key"
     timeout: 10000
 - scrollUntilVisible:
     element: "Ontario · .*"
