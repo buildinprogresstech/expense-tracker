@@ -22,18 +22,30 @@ object GeminiModels {
     val REPLACED: Map<String, String> = mapOf("gemini-3.5-flash" to DEFAULT)
 }
 
-private val KEY_TOKEN = Regex("AIza[0-9A-Za-z_-]{35}")
+// The boundaries keep a longer token (a hash, a password) from yielding a 39-character slice that looks like a key.
+private val KEY_TOKEN = Regex("(?<![0-9A-Za-z_-])AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])")
 private val KEY_LIKE = Regex("[A-Za-z0-9_-]{30,100}")
 
-/**
- * The Gemini key in text pasted from the clipboard, or null when there is none to be found.
- * Takes the first `AIza…` key; failing that, text that is a single key-like token (in case Google changes the format).
- */
-fun keyFromPasted(text: String): String? {
-    KEY_TOKEN.find(text)?.let { return it.value }
-    val bare = text.trim { it.isWhitespace() || it == '"' || it == '\'' || it == '`' }
-    return bare.takeIf { KEY_LIKE.matches(it) }
+/** What [pastedKey] found: a key shaped like Google's, or only some key-like text (in case Google changes the format). */
+sealed interface PastedKey {
+    val text: String
+
+    /** `AIza…`, 39 characters: safe to check and save without asking. */
+    data class Gemini(override val text: String) : PastedKey
+
+    /** A single key-like token without the `AIza` start: fill it in, but let the user confirm it. */
+    data class Maybe(override val text: String) : PastedKey
 }
+
+/** The key in text pasted from the clipboard: the first `AIza…` key, else a lone key-like token, else null. */
+fun pastedKey(text: String): PastedKey? {
+    KEY_TOKEN.find(text)?.let { return PastedKey.Gemini(it.value) }
+    val bare = text.trim { it.isWhitespace() || it == '"' || it == '\'' || it == '`' }
+    return bare.takeIf { KEY_LIKE.matches(it) }?.let { PastedKey.Maybe(it) }
+}
+
+/** [pastedKey]'s text, for callers that don't care how sure it is. */
+fun keyFromPasted(text: String): String? = pastedKey(text)?.text
 
 private val MODEL_NAME = Regex("^gemini-[a-z0-9.\\-]{1,60}$")
 
