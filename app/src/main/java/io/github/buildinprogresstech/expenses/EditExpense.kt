@@ -43,6 +43,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.FormCheck
+import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.checkExpenseForm
 import io.github.buildinprogresstech.expenses.core.untilTomorrow
 import androidx.lifecycle.Lifecycle
@@ -242,7 +245,13 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
  * negative, so it's deducted from the category, like the receipt ingest does for return receipts.
  */
 @Composable
-fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> Unit) {
+fun EditExpenseDialog(
+    app: ExpenseApp,
+    existing: Expense?,
+    onDone: (String?) -> Unit,
+    saveRow: suspend (SaveRequest) -> String = app::save,
+    deleteRow: suspend (String) -> String = app::delete,
+) {
     val data by app.data.collectAsStateWithLifecycle()
     val home = app.settings.value.currency
     val scope = rememberCoroutineScope()
@@ -255,7 +264,8 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
             today = LocalDate.now()
         }
     }
-    var form by remember {
+    // Saved with the screen, so a half-typed edit survives the activity being recreated or the app being killed in the background.
+    var form by rememberSaveable(stateSaver = ExpenseFormSaver) {
         mutableStateOf(
             ExpenseForm(
                 amount = existing?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it.amount)) } ?: "",
@@ -273,8 +283,8 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     val foreign = existing != null && !existing.currency.equals(home, ignoreCase = true)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val clientId = remember { java.util.UUID.randomUUID().toString() }
-    var confirmDelete by remember { mutableStateOf(false) }
+    val clientId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     // A receipt split by item has extra '<File ID>~<category>' rows; deleting the receipt deletes them too.
     val splitParts = existing?.takeIf { !it.isSplitPart }?.let { e -> data.expenses.filter { it.fileId.startsWith(e.fileId + "~") } } ?: emptyList()
 
@@ -284,7 +294,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         busy = true
         error = null
         scope.launch {
-            runCatching { app.delete(e.fileId) }
+            runCatching { deleteRow(e.fileId) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -316,7 +326,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         error = null
         busy = true
         scope.launch {
-            runCatching { app.save(req) }
+            runCatching { saveRow(req) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -353,6 +363,14 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     }
 }
 
+
+/** Keeps a typed [ExpenseForm] in the saved instance state (it's in :core, so it isn't Parcelable). */
+internal val ExpenseFormSaver = listSaver<ExpenseForm, Any>(
+    save = { listOf(it.amount, it.refund, it.merchant, it.category, it.date, it.payment, it.description, it.homeText) },
+    restore = {
+        ExpenseForm(it[0] as String, it[1] as Boolean, it[2] as String, it[3] as String, it[4] as String, it[5] as String, it[6] as String, it[7] as String)
+    },
+)
 
 /** The amount in the home currency as the card statement shows it. [counted] is what the expense counts as now. */
 @Composable

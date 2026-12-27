@@ -45,7 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,9 +124,12 @@ private sealed interface Screen {
 fun AppRoot(app: ExpenseApp) {
     var stack by remember { mutableStateOf(listOf<Screen>(Screen.Dashboard)) }
     var detail by remember { mutableStateOf<Expense?>(null) }
-    var editing by remember { mutableStateOf<Expense?>(null) }
+    // The editor's row and whether it's adding are saved with the screen (the row by its File ID), so the editor and its
+    // typed form come back after the activity is recreated or the app is killed in the background.
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editingRow by remember { mutableStateOf<Expense?>(null) }
     var splitting by remember { mutableStateOf<Expense?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
@@ -164,7 +169,7 @@ fun AppRoot(app: ExpenseApp) {
             cur,
             home = settings.currency,
             onViewReceipt = { detail = null; push(Screen.Receipt(cur)) },
-            onEdit = { detail = null; editing = cur },
+            onEdit = { detail = null; editingRow = cur; editingId = cur.fileId },
             onSplit = { detail = null; splitting = cur },
             onDismiss = { detail = null },
         )
@@ -175,12 +180,16 @@ fun AppRoot(app: ExpenseApp) {
             if (msg != null) toast = msg
         }
     }
+    // After a restore only the ID is left; find the row again once the data is loaded, then keep it (a delete removes it).
+    val editing = editingRow ?: editingId?.let { id -> data.expenses.firstOrNull { it.fileId == id } }
+    SideEffect { if (editingRow == null && editing != null) editingRow = editing }
     if (adding || editing != null) {
-        EditExpenseDialog(app, editing) { msg ->
+        EditExpenseDialog(app, editing, onDone = { msg ->
             adding = false
-            editing = null
+            editingId = null
+            editingRow = null
             if (msg != null) toast = msg
-        }
+        })
     }
     toast?.let { msg ->
         AlertDialog(onDismissRequest = { toast = null }, confirmButton = { TextButton(onClick = { toast = null }) { Text("OK") } }, text = { Text(msg) })
