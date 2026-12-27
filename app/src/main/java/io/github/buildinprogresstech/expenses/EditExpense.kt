@@ -4,7 +4,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
@@ -213,9 +219,20 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
             // Keep the whole box above the keyboard while typing, not only the cursor line.
             val descriptionRequester = remember { BringIntoViewRequester() }
             var descriptionFocused by remember { mutableStateOf(false) }
-            val imeVisible = WindowInsets.isImeVisible
-            LaunchedEffect(descriptionFocused, f.description, imeVisible) {
-                if (descriptionFocused) descriptionRequester.bringIntoView()
+            // Only once the keyboard has stopped moving: isImeVisible turns true before imePadding has shrunk the form,
+            // so bringing it into view then left the box half under the keyboard until the first keystroke.
+            val ime = WindowInsets.ime
+            val imeTarget = WindowInsets.imeAnimationTarget
+            val density = LocalDensity.current
+            LaunchedEffect(descriptionFocused, f.description) {
+                if (!descriptionFocused) return@LaunchedEffect
+                snapshotFlow { ime.getBottom(density).takeIf { it == imeTarget.getBottom(density) } }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collect {
+                        withFrameNanos {}   // let the form be laid out at its new height first
+                        descriptionRequester.bringIntoView()
+                    }
             }
             OutlinedTextField(f.description, { on.onChange(f.copy(description = it)) }, label = { Text("Description (optional)") },
                 minLines = 2, maxLines = 5,
