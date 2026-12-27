@@ -165,7 +165,10 @@ fun GeminiUsage(app: ExpenseApp) {
     val now = Instant.now()
     val summary = summarizeUsage(rows, now)
     val resetLocal = summary.resetAt.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
-    GeminiUsageContent(GeminiUsageUi(summary, resetLocal)) { uri.openUri(AI_STUDIO_LIMITS_URL) }
+    GeminiUsageContent(GeminiUsageUi(summary, resetLocal)) {
+        // With no browser installed Compose's handler throws; the link just does nothing then.
+        try { uri.openUri(AI_STUDIO_LIMITS_URL) } catch (_: IllegalArgumentException) {} catch (_: android.content.ActivityNotFoundException) {}
+    }
 }
 
 /** The Gemini section's model and usage parts, under the key editor. Only here (not in first-run setup). */
