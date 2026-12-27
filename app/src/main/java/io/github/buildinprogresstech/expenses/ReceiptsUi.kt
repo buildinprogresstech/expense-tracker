@@ -4,6 +4,16 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import io.github.buildinprogresstech.expenses.core.newReceiptCount
+import io.github.buildinprogresstech.expenses.core.newestSavedAt
+import io.github.buildinprogresstech.expenses.core.pickedFolderFor
+import io.github.buildinprogresstech.expenses.core.receiptGroupKey
+import io.github.buildinprogresstech.expenses.core.folderLabel
+import io.github.buildinprogresstech.expenses.core.folderCovers
+import io.github.buildinprogresstech.expenses.core.FolderGrant
+import androidx.compose.runtime.saveable.rememberSaveable
+import android.provider.DocumentsContract
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfRenderer
@@ -13,7 +23,6 @@ import android.util.LruCache
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -80,7 +89,8 @@ private val MonthChip = DateTimeFormatter.ofPattern("MMM yyyy", Locale.CANADA)
 private val TileDate = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.CANADA)
 
 /** A gallery file with the expense it belongs to (null = not linked) and the day it's dated by. */
-private data class Tile(val file: ReceiptFile, val expense: Expense?, val day: java.time.LocalDate, val month: YearMonth, val label: String)
+/** One tile per receipt name (a v0.8.0 Restored/ copy and its original are one tile, the original shown). [cleanSavedAt]: the newest copy's clean-up clock. */
+private data class Tile(val file: ReceiptFile, val expense: Expense?, val day: java.time.LocalDate, val month: YearMonth, val label: String, val cleanSavedAt: Instant)
 
 /**
  * Every receipt photo and PDF in the gallery folders, newest first: tap to view, long-press to select several and
@@ -106,18 +116,21 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
     val tiles = remember(photos, data) {
         val files = photos.orEmpty()
         val links = linkReceipts(files.map { it.name }, data.expenses.map { it.toCore() })
-        files.map { f ->
+        val newest = newestSavedAt(files.map { it.info() })
+        files.groupBy { receiptGroupKey(it.name, it.uri.toString()) }.values.map { copies ->
+            val f = copies.firstOrNull { !it.restoredCopy } ?: copies.first()
             val coreE = links[f.name]
             val e = coreE?.let { c -> data.expenses.firstOrNull { it.fileId == c.fileId } }
-            val day = e?.date ?: f.savedAt.atZone(zone).toLocalDate()
-            Tile(f, e, day, YearMonth.from(day), TileDate.format(day))
-        }.sortedWith(compareByDescending<Tile> { it.day }.thenByDescending { it.file.savedAt })
+            val day = e?.date ?: f.takenAt.atZone(zone).toLocalDate()   // the file's own date, not the clean-up clock
+            Tile(f, e, day, YearMonth.from(day), TileDate.format(day), newest.getValue(f.name))
+        }.sortedWith(compareByDescending<Tile> { it.day }.thenByDescending { it.file.takenAt })
     }
     val months = remember(tiles) { tiles.map { it.month }.distinct().sortedDescending() }
     val shown = tiles.filter { (!onlyUnlinked || it.expense == null) && (month == null || it.month == month) }
     val chosen = tiles.filter { it.file.name in selected }
+    val chosenFiles = photos.orEmpty().count { it.name in selected }   // real files: a name can be on the phone twice
 
-    val confirmDeleteRequest = rememberSystemDelete(app) { ok -> if (ok) message = "Deleted" }
+    val confirmDeleteRequest = rememberSystemDelete(app) { ok -> message = if (ok) "Deleted" else "Not deleted" }
     val cleanup = rememberCleanup(app) { message = it }
     val findOlder = rememberFindOlder(app) { message = it }
 
@@ -181,7 +194,7 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
             ) {
                 items(shown, key = { it.file.uri.toString() }) { t ->
                     val stem = receiptStemOf(t.file.name)
-                    val left = daysUntilCleanup(t.file.name, t.file.savedAt, now, settings.photoDays, kept)
+                    val left = daysUntilCleanup(t.file.name, t.cleanSavedAt, now, settings.photoDays, kept)
                     ReceiptTile(
                         t, home = settings.currency, isKept = stem != null && stem in kept, daysLeft = left?.takeIf { it <= CLEANUP_WARNING_DAYS },
                         isSelected = t.file.name in selected,
@@ -201,16 +214,22 @@ fun ReceiptsScreen(app: ExpenseApp, onBack: () -> Unit, onOpenFile: (ReceiptFile
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${chosen.size} file${if (chosen.size == 1) "" else "s"}?") },
+            title = { Text("Delete $chosenFiles file${if (chosenFiles == 1) "" else "s"}?") },
             text = { Text("They're removed from the phone's gallery. Expenses, splits and line items already read stay.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
                     scope.launch {
                         val files = chosen.map { it.file }
-                        val needConfirm = app.deletePhotos(files)
+                        val out = app.deletePhotos(files)
                         selected = emptySet()
-                        if (needConfirm.isEmpty()) message = "Deleted ${files.size}" else confirmDeleteRequest(needConfirm)
+                        val deleted = chosenFiles - out.failed - out.needsConfirm.size
+                        message = when {
+                            out.failed > 0 -> (if (deleted > 0) "Deleted $deleted, " else "") + "${out.failed} couldn't be deleted"
+                            out.needsConfirm.isEmpty() -> "Deleted $chosenFiles"
+                            else -> null
+                        }
+                        if (out.needsConfirm.isNotEmpty()) confirmDeleteRequest(out.needsConfirm)
                     }
                 }) { Text("Delete", color = Red) }
             },
@@ -302,7 +321,14 @@ fun GalleryFileScreen(app: ExpenseApp, file: ReceiptFile, onBack: () -> Unit, on
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false
-                    scope.launch { val left = app.deletePhotos(listOf(file)); if (left.isEmpty()) onBack() else systemDelete(left) }
+                    scope.launch {
+                        val out = app.deletePhotos(listOf(file))
+                        when {
+                            out.failed > 0 -> note = "Couldn't delete this file"
+                            out.needsConfirm.isNotEmpty() -> systemDelete(out.needsConfirm)
+                            else -> onBack()
+                        }
+                    }
                 }) { Text("Delete", color = Red) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
@@ -327,8 +353,14 @@ fun rememberSystemDelete(app: ExpenseApp, onDone: (Boolean) -> Unit): (List<Rece
         scope.launch { app.refreshPhotos(); onDone(r.resultCode == Activity.RESULT_OK) }
     }
     return { files ->
-        val request = MediaStore.createDeleteRequest(context.contentResolver, files.map { it.uri })
-        launcher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        // Android's dialog only works for the gallery's own (MediaStore) files; anything else can't be deleted this way.
+        val media = files.filter { it.uri.authority == MediaStore.AUTHORITY }
+        if (media.isEmpty()) {
+            scope.launch { app.refreshPhotos(); onDone(false) }
+        } else {
+            val request = MediaStore.createDeleteRequest(context.contentResolver, media.map { it.uri })
+            launcher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+        }
     }
 }
 
@@ -343,7 +375,9 @@ fun rememberCleanup(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
     val systemDelete = rememberSystemDelete(app) { ok -> onMessage(if (ok) "Older photos deleted" else "Older photos kept") }
     if (asking) {
         val plan = photosToClean(photos.orEmpty().map { it.info() }, Instant.now(), settings.photoDays, kept)
-        val n = plan.delete.size + plan.needsConfirm.size
+        val dueNames = (plan.delete + plan.needsConfirm).toSet()
+        val n = photos.orEmpty().count { it.name in dueNames }   // files, not names
+        val needConfirmFiles = photos.orEmpty().count { it.name in plan.needsConfirm && !it.deletable }
         AlertDialog(
             onDismissRequest = { asking = false },
             title = { Text(if (settings.photoDays == 0) "Clean-up is off" else if (n == 0) "Nothing to clean up" else "Delete $n photo${if (n == 1) "" else "s"}?") },
@@ -354,7 +388,7 @@ fun rememberCleanup(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
                         n == 0 -> "No receipt photos are older than ${settings.photoDays} days (kept ones never count)."
                         else -> "Receipt photos and PDFs older than ${settings.photoDays} days are removed from the gallery, except kept ones. " +
                             "Expenses, splits and line items already read stay." +
-                            if (plan.needsConfirm.isNotEmpty()) " ${plan.needsConfirm.size} saved before a reinstall need Android's confirmation." else ""
+                            if (needConfirmFiles > 0) " $needConfirmFiles saved before a reinstall need Android's confirmation." else ""
                     },
                 )
             },
@@ -376,32 +410,57 @@ fun rememberCleanup(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
 }
 
 /**
- * "Find older receipts": explains, then opens Android's photo picker (older receipt photos, which Android hides from the
- * app after a reinstall; no photo permission is needed) and then the Documents/Expenses folder picker (older PDFs).
- * Either can be skipped.
+ * "Find older receipts" (ADR 0018): explains, then asks for the Pictures/Expenses folder and the Documents/Expenses
+ * folder, whichever isn't granted yet (Android hides the app's own older files after a reinstall; a granted folder is
+ * listed by name, never copied, and needs no photo permission). A folder that isn't the one asked for (or a parent of
+ * it) is refused and not kept. Either picker can be cancelled. With both granted it only looks again.
  */
 @Composable
 fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var explaining by remember { mutableStateOf(false) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }
+    // Saved, so a rotation or the app being killed behind the picker neither reopens a cancelled picker nor miscounts.
+    var before by rememberSaveable { mutableStateOf(listOf<String>()) }   // receipt names only
+    var asked by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var asking by rememberSaveable { mutableStateOf<String?>(null) }
+    var refused by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun finish() {
         scope.launch {
-            val before = app.photos.value.orEmpty().size
             app.refreshPhotos()
-            val found = app.photos.value.orEmpty().size - before
-            onMessage(if (found > 0) "Found $found more" else "No more receipts found")
+            val nothing = app.store.missingFolders().size == GalleryStore.FOLDER_HINTS.size
+            val found = newReceiptCount(before, app.photos.value.orEmpty().map { it.name })
+            val result = if (nothing) "No folder chosen" else if (found > 0) "Found $found more" else "No more receipts found"
+            onMessage(refused?.let { "That isn't $it. $result" } ?: result)
         }
     }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
-        scope.launch {
-            val found = if (uris.isEmpty()) 0 else app.restorePickedPhotos(uris)
-            if (app.store.hasFolderAccess()) onMessage(if (uris.isEmpty()) "Looked again" else "Found $found receipt photo${if (found == 1) "" else "s"}")
-            else folder.launch(GalleryStore.PDF_FOLDER_HINT)
+
+    lateinit var next: () -> Unit
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val asked1 = asking?.let { DocumentsContract.getDocumentId(Uri.parse(it)) }
+        if (uri != null && asked1 != null) {
+            val tree = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            val missing = app.store.missingFolders().map { DocumentsContract.getDocumentId(it) }
+            val grant = tree?.let { FolderGrant(uri.authority.orEmpty(), it, Instant.now()) }
+            // Keep a pick that is, or is above, any receipt folder still missing. Anything else is dropped: OpenDocumentTree only
+            // gave a temporary grant, so there is nothing to release (a grant the user already had must stay).
+            if (grant != null && pickedFolderFor(grant, missing) != null) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+            } else {
+                refused = folderLabel(asked1)
+                onMessage("That isn't ${folderLabel(asked1)}")
+            }
         }
+        next()
+    }
+    next = {
+        // One picker per folder that isn't granted yet; a cancelled or refused one isn't asked again in this run.
+        val hint = app.store.missingFolders().firstOrNull { it.toString() !in asked }
+        if (hint == null) { asking = null; finish() }
+        else { asked = asked + hint.toString(); asking = hint.toString(); folder.launch(hint) }
     }
     if (explaining) {
         AlertDialog(
@@ -409,12 +468,23 @@ fun rememberFindOlder(app: ExpenseApp, onMessage: (String) -> Unit): () -> Unit 
             title = { Text("Find older receipts") },
             text = {
                 Text(
-                    "After a reinstall or on a new phone, Android hides the receipts this app saved before.\n\n" +
-                        "1. Pick the receipt photos (named receipt-…) from Pictures/Expenses. Select as many as you like.\n" +
-                        "2. Pick the Documents/Expenses folder and tap \"Use this folder\", to see older PDFs.",
+                    "After a reinstall, Android hides the receipts this app saved before.\n\n" +
+                        "1. Pick the Pictures/Expenses folder and tap \"Use this folder\", to see older photos.\n" +
+                        "2. Pick the Documents/Expenses folder the same way, to see older PDFs.",
                 )
             },
-            confirmButton = { TextButton(onClick = { explaining = false; photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("Continue") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    explaining = false
+                    asked = emptyList()
+                    refused = null
+                    scope.launch {
+                        app.refreshPhotos()   // count from what is visible now
+                        before = app.photos.value.orEmpty().map { it.name }.filter { receiptStemOf(it) != null }
+                        next()
+                    }
+                }) { Text("Continue") }
+            },
             dismissButton = { TextButton(onClick = { explaining = false }) { Text("Cancel") } },
         )
     }

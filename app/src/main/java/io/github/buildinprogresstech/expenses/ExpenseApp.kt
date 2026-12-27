@@ -16,7 +16,6 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.mayDeleteCachedHistory
-import io.github.buildinprogresstech.expenses.core.receiptStemOf
 import java.io.File
 import java.io.IOException
 
@@ -205,41 +204,14 @@ class ExpenseApp : Application(), Configuration.Provider {
         _photos.value = withContext(Dispatchers.IO) { runCatching { store.list() }.getOrNull() ?: _photos.value.orEmpty() }
     }
 
-    /**
-     * "Find older receipts": the receipt photos among [uris] (picked in Android's photo picker) are brought back,
-     * matched to expenses by their `receipt-<fileId>.jpg` name. Returns how many receipts were found.
-     */
-    suspend fun restorePickedPhotos(uris: List<android.net.Uri>): Int = withContext(Dispatchers.IO) { restorePickedPhotosInner(uris).also { refreshPhotos() } }
-
-    private suspend fun restorePickedPhotosInner(uris: List<android.net.Uri>): Int {
-        val dir = File(cacheDir, "picked").also { it.deleteRecursively(); it.mkdirs() }
-        return try {
-            val picked = uris.mapIndexedNotNull { i, uri ->
-                runCatching {
-                    val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0) else null
-                    } ?: return@runCatching null
-                    // Only copy photos that could be receipts of ours: the rest is never read.
-                    if (receiptStemOf(name) == null) return@runCatching null
-                    val f = File(File(dir, i.toString()).also { it.mkdirs() }, name)
-                    contentResolver.openInputStream(uri)!!.use { i2 -> f.outputStream().use { i2.copyTo(it) } }
-                    PickedFile(name, f)
-                }.getOrNull()
-            }
-            restorePicked(store, data.value.expenses.map { it.toCore() }, picked)
-        } finally {
-            dir.deleteRecursively()
-        }
-    }
-
     /** Runs the clean-up now; files Android must confirm come back in the result. */
     suspend fun cleanUpPhotos(): CleanupResult = withContext(Dispatchers.IO) {
         cleaner.clean().also { refreshPhotos() }
     }
 
-    /** Deletes receipt files; returns the ones Android only deletes after the user confirms. */
-    suspend fun deletePhotos(files: List<ReceiptFile>): List<ReceiptFile> = withContext(Dispatchers.IO) {
-        files.filterNot { runCatching { store.delete(it) }.getOrDefault(true) }.also { refreshPhotos() }
+    /** Deletes receipt files; says which ones Android only deletes after the user confirms and how many couldn't be deleted. */
+    suspend fun deletePhotos(files: List<ReceiptFile>): DeleteOutcome = withContext(Dispatchers.IO) {
+        deleteNamed(store, files).also { refreshPhotos() }
     }
 
     /** Keeps receipt files from the clean-up, or stops keeping them. */
@@ -290,7 +262,7 @@ class ExpenseApp : Application(), Configuration.Provider {
     suspend fun delete(fileId: String): String = withContext(Dispatchers.IO) {
         expenses.delete(fileId).also {
             // Android may want a confirmation for a photo from before a reinstall; then it stays, unlinked.
-            runCatching { store.find(fileId)?.let { f -> store.delete(f) } }
+            runCatching { deleteReceiptFiles(store, fileId) }
             refreshPhotos()
         }
     }

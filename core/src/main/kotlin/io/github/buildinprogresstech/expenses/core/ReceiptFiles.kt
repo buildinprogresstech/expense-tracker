@@ -36,18 +36,27 @@ data class PhotoCleanup(val delete: List<String>, val needsConfirm: List<String>
 }
 
 /**
- * Which receipt files the clean-up deletes: files this app saved ([receiptStemOf]) that are at least [days] days
- * old and not kept ([keptStems]). Files the user put in the folder themselves are never deleted. [days] = 0 turns
- * the clean-up off.
+ * The newest [ReceiptFileInfo.savedAt] of each file name. A name can be on the phone twice (an older app-owned copy
+ * and the original found through a folder grant): its clean-up clock is that of the newest copy.
+ */
+fun newestSavedAt(files: List<ReceiptFileInfo>): Map<String, Instant> =
+    files.groupBy { it.name }.mapValues { (_, copies) -> copies.maxOf { it.savedAt } }
+
+/**
+ * Which receipt names the clean-up deletes: files this app saved ([receiptStemOf]) that are at least [days] days old
+ * and not kept ([keptStems]). Decided per name: a name is due only when its newest copy is ([newestSavedAt]), and then
+ * every copy goes. Each name is listed once; it is in [PhotoCleanup.needsConfirm] when some copy needs Android's
+ * dialog. Files the user put in the folder themselves are never deleted. [days] = 0 turns the clean-up off.
  */
 fun photosToClean(files: List<ReceiptFileInfo>, now: Instant, days: Int, keptStems: Set<String>): PhotoCleanup {
     if (days <= 0) return PhotoCleanup(emptyList(), emptyList())
-    val due = files.filter { f ->
-        val stem = receiptStemOf(f.name) ?: return@filter false
-        stem !in keptStems && !f.savedAt.plus(Duration.ofDays(days.toLong())).isAfter(now)
+    val newest = newestSavedAt(files)
+    val due = files.groupBy { it.name }.filter { (name, _) ->
+        val stem = receiptStemOf(name) ?: return@filter false
+        stem !in keptStems && !newest.getValue(name).plus(Duration.ofDays(days.toLong())).isAfter(now)
     }
-    val (now_, later) = due.partition { it.deletable }
-    return PhotoCleanup(now_.map { it.name }, later.map { it.name })
+    val (now_, later) = due.entries.partition { (_, copies) -> copies.all { it.deletable } }
+    return PhotoCleanup(now_.map { it.key }, later.map { it.key })
 }
 
 /**
@@ -72,22 +81,69 @@ fun linkReceipts(names: List<String>, expenses: List<Expense>): Map<String, Expe
     return names.associateWith { n -> receiptStemOf(n)?.let { byStem[it] } }
 }
 
-/** A picked photo that belongs to an expense: the picked file's [name] and the expense's [fileId]. */
-data class PickedReceipt(val name: String, val fileId: String)
+/*
+ * Folder grants (ADR 0018): "Find older receipts" asks the user for access to the two receipt folders. Only these two
+ * folders are ever listed or deleted, whatever else the user granted.
+ */
+
+/** Android's storage provider: the only one whose trees can be the receipt folders. */
+const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
+
+/** The receipt folders as storage document ids: photos first, then PDFs. */
+val RECEIPT_FOLDERS = listOf("primary:Pictures/Expenses", "primary:Documents/Expenses")
+
+/** A folder tree the user granted: its provider, its root document id and when the grant was made. */
+data class FolderGrant(val authority: String, val documentId: String, val grantedAt: Instant)
+
+/** [wanted] is listed through [grant]; [listId] is the document id to list (the grant's own id when it is the folder itself). */
+data class FolderCover(val wanted: String, val grant: FolderGrant, val listId: String)
+
+private fun folderKey(id: String) = id.trim().lowercase().let { if (it.endsWith(":")) it else it.trimEnd('/') }
+
+/** Whether [grant] is the [wanted] folder or a folder above it, on the storage provider. Names compare ignoring case. */
+fun folderCovers(grant: FolderGrant, wanted: String): Boolean {
+    if (grant.authority != EXTERNAL_STORAGE_AUTHORITY) return false
+    val g = folderKey(grant.documentId)
+    val w = folderKey(wanted)
+    if (g.isEmpty()) return false
+    return w == g || w.startsWith(if (g.endsWith(":")) g else "$g/")
+}
 
 /**
- * "Find older receipts": which of the photos the user picked are receipt photos of [expenses]. A photo matches when its
- * name is exactly `receipt-<stem>.jpg` ([receiptStemOf]) for the receipt's own row (not a split part). PDFs, other
- * names, renamed copies ("receipt-x (1).jpg"), upper-case names and receipts that no longer exist are skipped; a
- * receipt picked twice is returned once, from its first name.
+ * For each [wanted] folder a grant covers, the grant to list it through (the closest one when several cover it).
+ * Grants that cover none of them are ignored: their files are never listed and never deleted.
  */
-fun matchPickedReceipts(names: List<String>, expenses: List<Expense>): List<PickedReceipt> {
-    val byStem = expenses.filter { it.fileId.isNotBlank() && !it.isSplitPart }.associateBy { receiptStem(it.fileId) }
-    val seen = mutableSetOf<String>()
-    return names.mapNotNull { n ->
-        if (!n.endsWith(".jpg")) return@mapNotNull null
-        val stem = receiptStemOf(n) ?: return@mapNotNull null
-        val e = byStem[stem] ?: return@mapNotNull null
-        if (seen.add(stem)) PickedReceipt(n, e.fileId) else null
-    }
+fun coveredFolders(grants: List<FolderGrant>, wanted: List<String>): List<FolderCover> = wanted.mapNotNull { w ->
+    val g = grants.filter { folderCovers(it, w) }.maxByOrNull { folderKey(it.documentId).length } ?: return@mapNotNull null
+    FolderCover(w, g, if (folderKey(g.documentId) == folderKey(w)) g.documentId else w)
+}
+
+/** The [wanted] folders no grant covers yet: the ones still to ask for. */
+fun missingFolders(grants: List<FolderGrant>, wanted: List<String>): List<String> {
+    val covered = coveredFolders(grants, wanted).map { it.wanted }.toSet()
+    return wanted.filter { it !in covered }
+}
+
+/** The first of the [missing] receipt folders that [picked] (what the user just chose) covers; null = it covers none of them. */
+fun pickedFolderFor(picked: FolderGrant, missing: List<String>): String? = missing.firstOrNull { folderCovers(picked, it) }
+
+/**
+ * What makes two receipt files "the same one": this app's receipt names ([receiptStemOf]) are the same receipt whatever
+ * folder they are in; any other file is its own, identified by [id] (its URI), even when another file has its name.
+ */
+fun receiptGroupKey(name: String, id: String): String = if (receiptStemOf(name) != null) "name:$name" else "id:$id"
+
+/** "primary:Pictures/Expenses" -> "Pictures/Expenses", for messages. */
+fun folderLabel(wanted: String): String = wanted.substringAfter(':')
+
+/**
+ * When a file found through a folder grant counts as saved, for the clean-up: its own date, but never before the
+ * grant was made, so a file that was already old when the user granted the folder gets a full period first.
+ */
+fun folderFileSavedAt(lastModified: Instant, grantedAt: Instant): Instant = maxOf(lastModified, grantedAt)
+
+/** How many receipt files ([receiptStemOf] names) in [after] weren't in [before]: what "Find older receipts" found. */
+fun newReceiptCount(before: Collection<String>, after: Collection<String>): Int {
+    val seen = before.toSet()
+    return after.toSet().count { it !in seen && receiptStemOf(it) != null }
 }

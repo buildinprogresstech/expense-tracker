@@ -1,6 +1,6 @@
 # 0017. Distributed on Google Play and GitHub; Play App Signing with the existing release key
 
-- Status: Accepted
+- Status: Accepted; superseded in part by ADR 0018 (Find older receipts)
 - Date: 2026-12-26
 
 ## Context

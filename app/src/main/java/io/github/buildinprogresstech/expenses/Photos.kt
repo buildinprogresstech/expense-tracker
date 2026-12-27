@@ -13,10 +13,16 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.FolderGrant
+import io.github.buildinprogresstech.expenses.core.RECEIPT_FOLDERS
 import io.github.buildinprogresstech.expenses.core.ReceiptFileInfo
-import io.github.buildinprogresstech.expenses.core.matchPickedReceipts
+import io.github.buildinprogresstech.expenses.core.coveredFolders
+import io.github.buildinprogresstech.expenses.core.folderFileSavedAt
+import io.github.buildinprogresstech.expenses.core.missingFolders as coreMissingFolders
 import io.github.buildinprogresstech.expenses.core.photosToClean
 import io.github.buildinprogresstech.expenses.core.receiptFileName
+import io.github.buildinprogresstech.expenses.core.receiptGroupKey
+import io.github.buildinprogresstech.expenses.core.receiptStemOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -24,7 +30,11 @@ import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** One receipt photo or PDF on the phone. [deletable]: the app may delete it without asking the user. */
+/**
+ * One receipt photo or PDF on the phone. [deletable]: the app may delete it without asking the user. [savedAt] is the
+ * clean-up clock (for a file found through a folder grant, no earlier than the grant: ADR 0018); [takenAt] is the file's
+ * own date, for showing and sorting. [restoredCopy]: an app-owned copy made by v0.8.0 in Pictures/Expenses/Restored/.
+ */
 data class ReceiptFile(
     val uri: Uri,
     val name: String,
@@ -32,6 +42,8 @@ data class ReceiptFile(
     val savedAt: Instant,
     val size: Long,
     val deletable: Boolean,
+    val takenAt: Instant = savedAt,
+    val restoredCopy: Boolean = false,
 ) {
     val pdf get() = mime == "application/pdf"
     fun info() = ReceiptFileInfo(name, savedAt, deletable)
@@ -53,14 +65,6 @@ interface ReceiptStore {
      * [savedAt] is used where the store can set it (a folder); the gallery always records the time it was added.
      */
     suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant)
-
-    /**
-     * Brings back a receipt photo the user picked in "Find older receipts" (its original is hidden from the app after a
-     * reinstall): saves a copy under the same name, owned by this app. Does nothing when the receipt is already visible.
-     */
-    suspend fun restore(fileId: String, source: File) {
-        if (find(fileId) == null) save(fileId, source, false, Instant.now())
-    }
 
     /** Copies [file] to [dest], to show it or send it to Gemini. */
     suspend fun copy(file: ReceiptFile, dest: File)
@@ -100,8 +104,9 @@ const val PDF = "application/pdf"
 /**
  * The phone's gallery: photos in Pictures/Expenses, PDFs in Documents/Expenses. Saving needs no permission.
  * The app sees and deletes the files it saved itself; after a reinstall Android no longer counts them as the app's,
- * so it sees older photos only after the user picks them (copied back by [restore]), older PDFs only through a
- * folder the user picked ([hasFolderAccess]), and deleting an older file needs the user to confirm in Android's dialog.
+ * so it sees older photos and PDFs only through the folders the user granted (ADR 0018: Pictures/Expenses and
+ * Documents/Expenses, see [missingFolders]). Files in a granted folder are listed by name, never copied, and can be
+ * deleted without Android's dialog; deleting any other older file needs the user to confirm.
  * The app asks for no photo permission.
  */
 class GalleryStore(private val context: Context) : ReceiptStore {
@@ -110,9 +115,10 @@ class GalleryStore(private val context: Context) : ReceiptStore {
     private val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     override suspend fun list(): List<ReceiptFile> = withContext(Dispatchers.IO) {
-        val media = query(images, PHOTO_DIR) + query(images, RESTORED_DIR) + query(files, PDF_DIR).filter { it.pdf }
-        val seen = media.map { it.name }.toSet()
-        (media + folderFiles().filter { it.name !in seen }).sortedByDescending { it.savedAt }
+        val own = query(images, PHOTO_DIR) + query(files, PDF_DIR).filter { it.pdf }
+        // Copies in Restored/ (made by v0.8.0) are separate files: both them and the original in the folder are listed.
+        val seen = own.map { it.name }.toSet()   // the folder grant lists these same folders: each file once
+        (own + query(images, RESTORED_DIR, restored = true) + folderFiles().filter { it.name !in seen }).sortedByDescending { it.takenAt }
     }
 
     override suspend fun find(fileId: String): ReceiptFile? = withContext(Dispatchers.IO) {
@@ -126,11 +132,6 @@ class GalleryStore(private val context: Context) : ReceiptStore {
 
     override suspend fun save(fileId: String, source: File, pdf: Boolean, savedAt: Instant) =
         write(if (pdf) files else images, if (pdf) PDF_DIR else PHOTO_DIR, receiptFileName(fileId, pdf), pdf, source)
-
-    /** Photos brought back by "Find older receipts" go in their own folder: the original, hidden from the app, keeps its name in [PHOTO_DIR]. */
-    override suspend fun restore(fileId: String, source: File) {
-        if (find(fileId) == null) write(images, RESTORED_DIR, receiptFileName(fileId, false), false, source)
-    }
 
     private suspend fun write(collection: Uri, dir: String, name: String, pdf: Boolean, source: File) = withContext(Dispatchers.IO) {
         if (query(collection, dir, name).isNotEmpty()) return@withContext
@@ -163,14 +164,17 @@ class GalleryStore(private val context: Context) : ReceiptStore {
             else resolver.delete(file.uri, null, null)
             true
         } catch (e: SecurityException) {
-            false   // not this app's file: needs MediaStore.createDeleteRequest, which shows Android's dialog
+            // A MediaStore file that isn't the app's: Android's dialog (MediaStore.createDeleteRequest) can delete it. A file
+            // in a granted folder has no such dialog (its grant was revoked): that is a failure, never a "needs confirming".
+            if (DocumentsContract.isDocumentUri(context, file.uri)) throw IOException("The receipt file can't be deleted: folder access was removed", e)
+            false
         } catch (e: java.io.FileNotFoundException) {
             true
         }
     }
 
     /** Files in [dir] (all of them, or the one called [name]) that the app can see. */
-    private fun query(collection: Uri, dir: String, name: String? = null): List<ReceiptFile> {
+    private fun query(collection: Uri, dir: String, name: String? = null, restored: Boolean = false): List<ReceiptFile> {
         val cols = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.SIZE,
@@ -192,6 +196,7 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                         savedAt = Instant.ofEpochSecond(c.getLong(3)),
                         size = c.getLong(4),
                         deletable = c.getString(5) == context.packageName,
+                        restoredCopy = restored,
                     )
                 }
             }
@@ -199,17 +204,29 @@ class GalleryStore(private val context: Context) : ReceiptStore {
         return out
     }
 
-    /** Whether the user picked the receipts folder, so PDFs from before a reinstall can be seen. */
-    fun hasFolderAccess(): Boolean = folderTree() != null
+    /** Every folder tree the user granted (read and write), with when it was granted. */
+    private fun grants(): List<Pair<Uri, FolderGrant>> =
+        resolver.persistedUriPermissions.filter { it.isReadPermission && it.isWritePermission }.mapNotNull { p ->
+            val id = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull() ?: return@mapNotNull null
+            p.uri to FolderGrant(p.uri.authority.orEmpty(), id, Instant.ofEpochMilli(maxOf(p.persistedTime, 0L)))
+        }
 
-    private fun folderTree(): Uri? = resolver.persistedUriPermissions.firstOrNull { it.isReadPermission && it.isWritePermission }?.uri
+    /** The receipt folders (as hints) the user hasn't granted yet, so "Find older receipts" knows which pickers to show. */
+    fun missingFolders(): List<Uri> {
+        val missing = coreMissingFolders(grants().map { it.second }, RECEIPT_FOLDERS)
+        return FOLDER_HINTS.filter { h -> DocumentsContract.getDocumentId(h) in missing }
+    }
 
-    /** Files in the folder the user picked (Documents/Expenses): these can be read and deleted without a dialog. */
+    /**
+     * Files in the two receipt folders, through whichever grant covers each (a grant of a parent counts); other grants are
+     * ignored. They can be read and deleted without a dialog. A file counts as saved no earlier than its grant (ADR 0018).
+     */
     private fun folderFiles(): List<ReceiptFile> {
-        val tree = folderTree() ?: return emptyList()
+        val all = grants()
         val out = mutableListOf<ReceiptFile>()
-        runCatching {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        for (cover in coveredFolders(all.map { it.second }, RECEIPT_FOLDERS)) runCatching {
+            val tree = all.first { it.second == cover.grant }.first
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, cover.listId)
             val cols = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED,
@@ -221,12 +238,13 @@ class GalleryStore(private val context: Context) : ReceiptStore {
                     if (mime != PDF && !mime.startsWith("image/")) continue
                     out += ReceiptFile(
                         DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), c.getString(1) ?: continue, mime,
-                        Instant.ofEpochMilli(c.getLong(3)), c.getLong(4), deletable = true,
+                        folderFileSavedAt(Instant.ofEpochMilli(c.getLong(3)), cover.grant.grantedAt), c.getLong(4), deletable = true,
+                        takenAt = Instant.ofEpochMilli(c.getLong(3)),
                     )
                 }
             }
         }
-        return out
+        return out.distinctBy { receiptGroupKey(it.name, it.uri.toString()) }   // a receipt name once; other files each
     }
 
     companion object {
@@ -234,8 +252,12 @@ class GalleryStore(private val context: Context) : ReceiptStore {
         const val PDF_DIR = "Documents/Expenses/"
         const val RESTORED_DIR = "Pictures/Expenses/Restored/"
 
-        /** Where the folder picker opens, so the user only has to tap "Use this folder". */
-        val PDF_FOLDER_HINT: Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents/Expenses")
+        private const val STORAGE = "com.android.externalstorage.documents"
+
+        /** Where the folder pickers open, so the user only has to tap "Use this folder". */
+        val PHOTO_FOLDER_HINT: Uri = DocumentsContract.buildDocumentUri(STORAGE, "primary:Pictures/Expenses")
+        val PDF_FOLDER_HINT: Uri = DocumentsContract.buildDocumentUri(STORAGE, "primary:Documents/Expenses")
+        val FOLDER_HINTS = listOf(PHOTO_FOLDER_HINT, PDF_FOLDER_HINT)
     }
 }
 
@@ -256,11 +278,14 @@ class PhotoCleaner(
         val s = settings ?: repo.settings()
         val all = store.list()
         val plan = photosToClean(all.map { it.info() }, clock(), s.photoDays, repo.kept())
-        val byName = all.associateBy { it.name }
+        // A name can be on the phone twice (an older app-owned copy in Restored/ and the original): :core decides per name,
+        // from the newest copy, and then every copy of a due name goes.
+        val byName = all.groupBy { it.name }
         var deleted = 0
         var failed = 0
-        val confirm = plan.needsConfirm.mapNotNull { byName[it] }.toMutableList()
-        for (f in plan.delete.mapNotNull { byName[it] }) {
+        val confirm = mutableListOf<ReceiptFile>()
+        for (f in (plan.delete + plan.needsConfirm).flatMap { byName[it].orEmpty() }) {
+            if (!f.deletable) { confirm += f; continue }
             when (runCatching { store.delete(f) }.getOrNull()) {
                 true -> deleted++
                 false -> confirm += f
@@ -304,19 +329,30 @@ class PhotoCleanupWorker(context: Context, params: WorkerParameters) : Coroutine
     }
 }
 
-/** A photo the user picked: its display [name] and a readable copy of it in [file]. */
-class PickedFile(val name: String, val file: File)
-
 /**
- * "Find older receipts" for photos: those of [picked] that are receipt photos of a known expense (:core's
- * matchPickedReceipts) are brought back through [ReceiptStore.restore]. Returns how many receipts were found.
+ * Deletes [files] and every other file on the phone with the same name (an app-owned copy in Restored/ next to the
+ * original); returns the ones Android only deletes after the user confirms and how many failed. A failure leaves that file and goes on.
  */
-suspend fun restorePicked(store: ReceiptStore, expenses: List<io.github.buildinprogresstech.expenses.core.Expense>, picked: List<PickedFile>): Int {
-    val byName = picked.associateBy { it.name }
-    var n = 0
-    for (m in matchPickedReceipts(picked.map { it.name }, expenses)) {
-        val f = byName[m.name] ?: continue
-        if (runCatching { store.restore(m.fileId, f.file) }.isSuccess) n++
+suspend fun deleteNamed(store: ReceiptStore, files: List<ReceiptFile>): DeleteOutcome {
+    val names = files.map { it.name }.filter { receiptStemOf(it) != null }.toSet()   // only this app's receipt names have copies to match
+    val targets = (files + store.list().filter { it.name in names }).distinctBy { it.uri }
+    val confirm = mutableListOf<ReceiptFile>()
+    var failed = 0
+    for (t in targets) when (runCatching { store.delete(t) }.getOrNull()) {
+        true -> Unit
+        false -> confirm += t
+        null -> failed++   // an error (for example the folder's access was removed): the file is still there
     }
-    return n
+    return DeleteOutcome(confirm, failed)
+}
+
+/** What [deleteNamed] did: [needsConfirm] only Android's dialog can delete; [failed] files couldn't be deleted at all. */
+data class DeleteOutcome(val needsConfirm: List<ReceiptFile>, val failed: Int) {
+    val ok get() = needsConfirm.isEmpty() && failed == 0
+}
+
+/** Deletes every receipt file of [fileId] (photo or PDF, each copy of it); see [deleteNamed]. */
+suspend fun deleteReceiptFiles(store: ReceiptStore, fileId: String): DeleteOutcome {
+    val names = setOf(receiptFileName(fileId, false), receiptFileName(fileId, true))
+    return deleteNamed(store, store.list().filter { it.name in names })
 }
