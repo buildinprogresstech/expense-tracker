@@ -146,7 +146,7 @@ private fun Field(label: String, value: String) {
         Text(label.uppercase(), fontSize = 11.sp, color = Indigo, fontWeight = FontWeight.Bold)
         Text(value, fontSize = 15.sp)
     }
-    HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
+    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
 }
 
 /** What the add/edit screen shows. [today] is passed in so the Today/Yesterday chips draw the same every time. */
@@ -243,7 +243,7 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
                 fontSize = 12.sp, color = Muted,
             )
             if (!ui.adding) {
-                HorizontalDivider(Modifier.padding(top = 4.dp), color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
+                HorizontalDivider(Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                 if (ui.isSplitPart) Text(
                     "This row is part of a split receipt. To remove it, open the receipt's Items & split and move these items back.",
                     fontSize = 12.sp, color = Muted,
@@ -364,7 +364,7 @@ fun EditExpenseDialog(
                 isAppearanceLightNavigationBars = true
             }
         }
-        Surface(Modifier.fillMaxSize(), color = Color(0xFFF5F6F9)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                 EditExpenseContent(
                     ui,

@@ -1,6 +1,7 @@
 package io.github.buildinprogresstech.expenses
 
 import android.app.Application
+import android.app.UiModeManager
 import androidx.work.Configuration
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,8 @@ import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.ThemeMode
+import io.github.buildinprogresstech.expenses.core.themeModeFrom
 import io.github.buildinprogresstech.expenses.core.mayDeleteCachedHistory
 import java.io.File
 import java.io.IOException
@@ -63,8 +66,34 @@ class ExpenseApp : Application(), Configuration.Provider {
     private val _setUp = MutableStateFlow<Boolean?>(null)
     val setUp: StateFlow<Boolean?> = _setUp
 
+    /** Phone-only preferences (not in the database, so not in Drive backups: ADR 0019). */
+    private val uiPrefs by lazy { getSharedPreferences("ui", MODE_PRIVATE) }
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    /** The theme choice; System follows the phone's dark mode. */
+    val themeMode: StateFlow<ThemeMode> = _themeMode
+
+    fun setThemeMode(mode: ThemeMode) {
+        uiPrefs.edit().putString("theme", mode.id).apply()
+        _themeMode.value = mode
+        applyNightMode(mode)
+    }
+
+    /** Sets the app's own night mode, so the window, system bars and Compose all agree. Idempotent. */
+    private fun applyNightMode(mode: ThemeMode) {
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (mode) {
+                ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+                ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+                ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+            },
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
+        _themeMode.value = themeModeFrom(uiPrefs.getString("theme", null))
+        applyNightMode(_themeMode.value)
         queue = ReceiptQueue(this)
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)

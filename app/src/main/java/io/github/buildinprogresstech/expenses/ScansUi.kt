@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -34,11 +35,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun StatusPill(q: QueueState, onRetry: () -> Unit) {
+    val dark = LocalExpenseDark.current
+    // Pale tints on light, the semantic colour at low alpha on dark.
+    val amber = if (dark) Amber.copy(alpha = 0.22f) else Color(0xFFFFF3E0)
+    val blue = if (dark) Indigo.copy(alpha = 0.22f) else Color(0xFFE3F2FD)
+    val red = if (dark) Red.copy(alpha = 0.22f) else Color(0xFFFFEBEE)
+    val green = if (dark) Green.copy(alpha = 0.22f) else Color(0xFFE8F5E9)
     val (text, color) = when {
-        q.pending > 0 && q.lastError != null -> "⏳ ${q.pending} waiting · ${q.lastError}" to Color(0xFFFFF3E0)
-        q.pending > 0 -> "🔍 Reading ${q.pending}…" to Color(0xFFE3F2FD)
-        q.failed > 0 -> "⚠ ${q.failed} receipt(s) couldn't be read" to Color(0xFFFFEBEE)
-        q.readThisSession > 0 -> "✓ ${q.readThisSession} read" to Color(0xFFE8F5E9)
+        q.pending > 0 && q.lastError != null -> "⏳ ${q.pending} waiting · ${q.lastError}" to amber
+        q.pending > 0 -> "🔍 Reading ${q.pending}…" to blue
+        q.failed > 0 -> "⚠ ${q.failed} receipt(s) couldn't be read" to red
+        q.readThisSession > 0 -> "✓ ${q.readThisSession} read" to green
         else -> return
     }
     Surface(shape = RoundedCornerShape(16.dp), color = color, onClick = onRetry) {
@@ -55,7 +62,7 @@ fun RecentScans(app: ExpenseApp, max: Int, dark: Boolean = false, onOpen: (Scan)
     if (shown.isEmpty()) return
     Column(
         Modifier.fillMaxWidth()
-            .background(if (dark) Color.Black.copy(alpha = 0.55f) else Color.White, RoundedCornerShape(14.dp))
+            .background(if (dark) Color.Black.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         if (!dark) Text("Recent scans", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Indigo, modifier = Modifier.padding(top = 4.dp))
@@ -65,7 +72,7 @@ fun RecentScans(app: ExpenseApp, max: Int, dark: Boolean = false, onOpen: (Scan)
 
 @Composable
 private fun ScanRow(app: ExpenseApp, s: Scan, dark: Boolean, onOpen: (Scan) -> Unit) {
-    val text = if (dark) Color.White else Color(0xFF1C1C1C)
+    val text = if (dark) Color.White else MaterialTheme.colorScheme.onSurface
     val sub = if (dark) Color.White.copy(alpha = 0.8f) else Muted
     val thumb = remember(s.clientId) {
         runCatching { BitmapFactory.decodeFile(app.scans.thumb(s.clientId).path)?.asImageBitmap() }.getOrNull()
@@ -87,7 +94,7 @@ private fun ScanRow(app: ExpenseApp, s: Scan, dark: Boolean, onOpen: (Scan) -> U
         Modifier.fillMaxWidth().clickable(enabled = s.state == ScanState.LOGGED) { onOpen(s) }.padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE0E0E0))) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFFE0E0E0) else MaterialTheme.colorScheme.surfaceVariant)) {
             thumb?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp)) }
         }
         Spacer(Modifier.width(10.dp))

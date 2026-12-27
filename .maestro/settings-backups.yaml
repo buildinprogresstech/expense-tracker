@@ -13,13 +13,13 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
-- tapOn: "⚙"
+- tapOn: "Settings"
 # Wait for Settings to settle before scrolling in it.
 - extendedWaitUntil:
-    visible: "Settings"
+    visible: "Gemini API key"
     timeout: 10000
 - waitForAnimationToEnd
-- assertVisible: "Settings"
+- assertVisible: "Gemini API key"
 - scrollUntilVisible:
     element: "Connect Google Drive"
     timeout: 30000

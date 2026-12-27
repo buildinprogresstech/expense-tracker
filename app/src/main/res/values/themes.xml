@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window behind Compose; its background matches ExpenseTheme's so there is no flash while the app starts. -->
+    <style name="Theme.Expenses" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F6F9</item>
+    </style>
+</resources>
