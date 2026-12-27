@@ -33,7 +33,7 @@ object SampleData {
         e("s5", 17, "Harbour Hotel", "Travel", 212.00, "USD", home = 291.50),
         e("s6", 12, "Refund: Pet Store", "Shopping", -18.50),
         e("s7", 5, "Cinema 9", "Entertainment", 31.00),
-        e("s8", 22, "Ichiran Ramen", "Dining", 1500.0, "JPY", home = 13.80),
+        e("s8", 22, "Kumo Ramen Stand", "Dining", 1500.0, "JPY", home = 13.80),
         e("s9", 21, "Pho Hanoi", "Dining", 2_500_000.0, "VND"),
         e("s10", 19, "Night Market", "Shopping", 640.0, "THB", home = 25.00, source = FX_MANUAL),
     )
@@ -67,7 +67,7 @@ object SampleData {
         categories = categories, today = editToday,
     )
     val editExpenseForeign = EditExpenseUi(
-        form = ExpenseForm("1500.00", false, "Ichiran Ramen", "Dining", "2026-11-22", "Card", ""),
+        form = ExpenseForm("1500.00", false, "Kumo Ramen Stand", "Dining", "2026-11-22", "Card", ""),
         adding = false, currency = "JPY", home = "CAD", foreign = true, counted = 13.80, fxSource = FX_FETCHED,
         categories = categories, today = editToday,
     )
