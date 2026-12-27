@@ -68,7 +68,9 @@ import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.budgetText
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.fxRateLine
-import io.github.buildinprogresstech.expenses.core.keyFromPasted
+import io.github.buildinprogresstech.expenses.core.GeminiFailure
+import io.github.buildinprogresstech.expenses.core.PastedKey
+import io.github.buildinprogresstech.expenses.core.pastedKey
 import io.github.buildinprogresstech.expenses.core.parseFxRate
 import io.github.buildinprogresstech.expenses.core.TaxRegion
 import io.github.buildinprogresstech.expenses.core.TaxRegions
@@ -91,7 +93,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Gemini API key") {
                 // The model list comes from the saved key, so it is loaded again whenever the key changes.
                 var keyVersion by remember { mutableIntStateOf(0) }
-                GeminiKeyEditor(app) { keyVersion++ }
+                GeminiKeyEditor(app, onKeyChanged = { keyVersion++ })
                 GeminiModelAndUsage(app, keyVersion)
             }
             Section("Tax region") { RegionEditor(app) }
@@ -278,46 +280,59 @@ fun GeminiKeyContent(ui: GeminiKeyUi, on: GeminiKeyActions) {
     Status(ui.status)
 }
 
-/** Enter, paste, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key. */
+/**
+ * Enter, paste, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key.
+ * [gemini] and [keys] are the app's own; tests pass fakes.
+ */
 @Composable
-fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
+fun GeminiKeyEditor(
+    app: ExpenseApp,
+    onKeyChanged: () -> Unit = {},
+    gemini: GeminiClient = app.gemini,
+    keys: SecretStore = app.geminiKey,
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val uri = LocalUriHandler.current
-    var saved by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
+    var saved by remember { mutableStateOf(keys.get().orEmpty()) }
+    // Deliberately `remember`, not `rememberSaveable`: saving it would put the key in the saved-instance Bundle.
     var key by remember { mutableStateOf(saved) }
     var show by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    /** Checks [candidate] with Gemini and keeps it unless Google refuses it. Used by Save key and Paste. */
-    fun save(candidate: String) {
-        busy = true
+    suspend fun keep(candidate: String) {
+        withContext(Dispatchers.IO) { keys.set(candidate) }
+        saved = candidate
+        ReadWorker.enqueue(app)
+        onKeyChanged()
+    }
+
+    /**
+     * Checks [candidate] with Gemini and keeps it unless Google refuses it. Used by Save key and Paste.
+     * With [keepIfUnreachable] false, a key that couldn't be checked for lack of a connection is left unsaved (a paste must
+     * not replace a saved key by one nobody has checked).
+     */
+    suspend fun save(candidate: String, keepIfUnreachable: Boolean = true) {
         status = "Checking the key…"
-        scope.launch {
-            val failure = runCatching { withContext(Dispatchers.IO) { app.gemini.check(candidate) } }
-            status = failure.fold(
-                { f ->
-                    if (f == null || f !is io.github.buildinprogresstech.expenses.core.GeminiFailure.Key) {
-                        withContext(Dispatchers.IO) { app.geminiKey.set(candidate) }
-                        saved = candidate
-                        ReadWorker.enqueue(app)
-                        onKeyChanged()
-                        if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
-                    } else "✗ ${f.message.trimEnd('.')}. Not saved."
-                },
-                {
+        val failure = runCatching { withContext(Dispatchers.IO) { gemini.check(candidate) } }
+        status = failure.fold(
+            { f ->
+                if (f == null || f !is GeminiFailure.Key) {
+                    keep(candidate)
+                    if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
+                } else "✗ ${f.message.trimEnd('.')}. Not saved."
+            },
+            {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                if (keepIfUnreachable) {
                     // No connection: keep the key anyway; receipts wait until they can be read.
-                    withContext(Dispatchers.IO) { app.geminiKey.set(candidate) }
-                    saved = candidate
-                    ReadWorker.enqueue(app)
-                    onKeyChanged()
+                    keep(candidate)
                     "✓ Saved. Couldn't reach Gemini to check it (${it.message})"
-                },
-            )
-            busy = false
-        }
+                } else "Couldn't reach Gemini to check it. Tap Save key to keep it anyway."
+            },
+        )
     }
 
     GeminiKeyContent(
@@ -325,23 +340,48 @@ fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
         GeminiKeyActions(
             onKeyChange = { key = it; status = null },
             onToggleShow = { show = !show },
-            onSave = { save(key) },
+            onSave = {
+                if (!busy) {
+                    busy = true
+                    val candidate = key
+                    scope.launch { try { save(candidate) } finally { busy = false } }
+                }
+            },
             onRemove = {
-                app.geminiKey.set(null)
+                keys.set(null)
                 saved = ""; key = ""
                 onKeyChanged()
                 status = "Key removed. New receipts wait until you add one."
             },
             onPaste = {
-                // The clipboard is read only now, on the tap, so Android's "pasted from clipboard" notice shows only when asked for.
-                scope.launch {
-                    val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    val pasted = keyFromPasted(text)
-                    if (pasted == null) {
-                        status = "Nothing to paste: copy the key in AI Studio first."
-                    } else {
-                        key = pasted
-                        save(pasted)
+                if (!busy) {
+                    busy = true   // set now, not in the coroutine, so a second tap can't start another
+                    status = "Reading the clipboard…"
+                    scope.launch {
+                        try {
+                            // The clipboard is read only now, on the tap, so Android's "pasted from clipboard" notice shows only when asked for.
+                            val text = try {
+                                clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                                    ?.let { item -> item.text?.toString() ?: item.coerceToText(context).toString() }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                null
+                            }.orEmpty()
+                            when (val pasted = pastedKey(text)) {
+                                null -> status = "Nothing to paste: copy the key in AI Studio first."
+                                is PastedKey.Maybe -> {
+                                    key = pasted.text
+                                    status = "This doesn't look like a Gemini key. Check it, then tap Save key."
+                                }
+                                is PastedKey.Gemini -> {
+                                    key = pasted.text
+                                    save(pasted.text, keepIfUnreachable = saved.isEmpty())
+                                }
+                            }
+                        } finally {
+                            busy = false
+                        }
                     }
                 }
             },
@@ -349,6 +389,9 @@ fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
                 try {
                     uri.openUri(AI_STUDIO_KEY_URL)
                 } catch (_: ActivityNotFoundException) {
+                    status = "Open aistudio.google.com/apikey in a browser."
+                } catch (_: IllegalArgumentException) {
+                    // Compose's AndroidUriHandler turns "no app can open it" into this.
                     status = "Open aistudio.google.com/apikey in a browser."
                 }
             },

@@ -48,7 +48,7 @@ class GeminiKeyTest {
 
     @Test fun aKeyInAUrlIsStillFound() = assertEquals(key, keyFromPasted("https://example.test/v1/models?key=$key&alt=json"))
 
-    @Test fun aKeyWithAnAIzaPrefixInsideALongerTokenFallsBackToKeyLike() {
+    @Test fun aKeyInsideALongerTokenFallsBackToKeyLike() {
         // 44 characters: not a Gemini key, but key-like, so the user is asked to confirm it.
         assertEquals(PastedKey.Maybe("x$key"), pastedKey("x$key"))
     }
