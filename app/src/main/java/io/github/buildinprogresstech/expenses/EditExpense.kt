@@ -4,7 +4,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +49,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,8 +69,16 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
+import io.github.buildinprogresstech.expenses.core.FormCheck
 import io.github.buildinprogresstech.expenses.core.SaveRequest
+import io.github.buildinprogresstech.expenses.core.checkExpenseForm
+import io.github.buildinprogresstech.expenses.core.untilTomorrow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
+import java.time.ZonedDateTime
 import io.github.buildinprogresstech.expenses.core.fxRateText
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -132,18 +148,6 @@ private fun Field(label: String, value: String) {
     }
     HorizontalDivider(color = androidx.compose.ui.graphics.Color(0xFFEDEDED))
 }
-
-/** The values typed into the add/edit form. [homeText] is the statement amount of a foreign expense. */
-data class ExpenseForm(
-    val amount: String = "",
-    val refund: Boolean = false,
-    val merchant: String = "",
-    val category: String = "",
-    val date: String = "",
-    val payment: String = "",
-    val description: String = "",
-    val homeText: String = "",
-)
 
 /** What the add/edit screen shows. [today] is passed in so the Today/Yesterday chips draw the same every time. */
 data class EditExpenseUi(
@@ -215,9 +219,20 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
             // Keep the whole box above the keyboard while typing, not only the cursor line.
             val descriptionRequester = remember { BringIntoViewRequester() }
             var descriptionFocused by remember { mutableStateOf(false) }
-            val imeVisible = WindowInsets.isImeVisible
-            LaunchedEffect(descriptionFocused, f.description, imeVisible) {
-                if (descriptionFocused) descriptionRequester.bringIntoView()
+            // Only once the keyboard has stopped moving: isImeVisible turns true before imePadding has shrunk the form,
+            // so bringing it into view then left the box half under the keyboard until the first keystroke.
+            val ime = WindowInsets.ime
+            val imeTarget = WindowInsets.imeAnimationTarget
+            val density = LocalDensity.current
+            LaunchedEffect(descriptionFocused, f.description) {
+                if (!descriptionFocused) return@LaunchedEffect
+                snapshotFlow { ime.getBottom(density).takeIf { it == imeTarget.getBottom(density) } }
+                    .filterNotNull()
+                    .distinctUntilChanged()
+                    .collect {
+                        withFrameNanos {}   // let the form be laid out at its new height first
+                        descriptionRequester.bringIntoView()
+                    }
             }
             OutlinedTextField(f.description, { on.onChange(f.copy(description = it)) }, label = { Text("Description (optional)") },
                 minLines = 2, maxLines = 5,
@@ -247,12 +262,27 @@ fun EditExpenseContent(ui: EditExpenseUi, on: EditExpenseActions) {
  * negative, so it's deducted from the category, like the receipt ingest does for return receipts.
  */
 @Composable
-fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> Unit) {
+fun EditExpenseDialog(
+    app: ExpenseApp,
+    existing: Expense?,
+    onDone: (String?) -> Unit,
+    saveRow: suspend (SaveRequest) -> String = app::save,
+    deleteRow: suspend (String) -> String = app::delete,
+) {
     val data by app.data.collectAsStateWithLifecycle()
     val home = app.settings.value.currency
     val scope = rememberCoroutineScope()
-    val today = remember { LocalDate.now() }
-    var form by remember {
+    // Read again at midnight and whenever the app comes back, so Today and Yesterday stay right if the editor stays open.
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today = LocalDate.now() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(untilTomorrow(ZonedDateTime.now()).toMillis() + 1_000)
+            today = LocalDate.now()
+        }
+    }
+    // Saved with the screen, so a half-typed edit survives the activity being recreated or the app being killed in the background.
+    var form by rememberSaveable(stateSaver = ExpenseFormSaver) {
         mutableStateOf(
             ExpenseForm(
                 amount = existing?.let { String.format(Locale.US, "%.2f", kotlin.math.abs(it.amount)) } ?: "",
@@ -270,8 +300,8 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     val foreign = existing != null && !existing.currency.equals(home, ignoreCase = true)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val clientId = remember { java.util.UUID.randomUUID().toString() }
-    var confirmDelete by remember { mutableStateOf(false) }
+    val clientId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
     // A receipt split by item has extra '<File ID>~<category>' rows; deleting the receipt deletes them too.
     val splitParts = existing?.takeIf { !it.isSplitPart }?.let { e -> data.expenses.filter { it.fileId.startsWith(e.fileId + "~") } } ?: emptyList()
 
@@ -281,7 +311,7 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
         busy = true
         error = null
         scope.launch {
-            runCatching { app.delete(e.fileId) }
+            runCatching { deleteRow(e.fileId) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -306,31 +336,14 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     }
 
     fun submit() {
-        val a = form.amount.replace(',', '.').replace("$", "").trim().toDoubleOrNull()
-        error = when {
-            a == null || a <= 0 -> "Enter the amount, e.g. 45.20"
-            form.merchant.isBlank() -> "Enter the merchant"
-            form.category.isBlank() -> "Pick a category"
-            runCatching { LocalDate.parse(form.date.trim()) }.isFailure -> "Date must be YYYY-MM-DD"
-            else -> null
+        val req = when (val check = checkExpenseForm(form, existing?.fileId, clientId, foreign)) {
+            is FormCheck.Invalid -> { error = check.message; return }
+            is FormCheck.Ok -> check.request
         }
-        val typedHome = form.homeText.replace(',', '.').replace("$", "").trim().takeIf { foreign && it.isNotEmpty() }?.toDoubleOrNull()
-        if (error == null && foreign && form.homeText.isNotBlank() && (typedHome == null || typedHome <= 0)) error = "Enter the amount from your statement, e.g. 14.57"
-        if (error != null) return
-        val req = SaveRequest(
-            fileId = existing?.fileId,
-            clientId = if (existing == null) clientId else null,
-            date = form.date.trim(),
-            merchant = form.merchant.trim(),
-            category = form.category,
-            amount = if (form.refund) -a!! else a!!,
-            paymentMethod = form.payment.trim().ifBlank { if (existing == null) "Unknown" else "" },
-            description = form.description.trim(),
-            homeAmount = typedHome,
-        )
+        error = null
         busy = true
         scope.launch {
-            runCatching { app.save(req) }
+            runCatching { saveRow(req) }
                 .onSuccess { onDone(it) }
                 .onFailure { error = it.message; busy = false }
         }
@@ -367,6 +380,14 @@ fun EditExpenseDialog(app: ExpenseApp, existing: Expense?, onDone: (String?) -> 
     }
 }
 
+
+/** Keeps a typed [ExpenseForm] in the saved instance state (it's in :core, so it isn't Parcelable). */
+internal val ExpenseFormSaver = listSaver<ExpenseForm, Any>(
+    save = { listOf(it.amount, it.refund, it.merchant, it.category, it.date, it.payment, it.description, it.homeText) },
+    restore = {
+        ExpenseForm(it[0] as String, it[1] as Boolean, it[2] as String, it[3] as String, it[4] as String, it[5] as String, it[6] as String, it[7] as String)
+    },
+)
 
 /** The amount in the home currency as the card statement shows it. [counted] is what the expense counts as now. */
 @Composable

@@ -1,11 +1,14 @@
 package io.github.buildinprogresstech.expenses
 
+import io.github.buildinprogresstech.expenses.core.ExpenseForm
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -134,5 +137,32 @@ class EditExpenseContentTest {
         compose.onNodeWithText("Yesterday").assertIsNotSelected()
         compose.onNodeWithText("Yesterday").tap()
         assertEquals(listOf(editing.form.copy(date = "2026-11-27")), changes)
+    }
+
+    @Test
+    fun tappingACategoryChipPicksIt() {
+        show(editing)
+
+        compose.onNodeWithText("Groceries", substring = true).tap()
+
+        assertEquals(listOf(editing.form.copy(category = "Groceries")), changes)
+    }
+
+    @Test
+    fun theRefundSwitchTurnsRefundOn() {
+        show(editing)
+
+        compose.onNode(isToggleable()).assertIsOff().tap()
+
+        assertEquals(listOf(editing.form.copy(refund = true)), changes)
+    }
+
+    @Test
+    fun typingTheHomeAmountChangesOnlyIt() {
+        show(editing.copy(currency = "JPY", foreign = true, counted = 13.80, fxSource = "fetched"))
+
+        compose.onNodeWithText("Home amount (CAD)").performTextInput("14.57")
+
+        assertEquals(listOf(editing.form.copy(homeText = "14.57")), changes)
     }
 }
