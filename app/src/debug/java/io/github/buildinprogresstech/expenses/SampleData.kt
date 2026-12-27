@@ -15,6 +15,11 @@ import java.time.YearMonth
 
 /** Made-up data for previews and screenshots (debug builds only; rule 5: synthetic only). */
 object SampleData {
+    private const val FAKE_KEY = "AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"
+    val keyEmpty = GeminiKeyUi()
+    val keySaved = GeminiKeyUi(key = FAKE_KEY, saved = FAKE_KEY, status = "✓ Key works and is saved")
+    val keyRefused = GeminiKeyUi(key = FAKE_KEY, status = "✗ The key was refused. Not saved.")
+
     val month: YearMonth = YearMonth.of(2026, 11)
 
     private fun e(

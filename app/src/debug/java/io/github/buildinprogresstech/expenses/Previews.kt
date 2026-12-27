@@ -48,6 +48,9 @@ object Gallery {
         "edit-expense" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpense, EditExpenseActions()) } },
         "edit-expense-foreign" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpenseForeign, EditExpenseActions()) } },
         "add-expense-error" to { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.addExpenseError, EditExpenseActions()) } },
+        "gemini-key-empty" to { Column { GeminiKeyContent(SampleData.keyEmpty, GeminiKeyActions()) } },
+        "gemini-key-saved" to { Column { GeminiKeyContent(SampleData.keySaved, GeminiKeyActions()) } },
+        "gemini-key-refused" to { Column { GeminiKeyContent(SampleData.keyRefused, GeminiKeyActions()) } },
         "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-categories" to { SetupContent(2, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-restored" to { SetupContent(0, true, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
@@ -73,4 +76,7 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Budget editor: refused", showBackground = true) @Composable fun BudgetEditorRefusedPreview() = Framed(Gallery.items.first { it.first == "budget-editor-refused" }.second)
 @Preview(name = "Region: other", showBackground = true) @Composable fun RegionOtherPreview() = Framed(Gallery.items[8].second)
 @Preview(name = "Region: error", showBackground = true) @Composable fun RegionErrorPreview() = Framed(Gallery.items[9].second)
+@Preview(name = "Gemini key: empty", showBackground = true) @Composable fun GeminiKeyEmptyPreview() = Framed(Gallery.items.first { it.first == "gemini-key-empty" }.second)
+@Preview(name = "Gemini key: saved", showBackground = true) @Composable fun GeminiKeySavedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-saved" }.second)
+@Preview(name = "Gemini key: refused", showBackground = true) @Composable fun GeminiKeyRefusedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-refused" }.second)
 @Preview(name = "Edit expense", showBackground = true) @Composable fun EditExpensePreview() = Framed(Gallery.items.first { it.first == "edit-expense" }.second)

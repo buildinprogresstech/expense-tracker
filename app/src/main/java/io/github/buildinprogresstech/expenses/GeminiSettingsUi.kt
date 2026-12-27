@@ -38,6 +38,9 @@ import java.time.format.DateTimeFormatter
 /** Where Google shows the user's own limits (they depend on the Google project and its billing tier). */
 const val AI_STUDIO_LIMITS_URL = "https://aistudio.google.com/rate-limit"
 
+/** Where the user creates a free Gemini key. */
+const val AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey"
+
 /** What the model picker shows. [options] is empty until the list has loaded; [loadFailed]: it couldn't be loaded. */
 data class ModelPickerUi(
     val saved: String,

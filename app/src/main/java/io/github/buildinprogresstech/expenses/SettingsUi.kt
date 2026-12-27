@@ -1,5 +1,6 @@
 package io.github.buildinprogresstech.expenses
 
+import android.content.ActivityNotFoundException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -64,6 +68,7 @@ import io.github.buildinprogresstech.expenses.core.Tax
 import io.github.buildinprogresstech.expenses.core.budgetText
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.fxRateLine
+import io.github.buildinprogresstech.expenses.core.keyFromPasted
 import io.github.buildinprogresstech.expenses.core.parseFxRate
 import io.github.buildinprogresstech.expenses.core.TaxRegion
 import io.github.buildinprogresstech.expenses.core.TaxRegions
@@ -153,7 +158,7 @@ fun SetupContent(
                 Text("Backup restored", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text("Your expenses, budgets, categories and settings are back. Your Gemini key isn't kept in backups, so add it again to read new receipts.", fontSize = 15.sp)
                 Section("Your Gemini API key") {
-                    Text("Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
+                    Text("You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
                     geminiKey()
                 }
             } else when (step) {
@@ -162,7 +167,7 @@ fun SetupContent(
                     Text("Photograph a receipt and it's read for you: merchant, date, amount and category. Everything stays on this phone.", fontSize = 15.sp)
                     Section("Your Gemini API key") {
                         Text("Receipts are read by Google's Gemini with your own key, so you control the cost (the free tier is plenty for most people). " +
-                            "Create one at aistudio.google.com/apikey and paste it here. You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
+                            "You can also add it later in Settings.", fontSize = 13.sp, color = Muted)
                         geminiKey()
                     }
                     Section("New phone? Restore your backup") {
@@ -217,72 +222,138 @@ internal fun Status(text: String?) {
     Text(text, fontSize = 13.sp, color = color)
 }
 
-/** Enter, show, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key. */
-@Composable
-fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
-    val scope = rememberCoroutineScope()
-    var saved by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
-    var key by remember { mutableStateOf(saved) }
-    var show by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+/** What the Gemini key editor shows. [saved] is the key kept on the phone ("" when none); [key] is what's in the field. */
+data class GeminiKeyUi(
+    val key: String = "",
+    val saved: String = "",
+    val show: Boolean = false,
+    val status: String? = null,
+    val busy: Boolean = false,
+)
 
+class GeminiKeyActions(
+    val onKeyChange: (String) -> Unit = {},
+    val onToggleShow: () -> Unit = {},
+    val onSave: () -> Unit = {},
+    val onRemove: () -> Unit = {},
+    val onPaste: () -> Unit = {},
+    val onGetKey: () -> Unit = {},
+)
+
+/** The key editor without the app behind it. With no key saved it also explains how to get one. */
+@Composable
+fun GeminiKeyContent(ui: GeminiKeyUi, on: GeminiKeyActions) {
+    if (ui.saved.isEmpty()) {
+        Text(
+            "It's free and needs no card.\n1. Sign in with your Google account.\n2. Tap Create API key.\n3. Tap Copy, then come back here.",
+            fontSize = 13.sp, color = Muted,
+        )
+        OutlinedButton(onClick = on.onGetKey) { Text("Get a free key") }
+    }
     OutlinedTextField(
-        key, { key = it.trim(); status = null },
+        ui.key, { on.onKeyChange(it.trim()) },
         label = { Text("Gemini API key") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-        visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = { TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show", fontSize = 13.sp) } },
+        visualTransformation = if (ui.show) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = { TextButton(onClick = on.onToggleShow) { Text(if (ui.show) "Hide" else "Show", fontSize = 13.sp) } },
     )
     Text(
         when {
-            saved.isEmpty() -> "No key saved yet."
-            key == saved -> "Key saved (${saved.length} characters), kept encrypted on this phone."
+            ui.saved.isEmpty() -> "No key saved yet."
+            ui.key == ui.saved -> "Key saved (${ui.saved.length} characters), kept encrypted on this phone."
             else -> "Not saved yet."
         },
         fontSize = 12.sp, color = Muted,
     )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
-            enabled = !busy && key.isNotEmpty(),
+            enabled = !ui.busy && ui.key.isNotEmpty(),
             colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-            onClick = {
-                busy = true
-                status = "Checking the key…"
-                scope.launch {
-                    val failure = runCatching { withContext(Dispatchers.IO) { app.gemini.check(key) } }
-                    status = failure.fold(
-                        { f ->
-                            if (f == null || f !is io.github.buildinprogresstech.expenses.core.GeminiFailure.Key) {
-                                withContext(Dispatchers.IO) { app.geminiKey.set(key) }
-                                saved = key
-                                ReadWorker.enqueue(app)
-                                onKeyChanged()
-                                if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
-                            } else "✗ ${f.message.trimEnd('.')}. Not saved."
-                        },
-                        {
-                            // No connection: keep the key anyway; receipts wait until they can be read.
-                            withContext(Dispatchers.IO) { app.geminiKey.set(key) }
-                            saved = key
-                            ReadWorker.enqueue(app)
-                            onKeyChanged()
-                            "✓ Saved. Couldn't reach Gemini to check it (${it.message})"
-                        },
-                    )
-                    busy = false
-                }
-            },
+            onClick = on.onSave,
         ) { Text("Save key") }
-        if (saved.isNotEmpty()) {
-            OutlinedButton(enabled = !busy, onClick = {
+        OutlinedButton(enabled = !ui.busy, onClick = on.onPaste) { Text("Paste") }
+        if (ui.saved.isNotEmpty()) {
+            OutlinedButton(enabled = !ui.busy, onClick = on.onRemove) { Text("Remove") }
+        }
+    }
+    Status(ui.status)
+}
+
+/** Enter, paste, test, save or remove the Gemini key. Saving starts reading receipts waiting for a key. */
+@Composable
+fun GeminiKeyEditor(app: ExpenseApp, onKeyChanged: () -> Unit = {}) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val uri = LocalUriHandler.current
+    var saved by remember { mutableStateOf(app.geminiKey.get().orEmpty()) }
+    var key by remember { mutableStateOf(saved) }
+    var show by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    /** Checks [candidate] with Gemini and keeps it unless Google refuses it. Used by Save key and Paste. */
+    fun save(candidate: String) {
+        busy = true
+        status = "Checking the key…"
+        scope.launch {
+            val failure = runCatching { withContext(Dispatchers.IO) { app.gemini.check(candidate) } }
+            status = failure.fold(
+                { f ->
+                    if (f == null || f !is io.github.buildinprogresstech.expenses.core.GeminiFailure.Key) {
+                        withContext(Dispatchers.IO) { app.geminiKey.set(candidate) }
+                        saved = candidate
+                        ReadWorker.enqueue(app)
+                        onKeyChanged()
+                        if (f == null) "✓ Key works and is saved" else "✓ Saved. Couldn't check it right now: ${f.message}"
+                    } else "✗ ${f.message.trimEnd('.')}. Not saved."
+                },
+                {
+                    // No connection: keep the key anyway; receipts wait until they can be read.
+                    withContext(Dispatchers.IO) { app.geminiKey.set(candidate) }
+                    saved = candidate
+                    ReadWorker.enqueue(app)
+                    onKeyChanged()
+                    "✓ Saved. Couldn't reach Gemini to check it (${it.message})"
+                },
+            )
+            busy = false
+        }
+    }
+
+    GeminiKeyContent(
+        GeminiKeyUi(key, saved, show, status, busy),
+        GeminiKeyActions(
+            onKeyChange = { key = it; status = null },
+            onToggleShow = { show = !show },
+            onSave = { save(key) },
+            onRemove = {
                 app.geminiKey.set(null)
                 saved = ""; key = ""
                 onKeyChanged()
                 status = "Key removed. New receipts wait until you add one."
-            }) { Text("Remove") }
-        }
-    }
-    Status(status)
+            },
+            onPaste = {
+                // The clipboard is read only now, on the tap, so Android's "pasted from clipboard" notice shows only when asked for.
+                scope.launch {
+                    val text = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    val pasted = keyFromPasted(text)
+                    if (pasted == null) {
+                        status = "Nothing to paste: copy the key in AI Studio first."
+                    } else {
+                        key = pasted
+                        save(pasted)
+                    }
+                }
+            },
+            onGetKey = {
+                try {
+                    uri.openUri(AI_STUDIO_KEY_URL)
+                } catch (_: ActivityNotFoundException) {
+                    status = "Open aistudio.google.com/apikey in a browser."
+                }
+            },
+        ),
+    )
 }
 
 /** Pick the province or territory (or custom rates). */
