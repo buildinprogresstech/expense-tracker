@@ -34,6 +34,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import io.github.buildinprogresstech.expenses.core.ThemeMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,10 +108,34 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Budgets") { BudgetEditor(app) }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
+            Section("Appearance") { ThemeEditor(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+/** The theme picker for this phone: System follows the phone's dark mode. Kept on this phone only (ADR 0019). */
+@Composable
+fun ThemeContent(mode: ThemeMode, onPick: (ThemeMode) -> Unit) {
+    Text("Theme", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        ThemeMode.entries.forEachIndexed { i, m ->
+            SegmentedButton(
+                selected = m == mode,
+                onClick = { onPick(m) },
+                shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                modifier = Modifier.testTag("theme-${m.id}"),
+            ) { Text(m.label) }
+        }
+    }
+    Text("System follows your phone's dark mode.", fontSize = 12.sp, color = Muted)
+}
+
+@Composable
+private fun ThemeEditor(app: ExpenseApp) {
+    val mode by app.themeMode.collectAsStateWithLifecycle()
+    ThemeContent(mode, app::setThemeMode)
 }
 
 /** First run: the Gemini key, then region and currency, then categories. Each step can be changed later in Settings. */
