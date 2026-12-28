@@ -109,6 +109,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Appearance") { ThemeEditor(app) }
+            Section("About") { AboutSection() }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
