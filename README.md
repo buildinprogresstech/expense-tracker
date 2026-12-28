@@ -22,6 +22,16 @@ shasum -a 256 expenses-*.apk
 
 On first start the app asks for a [Gemini API key](#gemini-api-key), your tax region, currency and categories.
 
+## Join the test
+
+Sumbook is in a closed test on Google Play. Use the Google account your phone's Play Store uses:
+
+1. Join the [sumbook-testers group](https://groups.google.com/g/sumbook-testers).
+2. Open the [testing page](https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses) and tap **Become a tester**.
+3. Install Sumbook from Google Play. Please stay in the test for at least 14 days.
+
+More in the [tester guide](https://buildinprogress.ca/expense-tracker/testers). Feedback: email support@buildinprogress.ca, or open an [issue](https://github.com/buildinprogresstech/expense-tracker/issues/new/choose).
+
 ## Gemini API key
 
 The app reads receipts with Google's Gemini, using a key you create. The key belongs to you, so any cost and
