@@ -1,0 +1,38 @@
+name: Idea or improvement
+description: Suggest something new or a way to make Sumbook better
+title: "[Idea] "
+labels: ["enhancement", "tester"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Please search the existing issues first, and add a 👍 if someone already asked.
+
+        **Issues on GitHub are public.** Never post your Gemini key. Don't attach real receipts or screenshots that show names, card numbers or addresses.
+
+        No GitHub account? Email support@buildinprogress.ca instead.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why? What problem does it solve?
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I didn't include my Gemini key or personal receipt details.
+          required: true

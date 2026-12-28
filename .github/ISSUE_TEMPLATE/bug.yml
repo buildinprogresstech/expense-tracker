@@ -1,0 +1,75 @@
+name: Bug report
+description: Something in Sumbook doesn't work as expected
+title: "[Bug] "
+labels: ["bug", "tester"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Sumbook.
+
+        **Issues on GitHub are public.** Never post your Gemini key. Don't attach real receipts or screenshots that show names, card numbers or addresses.
+
+        No GitHub account? Email support@buildinprogress.ca instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you tap, in order?
+      placeholder: |
+        1. Open Sumbook
+        2. Tap ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: "Find it in Android Settings → Apps → Sumbook (or Expenses) → App details, or in the Play listing under About this app."
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone model and Android version
+      placeholder: "Pixel 7, Android 14"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Installed from
+      options:
+        - Google Play test
+        - GitHub APK
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: "This page is public. Crop or blur names, card numbers and addresses, or email the screenshot instead."
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I didn't include my Gemini key or personal receipt details.
+          required: true
