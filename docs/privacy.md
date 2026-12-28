@@ -5,7 +5,7 @@ permalink: /privacy
 
 # Sumbook: privacy policy
 
-Effective date: 2026-12-26
+Effective date: 2026-12-28
 
 Sumbook ("the app") is an Android app that reads receipts and keeps track of expenses. It has no server and
 no account with us. This page says what the app does with your data. The app is open source:
@@ -69,8 +69,8 @@ picker). The camera permission is used only to scan receipts.
 
 ## Deleting your data
 
-- Uninstall the app, or clear its data in Android's Settings → Apps → Sumbook (called Expenses in versions before 0.11) → Storage, to remove the
-  database and settings from your phone.
+- Uninstall the app, or clear its data in Android's Settings → Apps → Sumbook → Storage (earlier versions show as
+  "Expenses"), to remove the database and settings from your phone.
 - Receipt photos and PDFs in `Pictures/Expenses` and `Documents/Expenses` are ordinary files: delete them in the app's
   Receipts screen or in your gallery.
 - Delete backups in your Google Drive (files made by the app), and revoke the app's access at
