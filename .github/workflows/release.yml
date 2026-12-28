@@ -1,6 +1,7 @@
 name: Release
 
 # Push a tag like v0.2.0 to build, sign and publish the APK and the AAB (for Google Play, ADR 0017), each with its SHA-256.
+# A second job then uploads that AAB to Google Play's Closed testing track as a draft (ADR 0021); the owner sends it for review.
 on:
   push:
     tags: ['v*.*.*']
@@ -18,6 +19,8 @@ jobs:
     timeout-minutes: 40
     # Signing secrets live only in this environment, which only v*.*.* tags may use (ADR 0013).
     environment: Prod
+    outputs:
+      name: ${{ steps.v.outputs.name }}
     steps:
       - uses: actions/checkout@v5
 
@@ -86,7 +89,62 @@ jobs:
             || { echo "The AAB isn't signed with the expected release key" >&2; exit 1; }
           echo "AAB=$aab" >> "$GITHUB_ENV"
 
+      # "Re-run all jobs" runs this again after the Release exists: add the files to it instead of failing.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$AAB" "$AAB.sha256" "$MAPPING" --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$AAB" "$AAB.sha256" "$MAPPING" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" "$AAB" "$AAB.sha256" "$MAPPING" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
+  # Separate from `release`, so "Re-run failed jobs" retries only the upload, and the GitHub Release is out whatever happens here.
+  # It takes the AAB and mapping from that Release. The result is a draft on the Closed testing track: nothing reaches
+  # testers or production until the owner presses "Send for review" in Play Console (ADR 0021).
+  play:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Prod
+    permissions:
+      contents: read
+    steps:
+      - name: Check the Play secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "Secret PLAY_SERVICE_ACCOUNT_JSON is missing or empty in the Prod environment. The GitHub Release is published: either upload the AAB by hand, or add the secret and re-run this job (not both)." >&2; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Play refuses release notes over 500 characters; fail here with a clear message instead.
+      - name: Check the release notes
+        run: |
+          f=distribution/whatsnew/whatsnew-en-US
+          [ -f "$f" ] || { echo "$f is missing: write this release's notes first" >&2; exit 1; }
+          # Play counts UTF-16 code units. An empty or whitespace-only file is refused too.
+          n="$(python3 -c 'import sys; t = open(sys.argv[1], encoding="utf-8").read(); print(len(t.encode("utf-16-le")) // 2 if t.strip() else 0)' "$f")"
+          echo "$f: $n characters"
+          [ "$n" -gt 0 ] || { echo "$f is empty: write this release's notes first" >&2; exit 1; }
+          [ "$n" -le 500 ] || { echo "$f is $n characters; Google Play's limit is 500" >&2; exit 1; }
+
+      - name: Download the AAB and mapping from the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --pattern 'expenses-*.aab' --pattern 'expenses-*-mapping.txt'
+
+      # r0adkll/upload-google-play v1.1.5, pinned to its commit.
+      - uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: io.github.buildinprogresstech.expenses
+          releaseFiles: expenses-${{ needs.release.outputs.name }}.aab
+          releaseName: ${{ needs.release.outputs.name }}
+          tracks: alpha
+          status: draft
+          mappingFile: expenses-${{ needs.release.outputs.name }}-mapping.txt
+          whatsNewDirectory: distribution/whatsnew
