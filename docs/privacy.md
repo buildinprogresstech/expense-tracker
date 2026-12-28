@@ -3,11 +3,11 @@ title: Privacy policy
 permalink: /privacy
 ---
 
-# Expense Tracker: privacy policy
+# Sumbook: privacy policy
 
-Effective date: 2026-12-26
+Effective date: 2026-12-28
 
-Expense Tracker ("the app") is an Android app that reads receipts and keeps track of expenses. It has no server and
+Sumbook ("the app") is an Android app that reads receipts and keeps track of expenses. It has no server and
 no account with us. This page says what the app does with your data. The app is open source:
 <https://github.com/buildinprogresstech/expense-tracker>.
 
@@ -69,8 +69,8 @@ picker). The camera permission is used only to scan receipts.
 
 ## Deleting your data
 
-- Uninstall the app, or clear its data in Android's Settings → Apps → Expense Tracker → Storage, to remove the
-  database and settings from your phone.
+- Uninstall the app, or clear its data in Android's Settings → Apps → Sumbook → Storage (earlier versions show as
+  "Expenses"), to remove the database and settings from your phone.
 - Receipt photos and PDFs in `Pictures/Expenses` and `Documents/Expenses` are ordinary files: delete them in the app's
   Receipts screen or in your gallery.
 - Delete backups in your Google Drive (files made by the app), and revoke the app's access at
