@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Send feedback by email (no GitHub needed)
-    url: mailto:support@buildinprogress.ca
-    about: The easiest way. Say what happened, your app version and your phone model.
+  - name: "Send feedback by email: support@buildinprogress.ca (no GitHub needed)"
+    url: https://buildinprogress.ca/expense-tracker/testers#tell-us-what-you-think
+    about: The easiest way. Write to support@buildinprogress.ca and say what happened, your app version and your phone model.
   - name: Tester guide
     url: https://buildinprogress.ca/expense-tracker/testers
     about: How to join the closed test, what to try, and how to report problems.
