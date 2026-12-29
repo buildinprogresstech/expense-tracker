@@ -85,3 +85,6 @@ The app is not directed at children.
 
 If this policy changes, the new version is published here with a new effective date. Questions:
 <support@buildinprogress.ca>.
+
+If you send feedback from the app, your email contains the app version, Android version and phone model, which you
+can edit before sending.

@@ -37,6 +37,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.text.selection.SelectionContainer
+import io.github.buildinprogresstech.expenses.core.SUPPORT_EMAIL
+import io.github.buildinprogresstech.expenses.core.TESTER_GUIDE_URL
+import io.github.buildinprogresstech.expenses.core.feedbackEmail
+import io.github.buildinprogresstech.expenses.core.versionText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -143,30 +151,68 @@ private fun ThemeEditor(app: ExpenseApp) {
     ThemeContent(mode, app::setThemeMode)
 }
 
+const val APP_NAME = "Sumslip"
+
 /**
- * The About section: version, links, and the Support row only when [showSupport] (Google Play didn't install the app, ADR 0023).
- * [onOpen] opens a web page.
+ * What the About section shows: [version] is "1.2.3 (1203)", [source] where the app was installed from, [showSupport]
+ * whether the Support row is there (Google Play didn't install the app, ADR 0023), [status] a line under Send feedback.
  */
+data class AboutUi(val version: String, val source: String, val showSupport: Boolean, val status: String? = null)
+
+/** [onFeedback] opens a filled-in email in the phone's email app; [onOpen] opens a web page. */
+class AboutActions(val onFeedback: () -> Unit = {}, val onOpen: (String) -> Unit = {})
+
+/** The About section: version and install source, Send feedback, then the links (and Support only off Play). */
 @Composable
-fun AboutContent(version: String, showSupport: Boolean, onOpen: (String) -> Unit) {
-    Text(if (version.isBlank()) "Sumslip" else "Sumslip $version", fontSize = 12.sp, color = Muted)
-    Text("Source code on GitHub", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(SOURCE_URL) }.padding(vertical = 6.dp))
-    Text("Privacy", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(PRIVACY_URL) }.padding(vertical = 6.dp))
-    if (showSupport) {
+fun AboutContent(ui: AboutUi, on: AboutActions) {
+    Text(if (ui.version.isBlank()) APP_NAME else "$APP_NAME ${ui.version}", fontWeight = FontWeight.Medium, modifier = Modifier.testTag("about-version"))
+    Text(ui.source, fontSize = 12.sp, color = Muted)
+    OutlinedButton(onClick = on.onFeedback, modifier = Modifier.testTag("about-feedback")) { Text("Send feedback") }
+    Text("Opens your email app with the version and phone filled in. You can edit it before sending.", fontSize = 12.sp, color = Muted)
+    // Selectable, so the address can be copied when no email app opens.
+    ui.status?.let { SelectionContainer { Text(it, fontSize = 12.sp, modifier = Modifier.testTag("about-status")) } }
+    Text("Tester guide", color = Indigo, modifier = Modifier.fillMaxWidth().testTag("about-guide").clickable { on.onOpen(TESTER_GUIDE_URL) }.padding(vertical = 6.dp))
+    Text("Source code on GitHub", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { on.onOpen(SOURCE_URL) }.padding(vertical = 6.dp))
+    Text("Privacy", color = Indigo, modifier = Modifier.fillMaxWidth().testTag("about-privacy").clickable { on.onOpen(PRIVACY_URL) }.padding(vertical = 6.dp))
+    if (ui.showSupport) {
         HorizontalDivider()
-        Text("Support Sumslip ♥", color = Indigo, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { onOpen(SUPPORT_URL) }.padding(top = 6.dp))
-        Text("Sumslip is free and has no ads. If it helps you, you can support its development.", fontSize = 12.sp, color = Muted)
+        Text("Support $APP_NAME ♥", color = Indigo, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { on.onOpen(SUPPORT_URL) }.padding(top = 6.dp))
+        Text("$APP_NAME is free and has no ads. If it helps you, you can support its development.", fontSize = 12.sp, color = Muted)
     }
 }
 
 @Composable
 private fun About(app: ExpenseApp) {
     val uri = LocalUriHandler.current
-    val version = remember { runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "" }
-    AboutContent(version, showSupportLink(app.installingPackage, app.initiatingPackage, app.originatingPackage)) { url ->
-        // No browser: nothing opens (Compose turns "no app can open it" into IllegalArgumentException).
-        try { uri.openUri(url) } catch (_: ActivityNotFoundException) {} catch (_: IllegalArgumentException) {}
-    }
+    // The activity, not the app: starting an activity from the Application context needs a new task.
+    val context = LocalContext.current
+    val info = remember { runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull() }
+    val versionName = info?.versionName ?: ""
+    val versionCode = info?.longVersionCode ?: 0L
+    // The same rule as the Support link, so the two never disagree.
+    val showSupport = showSupportLink(app.installingPackage, app.initiatingPackage, app.originatingPackage)
+    val fromPlay = !showSupport
+    var status by remember { mutableStateOf<String?>(null) }
+    val ui = AboutUi(
+        version = if (versionName.isBlank()) "" else versionText(versionName, versionCode),
+        source = if (fromPlay) "Installed from Google Play" else "Installed from GitHub or another source",
+        showSupport = showSupport,
+        status = status,
+    )
+    AboutContent(ui, AboutActions(
+        onFeedback = {
+            val mail = feedbackEmail(APP_NAME, versionName, versionCode, fromPlay, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL)
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                .putExtra(Intent.EXTRA_EMAIL, arrayOf(mail.to))
+                .putExtra(Intent.EXTRA_SUBJECT, mail.subject)
+                .putExtra(Intent.EXTRA_TEXT, mail.body)
+            status = try { context.startActivity(intent); null } catch (_: ActivityNotFoundException) { "No email app found. Write to $SUPPORT_EMAIL" }
+        },
+        onOpen = { url ->
+            // No browser: nothing opens (Compose turns "no app can open it" into IllegalArgumentException).
+            try { uri.openUri(url) } catch (_: ActivityNotFoundException) {} catch (_: IllegalArgumentException) {}
+        },
+    ))
 }
 
 /** First run: the Gemini key, then region and currency, then categories. Each step can be changed later in Settings. */
