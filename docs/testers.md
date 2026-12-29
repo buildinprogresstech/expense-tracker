@@ -28,6 +28,9 @@ check which one it is: open the Play Store and tap your profile picture.
    **Become a tester**.
 3. Install it from the link on that page. The Play listing may still say Sumbook for a few days.
 
+**Searching the Play Store won't find Sumslip** while it is in testing, even after you join. Use the links in
+steps 1 and 2. Once it is installed, you'll find it under **Manage apps & device** in the Play Store.
+
 **Check you're in.** The testing page says you are a tester, and the Play listing shows "You're a beta tester"
 and an Install button.
 
@@ -112,9 +115,19 @@ We remove anything personal we spot.
   bottom.
 - Once the update with **Settings → About** ships, the version will be there too.
 
-## Updates and leaving
+## Updates, reinstalling and leaving
 
-Updates come from Google Play automatically. To leave the test, open the testing page and choose **Leave the
-program**. Your data stays on the phone unless you uninstall the app.
+While you are in the test, updates come from Google Play automatically. To update now, open the Play Store, tap
+your profile picture, then **Manage apps & device**. Under **Updates available**, tap **See details**, then
+**Update** next to Sumslip (or **Update all**).
+
+To reinstall Sumslip after uninstalling, or on a new phone, first check that phone's Play Store uses the same
+Google account you joined with (see Join and install). Then open the [testing page](https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses)
+and install from there. You can also open the Play Store, tap your profile picture, then **Manage apps & device →
+Manage**, tap **This device → Not installed**, and find Sumslip. If it isn't there, use the testing page.
+
+To leave the test, open the [testing page](https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses)
+and choose **Leave the program**. Sumslip then stops getting updates. You won't find it under **Beta** in the
+Play Store; that list is only for public betas. Your data stays on the phone unless you uninstall the app.
 
 How your data is handled: [privacy policy](/expense-tracker/privacy).
