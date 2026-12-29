@@ -55,6 +55,8 @@ object Gallery {
         "gemini-key-refused" to { Column { GeminiKeyContent(SampleData.keyRefused, GeminiKeyActions()) } },
         "theme-picker" to { Column { ThemeContent(ThemeMode.SYSTEM) {} } },
         "theme-picker-dark" to { Dark { Column { ThemeContent(ThemeMode.DARK) {} } } },
+        "about" to { Column { AboutContent("1.2.3", true) {} } },
+        "about-play" to { Column { AboutContent("1.2.3", false) {} } },
         "summary-dark" to { Dark { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) } },
         "budgets-dark" to { Dark { BudgetBars(SampleData.spend) {} } },
         "expense-rows-dark" to { Dark { Column { SampleData.expenses.forEach { ExpenseRow(it, "CAD") {} } } } },
@@ -93,4 +95,6 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Gemini key: refused", showBackground = true) @Composable fun GeminiKeyRefusedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-refused" }.second)
 @Preview(name = "Edit expense", showBackground = true) @Composable fun EditExpensePreview() = Framed(Gallery.items.first { it.first == "edit-expense" }.second)
 @Preview(name = "Theme picker", showBackground = true) @Composable fun ThemePickerPreview() = Framed(Gallery.items.first { it.first == "theme-picker" }.second)
+@Preview(name = "About", showBackground = true) @Composable fun AboutPreview() = Framed(Gallery.items.first { it.first == "about" }.second)
+@Preview(name = "About: Google Play", showBackground = true) @Composable fun AboutPlayPreview() = Framed(Gallery.items.first { it.first == "about-play" }.second)
 @Preview(name = "Summary: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun SummaryDarkPreview() = Framed(Gallery.items.first { it.first == "summary-dark" }.second)

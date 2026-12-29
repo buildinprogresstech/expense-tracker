@@ -37,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import io.github.buildinprogresstech.expenses.core.SUPPORT_URL
 import io.github.buildinprogresstech.expenses.core.ThemeMode
+import io.github.buildinprogresstech.expenses.core.showSupportLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +111,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Appearance") { ThemeEditor(app) }
+            Section("About") { About(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
@@ -136,6 +139,35 @@ fun ThemeContent(mode: ThemeMode, onPick: (ThemeMode) -> Unit) {
 private fun ThemeEditor(app: ExpenseApp) {
     val mode by app.themeMode.collectAsStateWithLifecycle()
     ThemeContent(mode, app::setThemeMode)
+}
+
+const val SOURCE_URL = "https://github.com/buildinprogresstech/expense-tracker"
+const val PRIVACY_URL = "https://buildinprogress.ca/expense-tracker/privacy"
+
+/**
+ * The About section: version, links, and the Support row only when [showSupport] (Google Play didn't install the app, ADR 0023).
+ * [onOpen] opens a web page.
+ */
+@Composable
+fun AboutContent(version: String, showSupport: Boolean, onOpen: (String) -> Unit) {
+    Text("Sumslip $version", fontSize = 12.sp, color = Muted)
+    Text("Source code on GitHub", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(SOURCE_URL) }.padding(vertical = 6.dp))
+    Text("Privacy", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(PRIVACY_URL) }.padding(vertical = 6.dp))
+    if (showSupport) {
+        HorizontalDivider()
+        Text("Support Sumslip ♥", color = Indigo, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { onOpen(SUPPORT_URL) }.padding(top = 6.dp))
+        Text("Sumslip is free and has no ads. If it helps you, you can support its development.", fontSize = 12.sp, color = Muted)
+    }
+}
+
+@Composable
+private fun About(app: ExpenseApp) {
+    val uri = LocalUriHandler.current
+    val version = remember { runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "" }
+    AboutContent(version, showSupportLink(app.installer)) { url ->
+        // No browser: nothing opens (Compose turns "no app can open it" into IllegalArgumentException).
+        try { uri.openUri(url) } catch (_: ActivityNotFoundException) {} catch (_: IllegalArgumentException) {}
+    }
 }
 
 /** First run: the Gemini key, then region and currency, then categories. Each step can be changed later in Settings. */
