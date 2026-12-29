@@ -7,26 +7,36 @@ import kotlin.test.assertTrue
 
 class SupportTest {
     @Test
-    fun hiddenWhenGooglePlayInstalledTheApp() {
-        assertFalse(showSupportLink("com.android.vending"))
-        assertFalse(showSupportLink(PLAY_INSTALLER))
+    fun everyPlayPackageInEachPositionHidesTheLink() {
+        for (play in PLAY_PACKAGES) {
+            assertFalse(showSupportLink(play, null, null), "installing $play")
+            assertFalse(showSupportLink(null, play, null), "initiating $play")
+            assertFalse(showSupportLink(null, null, play), "originating $play")
+        }
     }
 
     @Test
-    fun shownWhenTheInstallerIsUnknown() {
-        assertTrue(showSupportLink(null))
-        assertTrue(showSupportLink(""))
+    fun thePlayPackagesAreTheKnownThree() {
+        assertEquals(setOf("com.android.vending", "com.google.android.gms", "com.google.android.vending"), PLAY_PACKAGES)
     }
 
     @Test
-    fun shownForThePackageInstallerAndOtherStores() {
-        assertTrue(showSupportLink("com.google.android.packageinstaller"))
-        assertTrue(showSupportLink("org.fdroid.fdroid"))
-        assertTrue(showSupportLink("com.android.vending.fake"))
+    fun aPlayPackageInAnyPositionHidesItEvenWithAnotherInstaller() {
+        assertFalse(showSupportLink("com.google.android.packageinstaller", "com.android.vending", null))
+        assertFalse(showSupportLink("com.google.android.packageinstaller", null, "com.android.vending"))
     }
 
     @Test
-    fun theSupportPageIsOnTheDocsSite() {
-        assertEquals("https://buildinprogress.ca/expense-tracker/support", SUPPORT_URL)
+    fun shownWhenNothingIsKnown() {
+        assertTrue(showSupportLink(null, null, null))
+        assertTrue(showSupportLink("", "", ""))
+    }
+
+    @Test
+    fun shownForThePackageInstallerFileManagersAndOtherStores() {
+        assertTrue(showSupportLink("com.google.android.packageinstaller", null, null))
+        assertTrue(showSupportLink("com.google.android.packageinstaller", "com.google.android.documentsui", null))
+        assertTrue(showSupportLink("org.fdroid.fdroid", "org.fdroid.fdroid", null))
+        assertTrue(showSupportLink("com.android.vending.fake", null, null))
     }
 }
