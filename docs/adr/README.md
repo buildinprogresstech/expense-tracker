@@ -38,3 +38,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0020](0020-app-name-sumbook.md) | The app is called Sumbook; the applicationId, receipt folders and Drive folder keep the old name | Superseded by 0022 |
 | [0021](0021-tags-upload-to-google-play-as-a-draft.md) | A release tag uploads the AAB to Google Play's Closed testing track as a draft; the owner sends it for review | Accepted |
 | [0022](0022-app-name-sumslip.md) | The app is called Sumslip; the applicationId, receipt folders and Drive folder keep the old name | Accepted |
+| [0023](0023-donations-outside-google-play.md) | Donations are offered outside Google Play only: a support page, and an in-app link hidden when Play installed the app | Accepted |

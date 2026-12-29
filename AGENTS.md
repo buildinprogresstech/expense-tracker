@@ -40,6 +40,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - The theme (System/Light/Dark, default System) is a phone-only preference in SharedPreferences `ui`, applied with `UiModeManager.setApplicationNightMode`; not in `meta`, not backed up (ADR 0019).
 - The app is called Sumslip (launcher label, Play title "Sumslip: Receipt & Expense", privacy page); the applicationId, receipt folders, the Drive folder "Expenses backups" and `Theme.Expenses` keep the old name (ADR 0022, superseding 0020).
 - A `v*.*.*` tag also uploads the signed AAB to Google Play's Closed testing track (`alpha`) as a draft, in a separate `play` job after the release job, with the mapping file and `distribution/whatsnew/whatsnew-en-US` (≤500 characters, updated each release); the service account (`PLAY_SERVICE_ACCOUNT_JSON`, only in `Prod`) can only release to testing tracks, and the owner sends it for review and promotes to production by hand (ADR 0021).
+- Donations: `.github/FUNDING.yml` and the support page; the app shows its Support link only when Google Play didn't install it (`showSupportLink` in `core/Support.kt`), never Play Billing for now (ADR 0023).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout
@@ -47,7 +48,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
   (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), category emoji and hints (`CategoryStyles.kt`), the backup format (`Backup.kt`),
   receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
-  parsing, error kinds and the model list (`GeminiRequests.kt`, `GeminiItems.kt`), usage counting and the Pacific quota day (`GeminiUsage.kt`), what the reader does after each failure (`ReadFailure.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`). Package `io.github.buildinprogresstech.expenses.core`.
+  parsing, error kinds and the model list (`GeminiRequests.kt`, `GeminiItems.kt`), usage counting and the Pacific quota day (`GeminiUsage.kt`), what the reader does after each failure (`ReadFailure.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`), the Support link rule (`Support.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
 - `docs/adr/`: architecture decisions (index in its README).
