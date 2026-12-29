@@ -26,7 +26,7 @@ On first start the app asks for a [Gemini API key](#gemini-api-key), your tax re
 
 Sumslip is in a closed test on Google Play. Use the Google account your phone's Play Store uses:
 
-1. Join the [sumbook-testers group](https://groups.google.com/g/sumbook-testers).
+1. Join the [sumslip-testers group](https://groups.google.com/g/sumslip-testers).
 2. Open the [testing page](https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses) and tap **Become a tester**.
 3. Install Sumslip from Google Play. Please stay in the test for at least 14 days.
 

@@ -30,3 +30,4 @@ by other apps.
 - sumslip.com is an unrelated money-calculator website and sumslip.app is registered, so the app has no domain of its
   own. The docs stay on GitHub Pages.
 - No trademark was found for "Sumslip" (searched 2026-12-28). If one appears in software, rename through a new ADR.
+- Testers join the Google Group sumslip-testers (Groups can't rename an address). The old sumbook-testers group stays on the Play closed test, so testers who joined before 0.12 keep access.

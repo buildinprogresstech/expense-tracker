@@ -5,6 +5,8 @@ permalink: /testers
 
 # Testing Sumslip
 
+Sumslip was called Sumbook before version 0.12. If you joined as a Sumbook tester, you don't need to do anything.
+
 Thank you for helping test Sumslip. It is an Android app for receipts and expenses. You photograph or share a
 receipt, it is read for you, and you see your spending by category and month.
 
@@ -21,10 +23,10 @@ leave the test, your count starts over.
 **Use the Google account your phone's Play Store uses, for every step.** This is the most common mistake. To
 check which one it is: open the Play Store and tap your profile picture.
 
-1. Join the Google Group: <https://groups.google.com/g/sumbook-testers>
+1. Join the Google Group: <https://groups.google.com/g/sumslip-testers>
 2. Open the testing page <https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses> and tap
    **Become a tester**.
-3. Install Sumslip from the link on that page, or search for Sumslip in Google Play.
+3. Install it from the link on that page. The Play listing may still say Sumbook for a few days.
 
 **Check you're in.** The testing page says you are a tester, and the Play listing shows "You're a beta tester"
 and an Install button.
