@@ -40,7 +40,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - The theme (System/Light/Dark, default System) is a phone-only preference in SharedPreferences `ui`, applied with `UiModeManager.setApplicationNightMode`; not in `meta`, not backed up (ADR 0019).
 - The app is called Sumslip (launcher label, Play title "Sumslip: Receipt & Expense", privacy page); the applicationId, receipt folders, the Drive folder "Expenses backups" and `Theme.Expenses` keep the old name (ADR 0022, superseding 0020).
 - A `v*.*.*` tag also uploads the signed AAB to Google Play's Closed testing track (`alpha`) as a draft, in a separate `play` job after the release job, with the mapping file and `distribution/whatsnew/whatsnew-en-US` (≤500 characters, updated each release); the service account (`PLAY_SERVICE_ACCOUNT_JSON`, only in `Prod`) can only release to testing tracks, and the owner sends it for review and promotes to production by hand (ADR 0021).
-- Donations: `.github/FUNDING.yml` and the support page; the app shows its Support link only when Google Play didn't install it (`showSupportLink` in `core/Support.kt`), never Play Billing for now (ADR 0023).
+- Donations: `.github/FUNDING.yml` and the support page; the app shows its Support link only when Google Play isn't the installing, initiating or originating package (`showSupportLink` in `core/Support.kt`; Play only), never Play Billing for now (ADR 0023).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 
 ## Layout
