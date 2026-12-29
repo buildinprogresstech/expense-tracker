@@ -1,11 +1,13 @@
 ---
-title: Testing Sumbook
+title: Testing Sumslip
 permalink: /testers
 ---
 
-# Testing Sumbook
+# Testing Sumslip
 
-Thank you for helping test Sumbook. It is an Android app for receipts and expenses. You photograph or share a
+Sumslip was called Sumbook before version 0.12. If you joined as a Sumbook tester, you don't need to do anything.
+
+Thank you for helping test Sumslip. It is an Android app for receipts and expenses. You photograph or share a
 receipt, it is read for you, and you see your spending by category and month.
 
 - It needs Android 12 or later.
@@ -21,10 +23,10 @@ leave the test, your count starts over.
 **Use the Google account your phone's Play Store uses, for every step.** This is the most common mistake. To
 check which one it is: open the Play Store and tap your profile picture.
 
-1. Join the Google Group: <https://groups.google.com/g/sumbook-testers>
+1. Join the Google Group: <https://groups.google.com/g/sumslip-testers>
 2. Open the testing page <https://play.google.com/apps/testing/io.github.buildinprogresstech.expenses> and tap
    **Become a tester**.
-3. Install Sumbook from the link on that page, or search for Sumbook in Google Play.
+3. Install it from the link on that page. The Play listing may still say Sumbook for a few days.
 
 **Check you're in.** The testing page says you are a tester, and the Play listing shows "You're a beta tester"
 and an Install button.
@@ -44,7 +46,7 @@ to uninstall.
 
 You don't need any key for this. It is enough on its own.
 
-1. Open Sumbook. Skip the Gemini key (the app says "You can also add it later in Settings").
+1. Open Sumslip. Skip the Gemini key (the app says "You can also add it later in Settings").
 2. Pick your tax region, currency and categories.
 3. Add an expense by hand.
 4. Set a budget in **Settings → Budgets**.
@@ -105,8 +107,8 @@ We remove anything personal we spot.
 
 ## Finding your app version
 
-- In the Play Store, open Sumbook and look under **About this app**.
-- Or open Android **Settings → Apps → Sumbook** (or "Expenses"), then **App details**. The version is at the
+- In the Play Store, open Sumslip and look under **About this app**.
+- Or open Android **Settings → Apps → Sumslip** (or "Sumbook" or "Expenses" on older versions), then **App details**. The version is at the
   bottom.
 - Once the update with **Settings → About** ships, the version will be there too.
 

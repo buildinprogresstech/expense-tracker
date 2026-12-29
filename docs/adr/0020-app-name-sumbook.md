@@ -1,6 +1,6 @@
 # 0020. The app is called Sumbook
 
-- Status: Accepted
+- Status: Superseded by 0022
 - Date: 2026-12-28
 
 ## Context
