@@ -30,7 +30,7 @@ import io.github.buildinprogresstech.expenses.core.feedbackEmail
 const val TESTER_GUIDE_URL = "https://buildinprogress.ca/expense-tracker/testers"
 const val PRIVACY_URL = "https://buildinprogress.ca/expense-tracker/privacy"
 
-/** What About shows: [version] like "Sumbook 0.11.0 (1100)", [source] the install line, and [noEmailApp] after a failed Send feedback. */
+/** What About shows: [version] like "Sumslip 0.11.0 (1100)", [source] the install line, and [noEmailApp] after a failed Send feedback. */
 data class AboutUi(val version: String, val source: String, val noEmailApp: Boolean = false)
 
 class AboutActions(
@@ -73,7 +73,7 @@ internal fun AboutSection() {
     }
     val (name, code, fromPlay) = facts
     val ui = AboutUi(
-        version = "Sumbook $name ($code)",
+        version = "Sumslip $name ($code)",
         source = if (fromPlay == true) "Installed from Google Play" else "Installed from GitHub or another source",
         noEmailApp = noEmailApp,
     )
@@ -81,7 +81,7 @@ internal fun AboutSection() {
         ui,
         AboutActions(
             onFeedback = {
-                val mail = feedbackEmail("Sumbook", name, code, fromPlay, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL)
+                val mail = feedbackEmail("Sumslip", name, code, fromPlay, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL)
                 val intent = Intent(Intent.ACTION_SENDTO, "mailto:".toUri())
                     .putExtra(Intent.EXTRA_EMAIL, arrayOf(mail.to))
                     .putExtra(Intent.EXTRA_SUBJECT, mail.subject)

@@ -23,7 +23,7 @@ class AboutContentTest {
 
     private val calls = mutableListOf<String>()
     private val on = AboutActions({ calls += "feedback" }, { calls += "guide" }, { calls += "privacy" })
-    private val ui = AboutUi("Sumbook 9.8.7 (987)", "Installed from Google Play")
+    private val ui = AboutUi("Sumslip 9.8.7 (987)", "Installed from Google Play")
 
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
 
@@ -31,7 +31,7 @@ class AboutContentTest {
     fun showsTheVersionAndWhereItWasInstalledFrom() {
         compose.setContent { AboutContent(ui, on) }
 
-        compose.onNodeWithTag("about-version").assertTextEquals("Sumbook 9.8.7 (987)")
+        compose.onNodeWithTag("about-version").assertTextEquals("Sumslip 9.8.7 (987)")
         compose.onNodeWithTag("about-source").assertTextEquals("Installed from Google Play")
     }
 

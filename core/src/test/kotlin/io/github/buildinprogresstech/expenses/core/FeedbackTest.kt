@@ -5,13 +5,13 @@ import kotlin.test.Test
 
 class FeedbackTest {
     private fun email(fromPlay: Boolean? = true, manufacturer: String = "Acme", model: String = "Widget 3") =
-        feedbackEmail("Sumbook", "0.11.0", 1100, fromPlay, "15", 35, manufacturer, model)
+        feedbackEmail("Sumslip", "0.11.0", 1100, fromPlay, "15", 35, manufacturer, model)
 
     @Test
     fun goesToSupportWithNameAndVersionInTheSubject() {
         val e = email()
         assertEquals("support@buildinprogress.ca", e.to)
-        assertEquals("Sumbook 0.11.0 feedback", e.subject)
+        assertEquals("Sumslip 0.11.0 feedback", e.subject)
     }
 
     @Test
@@ -21,7 +21,7 @@ class FeedbackTest {
 
 
             ---
-            App: Sumbook 0.11.0 (1100), from Google Play
+            App: Sumslip 0.11.0 (1100), from Google Play
             Android 15 (API 35)
             Phone: Acme Widget 3
         """.trimIndent()

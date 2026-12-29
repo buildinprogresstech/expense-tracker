@@ -5,7 +5,7 @@ permalink: /privacy
 
 # Sumslip: privacy policy
 
-Effective date: 2026-12-28
+Effective date: 2026-12-29
 
 Sumslip ("the app") is an Android app that reads receipts and keeps track of expenses. It has no server and
 no account with us. This page says what the app does with your data. The app is open source:
