@@ -3,9 +3,10 @@ package io.github.buildinprogresstech.expenses.core
 /** The page that lists the ways to support Sumslip. One URL in the app, so the options can change without a release (ADR 0023). */
 const val SUPPORT_URL = "https://buildinprogress.ca/expense-tracker/support"
 
-/** The source code and the privacy policy, linked from Settings → About. */
+/** The source code, the privacy policy and the tester guide, linked from Settings → About. */
 const val SOURCE_URL = "https://github.com/buildinprogresstech/expense-tracker"
 const val PRIVACY_URL = "https://buildinprogress.ca/expense-tracker/privacy"
+const val TESTER_GUIDE_URL = "https://buildinprogress.ca/expense-tracker/testers"
 
 /** Package names that mean Google Play was involved in an install: the Play Store, Play services and the older Play package. */
 val PLAY_PACKAGES = setOf("com.android.vending", "com.google.android.gms", "com.google.android.vending")
