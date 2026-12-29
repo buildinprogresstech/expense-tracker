@@ -37,9 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import io.github.buildinprogresstech.expenses.core.SUPPORT_URL
-import io.github.buildinprogresstech.expenses.core.ThemeMode
-import io.github.buildinprogresstech.expenses.core.showSupportLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,6 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.PRIVACY_URL
+import io.github.buildinprogresstech.expenses.core.SOURCE_URL
+import io.github.buildinprogresstech.expenses.core.SUPPORT_URL
+import io.github.buildinprogresstech.expenses.core.ThemeMode
+import io.github.buildinprogresstech.expenses.core.showSupportLink
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.CATEGORY_EMOJIS
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
@@ -111,8 +113,8 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Appearance") { ThemeEditor(app) }
-            Section("About") { About(app) }
             Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
+            Section("About") { About(app) }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -141,16 +143,13 @@ private fun ThemeEditor(app: ExpenseApp) {
     ThemeContent(mode, app::setThemeMode)
 }
 
-const val SOURCE_URL = "https://github.com/buildinprogresstech/expense-tracker"
-const val PRIVACY_URL = "https://buildinprogress.ca/expense-tracker/privacy"
-
 /**
  * The About section: version, links, and the Support row only when [showSupport] (Google Play didn't install the app, ADR 0023).
  * [onOpen] opens a web page.
  */
 @Composable
 fun AboutContent(version: String, showSupport: Boolean, onOpen: (String) -> Unit) {
-    Text("Sumslip $version", fontSize = 12.sp, color = Muted)
+    Text(if (version.isBlank()) "Sumslip" else "Sumslip $version", fontSize = 12.sp, color = Muted)
     Text("Source code on GitHub", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(SOURCE_URL) }.padding(vertical = 6.dp))
     Text("Privacy", color = Indigo, modifier = Modifier.fillMaxWidth().clickable { onOpen(PRIVACY_URL) }.padding(vertical = 6.dp))
     if (showSupport) {
@@ -164,7 +163,7 @@ fun AboutContent(version: String, showSupport: Boolean, onOpen: (String) -> Unit
 private fun About(app: ExpenseApp) {
     val uri = LocalUriHandler.current
     val version = remember { runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "" }
-    AboutContent(version, showSupportLink(app.installer)) { url ->
+    AboutContent(version, showSupportLink(app.installingPackage, app.initiatingPackage, app.originatingPackage)) { url ->
         // No browser: nothing opens (Compose turns "no app can open it" into IllegalArgumentException).
         try { uri.openUri(url) } catch (_: ActivityNotFoundException) {} catch (_: IllegalArgumentException) {}
     }

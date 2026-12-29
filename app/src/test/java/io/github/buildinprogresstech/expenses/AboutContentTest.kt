@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.buildinprogresstech.expenses.core.PRIVACY_URL
+import io.github.buildinprogresstech.expenses.core.SOURCE_URL
 import io.github.buildinprogresstech.expenses.core.SUPPORT_URL
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -49,5 +51,12 @@ class AboutContentTest {
         compose.onNodeWithText("Source code on GitHub").tap()
         compose.onNodeWithText("Privacy").tap()
         assertEquals(listOf(SOURCE_URL, PRIVACY_URL), opened)
+    }
+
+    @Test
+    fun aBlankVersionShowsJustTheName() {
+        compose.setContent { AboutContent("", false) {} }
+
+        compose.onNodeWithText("Sumslip", substring = false).assertIsDisplayed()
     }
 }
