@@ -1,12 +1,12 @@
 name: Bug report
-description: Something in Sumbook doesn't work as expected
+description: Something in Sumslip doesn't work as expected
 title: "[Bug] "
 labels: ["bug", "tester"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing Sumbook.
+        Thanks for testing Sumslip.
 
         **Issues on GitHub are public.** Never post your Gemini key. Don't attach real receipts or screenshots that show names, card numbers or addresses.
 
@@ -24,7 +24,7 @@ body:
       label: Steps to reproduce
       description: What did you tap, in order?
       placeholder: |
-        1. Open Sumbook
+        1. Open Sumslip
         2. Tap ...
     validations:
       required: true
@@ -38,7 +38,7 @@ body:
     id: version
     attributes:
       label: App version
-      description: "Find it in Android Settings → Apps → Sumbook (or Expenses) → App details, or in the Play listing under About this app."
+      description: "Find it in Android Settings → Apps → Sumslip (or Sumbook or Expenses on older versions) → App details, or in the Play listing under About this app."
       placeholder: "0.5.0"
     validations:
       required: true

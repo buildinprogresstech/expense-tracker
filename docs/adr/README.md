@@ -35,5 +35,6 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0017](0017-google-play-distribution.md) | Distributed on Google Play and GitHub; Play App Signing with the existing release key | Accepted |
 | [0018](0018-find-older-receipts-folder-grant.md) | Find older receipts asks for folder access to Pictures/Expenses and Documents/Expenses instead of using the photo picker | Accepted |
 | [0019](0019-theme-is-a-phone-setting.md) | The theme (System/Light/Dark) is a phone-only setting applied with UiModeManager | Accepted |
-| [0020](0020-app-name-sumbook.md) | The app is called Sumbook; the applicationId, receipt folders and Drive folder keep the old name | Accepted |
+| [0020](0020-app-name-sumbook.md) | The app is called Sumbook; the applicationId, receipt folders and Drive folder keep the old name | Superseded by 0022 |
 | [0021](0021-tags-upload-to-google-play-as-a-draft.md) | A release tag uploads the AAB to Google Play's Closed testing track as a draft; the owner sends it for review | Accepted |
+| [0022](0022-app-name-sumslip.md) | The app is called Sumslip; the applicationId, receipt folders and Drive folder keep the old name | Accepted |
