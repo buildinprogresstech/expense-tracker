@@ -18,3 +18,4 @@ captures/
 keystore.properties
 .env
 .envrc
+distribution/listing/out/

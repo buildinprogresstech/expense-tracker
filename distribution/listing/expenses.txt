@@ -1,0 +1,13 @@
+# Made-up expenses for the Play listing screenshots: amount|merchant|category|day of the previous month
+54.10|Green Basket Market|Groceries|12
+86.42|Fresh Fields Grocer|Groceries|05
+14.75|Birch Street Cafe|Dining|27
+48.20|Harbour Thai Kitchen|Dining|20
+32.60|Lakeside Pizza|Dining|08
+120.00|City Transit|Transport|03
+61.35|Metro Gas|Transport|15
+94.80|Northline Hydro|Utilities|10
+129.99|Bright Gadgets|Shopping|18
+42.15|Maple Hardware|Home Improvement|14
+28.00|Cinema Nova|Entertainment|21
+23.45|Wellness Pharmacy|Health|17

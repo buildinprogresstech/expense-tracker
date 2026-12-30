@@ -39,9 +39,11 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - "Find older receipts" asks for folder access (SAF trees) to Pictures/Expenses and Documents/Expenses; receipts there are listed by name, never copied, only those two folders are read or deleted, a found file's age starts at the grant, and the clean-up decides per name from the newest copy (ADR 0018; supersedes the photo-picker part of ADR 0017).
 - The theme (System/Light/Dark, default System) is a phone-only preference in SharedPreferences `ui`, applied with `UiModeManager.setApplicationNightMode`; not in `meta`, not backed up (ADR 0019).
 - The app is called Sumslip (launcher label, Play title "Sumslip: Receipt & Expense", privacy page); the applicationId, receipt folders, the Drive folder "Expenses backups" and `Theme.Expenses` keep the old name (ADR 0022, superseding 0020).
-- A `v*.*.*` tag also uploads the signed AAB to Google Play's Closed testing track (`alpha`) as a draft, in a separate `play` job after the release job, with the mapping file and `distribution/whatsnew/whatsnew-en-US` (≤500 characters, updated each release); the service account (`PLAY_SERVICE_ACCOUNT_JSON`, only in `Prod`) can only release to testing tracks, and the owner sends it for review and promotes to production by hand (ADR 0021).
+- A `v*.*.*` tag also uploads the signed AAB to Google Play's Closed testing track (`alpha`) as a draft, in a separate `play` job after the release job, with the mapping file and `distribution/whatsnew/whatsnew-en-US` (≤500 characters, updated each release); the service account (`PLAY_SERVICE_ACCOUNT_JSON`, only in `Prod`) can release only to testing tracks and edit the store listing (ADR 0026), and the owner sends it for review and promotes to production by hand (ADR 0021).
 - Donations: `.github/FUNDING.yml` and the support page; the app shows its Support link only when Google Play isn't the installing, initiating or originating package (`showSupportLink` in `core/Support.kt`; Play only), never Play Billing for now (ADR 0023).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
+- Play listing images are built on CI from made-up data by `distribution/listing/` (`play-listing.yml`, after a merge that changes screenshot references, the launcher icon or the tool) into the `play-listing` artifact; on `main` they replace the one-commit branch `listing-images` (with `SOURCE`), which the README's pictures link to; nothing is committed to `main` (ADR 0025).
+- A `v*.*.*` tag's `play-images` job uploads changed listing images from `listing-images` to Play only when the screenshot references and launcher icon match the tag, committed with `changesNotSentForReview` so the owner sends them for review with the release; fix a wrong image by fixing the flow and re-running `play-images`, never `play` (ADR 0026).
 
 ## Layout
 
@@ -143,6 +145,23 @@ adb wait-for-device   # then wait until `adb shell getprop sys.boot_completed` p
 ```
 
 "Maestro soak" (Actions tab, manual; `maestro-soak.yml`) runs the suite `repeats` × `shards` times on CI emulators and tabulates failures per flow in the job summary. Use it to check a flaky flow instead of local loops. CI never retries a failed flow: a failure is fixed in the flow or the app.
+
+## Play listing images
+
+`play-listing.yml` builds the Play listing images (five screenshots, icon, feature graphic) from made-up data on a CI
+emulator after a merge to `main` that changes the screenshot references, the launcher icon or `distribution/listing/**`.
+On `main` they replace the one-commit branch `listing-images`, which the README's pictures link to. Never edit or
+protect that branch (ADR 0025).
+
+To run it locally, on an emulator only (it refuses a real phone and wipes the app's data):
+
+```bash
+./gradlew installDebug && distribution/listing/make-listing.sh   # [apk] [out-dir]; default out dir distribution/listing/out/
+```
+
+The Maestro flows are in `distribution/listing/flows/` (outside `.maestro/`); when a label in the app changes, fix them there.
+A release tag's `play-images` job uploads changed images to Play, held for review (ADR 0026). After fixing a flow,
+merge, wait for "Play listing images" on `main`, then re-run only `play-images` on the tag's run, never `play`.
 
 ## Gemini evaluation
 

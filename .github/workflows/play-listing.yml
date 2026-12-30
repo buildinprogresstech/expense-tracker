@@ -1,0 +1,95 @@
+name: Play listing images
+# Builds the Google Play listing images from made-up data on an emulator (distribution/listing/, ADR 0025).
+# On main they also replace the one-commit branch listing-images, which README.md's pictures link to and
+# which a release tag's play-images job uploads to Play (ADR 0026).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['app/src/test/screenshots/**', 'app/src/main/res/mipmap-*/**', 'distribution/listing/**', '.github/workflows/play-listing.yml']
+  pull_request:
+    paths: ['distribution/listing/**', '.github/workflows/play-listing.yml']
+permissions:
+  contents: read
+concurrency:
+  group: play-listing-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/smoke-apk
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install pillow==11.3.0
+
+      - run: sudo apt-get update && sudo apt-get install -y fonts-liberation
+
+      - name: Screenshots on an emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          # Keep these settings the same as in ci.yml's release-smoke.
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash distribution/listing/make-listing.sh "$RUNNER_TEMP/smoke/app.apk" "$RUNNER_TEMP/listing"
+
+      - name: Icon and feature graphic
+        run: |
+          python3 -I distribution/listing/icon.py app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp "$RUNNER_TEMP/listing/icon-512.png"
+          python3 -I distribution/listing/feature.py "$RUNNER_TEMP/listing/icon-512.png" /usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf "$RUNNER_TEMP/listing/feature-1024x500.png"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: play-listing
+          path: ${{ runner.temp }}/listing/*.png
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Summary
+        run: |
+          {
+            echo 'Images in the play-listing artifact; on main they replace listing-images, and the next release tag uploads changed ones to Play, held for review.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: images
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: play-listing-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: play-listing
+          path: listing
+      - name: Replace the listing-images branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd listing
+          printf '%s\n' "${GITHUB_SHA}" > SOURCE
+          printf '%s\n' '# Play listing images' '' "Built by .github/workflows/play-listing.yml from main at ${GITHUB_SHA} (ADR 0025)." 'This branch is replaced on every run; do not edit it.' > README.md
+          git init -q -b listing-images
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -qm "Play listing images from ${GITHUB_SHA}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:listing-images
+          echo "listing-images replaced (built from ${GITHUB_SHA})." >> "$GITHUB_STEP_SUMMARY"
