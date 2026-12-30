@@ -74,7 +74,6 @@ import io.github.buildinprogresstech.expenses.core.MAX_CATEGORY_HINT_LENGTH
 import io.github.buildinprogresstech.expenses.core.emojiFor
 import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.Tax
-import io.github.buildinprogresstech.expenses.core.budgetText
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.fxRateLine
 import io.github.buildinprogresstech.expenses.core.GeminiFailure
@@ -90,9 +89,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** All settings on one screen: Gemini key, tax region, currency, categories, and budgets. */
+/** All settings on one screen: Gemini key, tax region, currency, categories, and a link to the budget plan. */
 @Composable
-fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
+fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit, onBudgetPlan: () -> Unit = {}) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
@@ -109,7 +108,10 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
             Section("Currency") { CurrencyEditor(app) }
             Section("Exchange rates") { FxEditor(app) }
             Section("Categories") { CategoryEditor(app) }
-            Section("Budgets") { BudgetEditor(app) }
+            Section("Budgets") {
+                Text("Income, groups and amounts per category.", fontSize = 12.sp, color = Muted)
+                OutlinedButton(onClick = onBudgetPlan) { Text("Open budget plan") }
+            }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Appearance") { ThemeEditor(app) }
@@ -816,67 +818,6 @@ fun EmojiPickerSheet(selected: String, name: String, onPick: (String) -> Unit, o
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { EmojiGrid(selected, name, onPick) }
     }
-}
-
-/** What the budgets section shows: the list's categories, the saved budgets, and the last save's outcome. */
-data class BudgetsState(
-    val categories: List<String>,
-    val budgets: Map<String, Double>,
-    val currency: String,
-    val status: String? = null,
-    val busy: Boolean = false,
-    /** Counts successful saves: typed text starts over after each one. */
-    val saves: Int = 0,
-)
-
-/** Monthly budgets per category. A save refused for any field changes nothing and lists the reasons. */
-@Composable
-fun BudgetEditor(app: ExpenseApp) {
-    val scope = rememberCoroutineScope()
-    val data by app.data.collectAsStateWithLifecycle()
-    val settings by app.settings.collectAsStateWithLifecycle()
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var saves by remember { mutableIntStateOf(0) }
-    BudgetsContent(BudgetsState(data.categories, data.budgets, settings.currency, status, busy, saves)) { typed ->
-        busy = true
-        scope.launch {
-            val result = runCatching { app.saveBudgets(typed) }
-            result.exceptionOrNull()?.let { if (it is kotlin.coroutines.cancellation.CancellationException) throw it }
-            status = result.fold({ saves++; "✓ Saved" }, { "⚠ ${it.message}" })
-            busy = false
-        }
-    }
-}
-
-/** The budgets section without the app behind it, so it can be previewed. [onSave] gets the fields that changed. */
-@Composable
-fun BudgetsContent(state: BudgetsState, onSave: (Map<String, String>) -> Unit) {
-    fun saved(c: String) = budgetText(state.budgets.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value, state.currency)
-    // Only changed fields are kept; they start over after a successful save.
-    var typed by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
-    val changed = typed.filterKeys { it in state.categories }
-    val total = state.categories.sumOf { c -> state.budgets.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value ?: 0.0 }
-
-    Text("Monthly, in ${state.currency}. Leave blank for no budget.", fontSize = 12.sp, color = Muted)
-    state.categories.forEach { c ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
-            OutlinedTextField(
-                changed[c] ?: saved(c),
-                { text -> typed = if (text == saved(c)) typed - c else typed + (c to text) },
-                placeholder = { Text("No budget") }, singleLine = true,
-                modifier = Modifier.width(140.dp).testTag("budget-$c"),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-        }
-    }
-    Text("Total: ${total.money()} a month", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    Button(
-        enabled = changed.isNotEmpty() && !state.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-        onClick = { onSave(changed) },
-    ) { Text("Save budgets") }
-    Status(state.status)
 }
 
 private val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm").withZone(ZoneId.systemDefault())

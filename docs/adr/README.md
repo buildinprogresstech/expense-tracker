@@ -27,7 +27,7 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0009](0009-split-receipt-rows.md) | Split receipts are extra rows with id `<fileId>~<category slug>` | Accepted |
 | [0010](0010-category-rules.md) | Category rules | Accepted |
 | [0011](0011-n8n-history-imported-once.md) | The old n8n history was imported once; receipt files from that time were not kept | Accepted |
-| [0012](0012-monthly-budgets-per-category.md) | Monthly budgets: one amount per category, edited in Settings | Accepted |
+| [0012](0012-monthly-budgets-per-category.md) | Monthly budgets: one amount per category, edited in Settings | Superseded by 0024 |
 | [0013](0013-pr-only-main-and-release-environment.md) | `main` changes only through PRs with CI green; release signing secrets only in the `Prod` environment | Accepted |
 | [0014](0014-gemini-model-and-usage.md) | The Gemini model is a setting; this phone's usage is counted and a daily limit pauses reading | Accepted |
 | [0015](0015-category-emoji-and-gemini-hint.md) | A category has an emoji from a curated list and an optional hint for Gemini, both backed up | Accepted |
@@ -39,3 +39,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0021](0021-tags-upload-to-google-play-as-a-draft.md) | A release tag uploads the AAB to Google Play's Closed testing track as a draft; the owner sends it for review | Accepted |
 | [0022](0022-app-name-sumslip.md) | The app is called Sumslip; the applicationId, receipt folders and Drive folder keep the old name | Accepted |
 | [0023](0023-donations-outside-google-play.md) | Donations are offered outside Google Play only: a support page, and an in-app link hidden when Play installed the app | Accepted |
+| [0024](0024-budget-plan-groups-income-yearly.md) | Budget plan: groups, monthly income, monthly or yearly amounts | Accepted |

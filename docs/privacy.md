@@ -5,7 +5,7 @@ permalink: /privacy
 
 # Sumslip: privacy policy
 
-Effective date: 2026-12-28
+Effective date: 2026-12-30
 
 Sumslip ("the app") is an Android app that reads receipts and keeps track of expenses. It has no server and
 no account with us. This page says what the app does with your data. The app is open source:
@@ -13,7 +13,7 @@ no account with us. This page says what the app does with your data. The app is 
 
 ## What stays on your phone
 
-Your expenses, categories, budgets, settings and the line items of your receipts are stored in a database on your
+Your expenses, categories, budgets, your monthly income if you enter it, settings and the line items of your receipts are stored in a database on your
 phone. We never receive them. Your Gemini API key is stored encrypted with an Android Keystore key, is never backed up,
 and is only sent to Google (see below).
 
@@ -29,7 +29,7 @@ The app contacts these services directly from your phone. We run none of them an
   for the Gemini API (<https://ai.google.dev/gemini-api/terms>). The cost and quota are those of your key.
 - **Google Drive**: if you turn on backups and sign in, the app saves a daily backup file in your own Google Drive,
   using the `drive.file` permission (the app can only see files it created). The backup holds your expenses,
-  categories, budgets and settings. It never holds receipt files or your Gemini key. You can delete the backups from
+  categories, budgets, your monthly income if you entered it, and settings. It never holds receipt files or your Gemini key. You can delete the backups from
   your Drive at any time, and disconnect in Settings → Backups.
 - **frankfurter.dev**: for foreign-currency receipts the app asks for an exchange rate. The request contains only
   currency codes and a date.

@@ -9,6 +9,12 @@ import io.github.buildinprogresstech.expenses.core.GeminiModelInfo
 import io.github.buildinprogresstech.expenses.core.UsageRow
 import io.github.buildinprogresstech.expenses.core.summarizeUsage
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
+import io.github.buildinprogresstech.expenses.core.BudgetPlan
+import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
+import io.github.buildinprogresstech.expenses.core.categoryGroups
+import io.github.buildinprogresstech.expenses.core.missingStarters
+import io.github.buildinprogresstech.expenses.core.groupTotals as coreGroupTotals
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -53,8 +59,31 @@ object SampleData {
     val spend: List<CategorySpend> = monthSpend(data, month, "CAD")
 
     val categories = listOf("Groceries", "Dining", "Transport", "Home Improvement", "Shopping", "Other")
-    val budgetsState = BudgetsState(categories, data.budgets, "CAD")
-    val budgetsRefused = budgetsState.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+
+    private val planCategories = categories + "Insurance"
+    val budgetPlan = BudgetPlanState(
+        categories = planCategories,
+        groups = DEFAULT_BUDGET_GROUPS,
+        categoryGroups = categoryGroups(planCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
+        plans = mapOf(
+            "Groceries" to BudgetPlan(400.0),
+            "Dining" to BudgetPlan(100.0),
+            "Transport" to BudgetPlan(80.0),
+            "Home Improvement" to BudgetPlan(150.0),
+            "Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY),
+        ),
+        income = 5200.0,
+        currency = "CAD",
+        starters = missingStarters(planCategories),
+    )
+    val budgetPlanBelowTarget = budgetPlan.copy(income = 950.0)
+    val budgetPlanRefused = budgetPlan.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+    val groupTotals = coreGroupTotals(
+        data.groups,
+        categoryGroups(planCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
+        spend.associate { it.category to it.spent },
+        data.budgets,
+    )
 
     val categoryEditor = CategoryEditorState(
         categories = listOf("Groceries", "Dining", "Baby", "Home Improvement", "Other"),

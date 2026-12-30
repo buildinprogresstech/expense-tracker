@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.spendTotal
+import io.github.buildinprogresstech.expenses.core.groupTotals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +106,7 @@ fun DashboardScreen(
     onOpenExpense: (Expense) -> Unit,
     onSettings: () -> Unit,
     onReceipts: () -> Unit,
+    onBudgetPlan: () -> Unit = {},
 ) {
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
@@ -183,11 +185,14 @@ fun DashboardScreen(
                 }
             }
 
-            item { SummaryCard(ym, total, budget, prevTotal, monthExpenses.size) }
+            item { SummaryCard(ym, total, budget, prevTotal, monthExpenses.size, income = data.income) }
 
             if (waiting > 0) item { WaitingNote(waiting, onSettings) }
 
             item {
+                val budgetGroups = remember(data, spend) {
+                    groupTotals(data.groups, data.categoryGroups, spend.associate { it.category to it.spent }, data.budgets)
+                }
                 SectionCard("By category", action = {
                     SingleChoiceSegmentedButtonRow {
                         SegmentedButton(selected = !pie, onClick = { pie = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Budget", fontSize = 12.sp) }
@@ -195,8 +200,10 @@ fun DashboardScreen(
                     }
                 }) {
                     if (pie) CategoryPie(spend) { onOpenList(ym, it) } else {
-                        BudgetBars(spend) { onOpenList(ym, it) }
-                        TextButton(onClick = onSettings) { Text(if (data.budgets.isEmpty()) "Set budgets" else "Edit budgets", fontSize = 13.sp) }
+                        GroupedBudgetBars(budgetGroups, spend) { onOpenList(ym, it) }
+                        TextButton(onClick = onBudgetPlan) {
+                            Text(if (data.budgets.isEmpty() && data.income == null) "Set up budget plan" else "Edit budget plan", fontSize = 13.sp)
+                        }
                     }
                 }
             }
@@ -224,7 +231,7 @@ fun DashboardScreen(
 }
 
 @Composable
-internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal: Double, count: Int) {
+internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal: Double, count: Int, income: Double? = null) {
     val isNow = ym == YearMonth.now()
     val on = MaterialTheme.colorScheme.onPrimary
     val dark = LocalExpenseDark.current
@@ -256,6 +263,14 @@ internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal
                     "${(pct * 100).toInt()}% of ${budget.money()} budget · " +
                         (if (left >= 0) "${left.money()} left" else "${(-left).money()} over") +
                         (if (isNow) " · $daysLeft day" + (if (daysLeft == 1) "" else "s") + " to go" else ""),
+                    color = on, fontSize = 13.sp,
+                )
+            }
+            if (income != null && income > 0) {
+                val left = income - total
+                Text(
+                    if (left >= 0) "Income ${income.money()} · ${left.money()} left (${kotlin.math.round(left / income * 100).toInt()}%)"
+                    else "Income ${income.money()} · ${(-left).money()} over income",
                     color = on, fontSize = 13.sp,
                 )
             }

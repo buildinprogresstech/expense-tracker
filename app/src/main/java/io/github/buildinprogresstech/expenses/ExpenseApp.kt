@@ -15,6 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
+import io.github.buildinprogresstech.expenses.core.GroupEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.ThemeMode
 import io.github.buildinprogresstech.expenses.core.themeModeFrom
@@ -284,6 +286,19 @@ class ExpenseApp : Application(), Configuration.Provider {
 
     /** Saves typed budgets (category -> text, changed fields only); throws with the reasons they were refused. */
     suspend fun saveBudgets(typed: Map<String, String>) = withContext(Dispatchers.IO) { expenses.saveBudgets(typed) }
+
+    suspend fun editGroups(edit: GroupEdit) =
+        withContext(Dispatchers.IO) { expenses.editGroups(edit) }
+
+    suspend fun setCategoryGroup(category: String, group: String) =
+        withContext(Dispatchers.IO) { expenses.setCategoryGroup(category, group) }
+
+    suspend fun saveBudgetPlans(typed: Map<String, String>, periods: Map<String, BudgetPeriod>) =
+        withContext(Dispatchers.IO) { expenses.saveBudgetPlans(typed, periods) }
+
+    suspend fun saveIncome(text: String) = withContext(Dispatchers.IO) { expenses.saveIncome(text) }
+
+    suspend fun addHouseholdCategories(picked: List<String>) = withContext(Dispatchers.IO) { expenses.addHouseholdCategories(picked) }
 
     /** Ends first-run setup and starts reading any receipts already waiting. */
     suspend fun finishSetup() {

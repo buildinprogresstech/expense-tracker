@@ -10,7 +10,14 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.Backup
+import io.github.buildinprogresstech.expenses.core.BackupBudget
 import io.github.buildinprogresstech.expenses.core.BackupExpense
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
+import io.github.buildinprogresstech.expenses.core.BudgetPlan
+import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
+import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.META_INCOME
+import io.github.buildinprogresstech.expenses.core.categoryGroups as coreCategoryGroups
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.SplitItem
@@ -183,11 +190,13 @@ class BackupTest {
         newPhone.storeReadItems("app-9", listOf(SplitItem("Thing", 1.0, Tax.NONE, "Other")), null, null, null)
         newPhone.saveSettings(AppSettings(currency = "EUR"))
         newPhone.setKept(listOf("app-9"), keep = true)
+        newPhone.saveIncome("999")
         newPhone.restore(b)
         assertEquals(setOf("app-1", "drive-1"), newPhone.kept())
         assertNull(newPhone.expense("app-9"))
         assertNull(newPhone.receiptItems("app-9"))
         assertEquals("CAD", newPhone.settings().currency)
+        assertNull(newPhone.data.first().income)
     }
 
     @Test
@@ -208,9 +217,70 @@ class BackupTest {
         assertEquals(Backup(createdAt = now.toString()), b)
         val other = newRepo()
         fill(other)
+        fillPlan(other)
         other.restore(b)
         assertEquals(b, other.snapshot(now))
         assertFalse(other.isSetUp())
+        assertEquals(DEFAULT_BUDGET_GROUPS, other.data.first().groups)
+        assertNull(other.data.first().income)
+        assertTrue(other.data.first().budgetPlans.values.all { it.period == BudgetPeriod.MONTHLY })
+    }
+
+    // --- budget plan in backups (v4) ---
+
+    private suspend fun fillPlan(repo: ExpenseRepo) {
+        if ("Pets" !in repo.categoryList()) repo.editCategories(CategoryEdit.Add("Pets"))
+        repo.editGroups(GroupEdit.Add("Fun"))
+        repo.editGroups(GroupEdit.Rename("Wants", "Extras"))
+        repo.setCategoryGroup("Dining", "Fun")
+        repo.saveBudgetPlans(mapOf("Pets" to "2400"), mapOf("Pets" to BudgetPeriod.YEARLY))
+        repo.saveIncome("5,200")
+    }
+
+    @Test
+    fun budgetPlanSurvivesARestore() = runTest {
+        fill(phone)
+        fillPlan(phone)
+        val b = phone.snapshot(now)
+        assertEquals(4, b.version)
+        assertEquals("yearly", b.budgets.single { it.category == "Pets" }.period)
+        assertTrue(b.categoryGroups.isNotEmpty())
+        assertTrue(b.categoryGroups.none { it.group.isEmpty() })
+        assertEquals("5200.0", b.meta[META_INCOME])
+
+        val newPhone = newRepo()
+        newPhone.restore(decodeBackup(encodeBackup(b)).getOrThrow())
+        assertEquals(b, newPhone.snapshot(now))
+        assertEquals(phone.data.first(), newPhone.data.first())
+
+        val d = newPhone.data.first()
+        assertEquals(listOf("Needs", "Extras", "Savings", "Fun"), d.groups)
+        assertEquals("Fun", d.categoryGroups.getValue("Dining"))
+        assertEquals(BudgetPlan(2400.0, BudgetPeriod.YEARLY), d.budgetPlans.getValue("Pets"))
+        assertEquals(200.0, d.budgets.getValue("Pets"), 0.0)
+        assertEquals(5200.0, d.income)
+    }
+
+    @Test
+    fun aVersion3BackupGivesDefaultGroupsAndMonthlyBudgets() = runTest {
+        fill(phone)
+        fillPlan(phone)
+        val v3 = Backup(
+            version = 3,
+            createdAt = "2026-12-04T03:15:00Z",
+            budgets = listOf(BackupBudget("Groceries", 400.0)),
+            categories = listOf("Groceries", "Dining", "Other"),
+        )
+        phone.restore(decodeBackup(encodeBackup(v3)).getOrThrow())
+        val d = phone.data.first()
+        assertEquals(DEFAULT_BUDGET_GROUPS, d.groups)
+        assertEquals(BudgetPlan(400.0, BudgetPeriod.MONTHLY), d.budgetPlans.getValue("Groceries"))
+        assertTrue(d.budgetPlans.values.all { it.period == BudgetPeriod.MONTHLY })
+        assertEquals(coreCategoryGroups(d.categories, emptyMap(), DEFAULT_BUDGET_GROUPS), d.categoryGroups)
+        assertNull(d.income)
+        val snap = phone.snapshot(now)
+        assertTrue(snap.budgetGroups.isEmpty())
+        assertTrue(snap.categoryGroups.isEmpty())
     }
 
     // --- the runner and the Drive folder ---

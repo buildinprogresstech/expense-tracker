@@ -52,7 +52,7 @@ You don't need any key for this. It is enough on its own.
 1. Open Sumslip. Skip the Gemini key (the app says "You can also add it later in Settings").
 2. Pick your tax region, currency and categories.
 3. Add an expense by hand.
-4. Set a budget in **Settings → Budgets**.
+4. Set your income and budgets on **Budget plan** (dashboard → Edit budget plan, or Settings → Budgets).
 5. Try the dark theme in **Settings → Appearance**.
 
 Then open the app a few times a week for the 14 days.

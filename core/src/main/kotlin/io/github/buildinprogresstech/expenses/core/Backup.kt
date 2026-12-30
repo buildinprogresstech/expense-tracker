@@ -37,6 +37,10 @@ data class Backup(
     val meta: Map<String, String> = emptyMap(),
     /** Receipt photos the user chose to keep from the clean-up, by [receiptStem]. The photos themselves aren't here. */
     val keptReceipts: List<String> = emptyList(),
+    /** Budget groups in order; empty means the default groups. Missing before version 4. */
+    val budgetGroups: List<String> = emptyList(),
+    /** Budget group per category, only for non-empty assignments. Missing before version 4. */
+    val categoryGroups: List<BackupCategoryGroup> = emptyList(),
 )
 
 @Serializable
@@ -76,7 +80,12 @@ data class BackupExpense(
 data class BackupCategoryStyle(val name: String, val emoji: String = "", val hint: String = "")
 
 @Serializable
-data class BackupBudget(val category: String, val amount: Double)
+data class BackupCategoryGroup(val name: String, val group: String)
+
+@Serializable
+data class BackupBudget(val category: String, val amount: Double, val period: String = "monthly") {
+    fun plan(): BudgetPlan = BudgetPlan(amount, BudgetPeriod.of(period) ?: BudgetPeriod.MONTHLY)
+}
 
 /** A receipt whose line items were read: its printed totals and the items as the user left them. */
 @Serializable
@@ -111,8 +120,11 @@ const val BACKUP_FORMAT = "expense-tracker-backup"
  * dropping the amounts a user typed from a card statement.
  * 3: categories can carry an emoji and a hint for Gemini ([BackupCategoryStyle]). Older backups restore with the
  * default emojis; an app that only knows version 2 refuses a version 3 file instead of dropping the typed hints.
+ * 4: budget groups, each category's group, and a budget's period (monthly or yearly). Older backups restore with the
+ * default groups and every budget monthly; an app that only knows version 3 refuses a version 4 file instead of
+ * reading a yearly amount as monthly.
  */
-const val BACKUP_VERSION = 3
+const val BACKUP_VERSION = 4
 
 /** How many backups are kept in the user's Drive; older ones are deleted after a new one is uploaded. */
 const val BACKUPS_KEPT = 7
@@ -185,6 +197,10 @@ fun checkBackup(b: Backup): List<String> {
     dup("budgets", b.budgets.map { it.category })
     dup("categories", b.categories.map { it.lowercase() })
     dup("category styles", b.categoryStyles.map { it.name.lowercase() })
+    dup("budget groups", b.budgetGroups.map { it.clean().lowercase() })
+    dup("category groups", b.categoryGroups.map { it.name.lowercase() })
+    if (b.budgets.any { BudgetPeriod.of(it.period) == null }) errors += "a budget has an unknown period"
+    if (b.budgetGroups.any { it.clean().isEmpty() || it.clean().length > MAX_BUDGET_GROUP_LENGTH }) errors += "a budget group has no valid name"
     dup("receipts", b.receipts.map { it.fileId })
     dup("kept receipts", b.keptReceipts)
     if (b.budgets.any { !it.amount.isFinite() }) errors += "a budget has no valid amount"
@@ -204,6 +220,23 @@ fun Backup.restorableStyles(): Map<String, CategoryStyle> {
         val emoji = s.emoji.takeIf { it in CATEGORY_EMOJIS } ?: ""
         val hint = s.hint.trim().takeIf { categoryStyleProblem("", it) == null } ?: ""
         if (emoji.isEmpty() && hint.isEmpty()) null else name to CategoryStyle(emoji, hint)
+    }.toMap()
+}
+
+/** The budget groups a restore writes; empty means the app keeps using its default groups. Never capped at 8. */
+fun Backup.restorableGroups(): List<String> = budgetGroups
+    .map { it.clean() }
+    .filter { it.isNotEmpty() && it.length <= MAX_BUDGET_GROUP_LENGTH }
+    .distinctBy { it.lowercase() }
+
+/** Category -> group assignments a restore writes, using listed spellings and dropping unlisted or unknown pairs. */
+fun Backup.restorableCategoryGroups(): Map<String, String> {
+    val spelling = categories.associateBy { it.lowercase() }
+    val groups = restorableGroups().ifEmpty { DEFAULT_BUDGET_GROUPS }
+    return categoryGroups.mapNotNull { cg ->
+        val name = spelling[cg.name.lowercase()] ?: return@mapNotNull null
+        val g = groups.firstOrNull { it.equals(cg.group.clean(), ignoreCase = true) } ?: return@mapNotNull null
+        name to g
     }.toMap()
 }
 

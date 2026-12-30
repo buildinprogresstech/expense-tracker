@@ -1,6 +1,6 @@
 # 0012. Monthly budgets per category
 
-- Status: Accepted
+- Status: Superseded by 0024
 - Date: 2026-12-05
 
 ## Context
