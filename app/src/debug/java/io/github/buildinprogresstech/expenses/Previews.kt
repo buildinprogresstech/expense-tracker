@@ -53,8 +53,10 @@ object Gallery {
         "gemini-key-refused" to { Column { GeminiKeyContent(SampleData.keyRefused, GeminiKeyActions()) } },
         "theme-picker" to { Column { ThemeContent(ThemeMode.SYSTEM) {} } },
         "theme-picker-dark" to { Dark { Column { ThemeContent(ThemeMode.DARK) {} } } },
-        "about" to { Column { AboutContent("1.2.3", true) {} } },
-        "about-play" to { Column { AboutContent("1.2.3", false) {} } },
+        "about" to { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from GitHub or another source", true), AboutActions()) } },
+        "about-play" to { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from Google Play", false), AboutActions()) } },
+        "about-no-email" to { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from Google Play", false, "No email app found. Write to support@buildinprogress.ca"), AboutActions()) } },
+        "about-dark" to { Dark { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from GitHub or another source", true), AboutActions()) } } },
         "summary-dark" to { Dark { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) } },
         "budgets-dark" to { Dark { BudgetBars(SampleData.spend) {} } },
         "budget-plan" to { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlan, BudgetPlanActions()) } },
@@ -100,6 +102,8 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Theme picker", showBackground = true) @Composable fun ThemePickerPreview() = Framed(Gallery.items.first { it.first == "theme-picker" }.second)
 @Preview(name = "About", showBackground = true) @Composable fun AboutPreview() = Framed(Gallery.items.first { it.first == "about" }.second)
 @Preview(name = "About: Google Play", showBackground = true) @Composable fun AboutPlayPreview() = Framed(Gallery.items.first { it.first == "about-play" }.second)
+@Preview(name = "About: no email app", showBackground = true) @Composable fun AboutNoEmailPreview() = Framed(Gallery.items.first { it.first == "about-no-email" }.second)
+@Preview(name = "About: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun AboutDarkPreview() = Framed(Gallery.items.first { it.first == "about-dark" }.second)
 @Preview(name = "Summary: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun SummaryDarkPreview() = Framed(Gallery.items.first { it.first == "summary-dark" }.second)
 @Preview(name = "Budget plan", showBackground = true) @Composable fun BudgetPlanPreview() = Framed(Gallery.items.first { it.first == "budget-plan" }.second)
 @Preview(name = "Budget plan: below target", showBackground = true) @Composable fun BudgetPlanBelowTargetPreview() = Framed(Gallery.items.first { it.first == "budget-plan-below-target" }.second)
