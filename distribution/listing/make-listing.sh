@@ -19,6 +19,11 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$out"
+adb shell settings put global hide_error_dialogs 1
+# Wait until a freshly booted emulator is idle before installing (as .github/scripts/maestro-repeat.sh does).
+if ! timeout 120 adb shell am wait-for-broadcast-idle; then
+  for _ in $(seq 60); do timeout 10 adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+fi
 if [ -n "$apk" ]; then adb install -r "$apk"; fi
 
 adb shell wm size 1080x2100
