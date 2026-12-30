@@ -26,6 +26,14 @@ class ExpenseApp : Application(), Configuration.Provider {
     /** WorkManager starts on first use with its defaults (also in tests, where the automatic start isn't there). */
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 
+    /** Who installed the app (Google Play is `com.android.vending`); all null when unknown (ADR 0023). */
+    private val installSource by lazy {
+        runCatching { packageManager.getInstallSourceInfo(packageName) }.getOrNull()
+    }
+    val installingPackage: String? get() = installSource?.installingPackageName
+    val initiatingPackage: String? get() = installSource?.initiatingPackageName
+    val originatingPackage: String? get() = installSource?.originatingPackageName
+
     lateinit var queue: ReceiptQueue; private set
     lateinit var expenses: ExpenseRepo; private set
     lateinit var scans: ScanLog; private set

@@ -94,6 +94,10 @@ brings their own key.
 Contributors and AI agents: see [AGENTS.md](AGENTS.md). Design decisions: [docs/adr](docs/adr/).
 Questions or problems: open an issue or write to support@buildinprogress.ca.
 
+## Support
+
+Sumslip is free and has no ads. If it helps you, you can [support its development](https://buildinprogress.ca/expense-tracker/support).
+
 ## License
 
 GPL-3.0, see [LICENSE](LICENSE).
