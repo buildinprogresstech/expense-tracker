@@ -18,17 +18,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** The Budgets section of Settings, driven through the real screen. All data is made up. */
+/** The Budget plan page driven through the real app. All data is made up. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36])
-class BudgetEditorTest {
+class BudgetPlanScreenTest {
     @get:Rule val compose = createComposeRule()
 
     private fun app(): ExpenseApp = ApplicationProvider.getApplicationContext<ExpenseApp>().also { runBlocking { it.finishSetup() } }
 
-    private fun budgets(app: ExpenseApp) = runBlocking { app.expenses.data.first().budgets }
+    private fun data(app: ExpenseApp) = runBlocking { app.expenses.data.first() }
 
-    /** The work runs on real IO threads, so wait in real time, letting the screen redraw between looks. */
     private fun eventually(check: () -> Unit) {
         val end = System.currentTimeMillis() + 10_000
         while (true) {
@@ -44,7 +43,7 @@ class BudgetEditorTest {
     @Test
     fun anAmountIsTypedAndSaved() {
         val app = app()
-        compose.setContent { BudgetEditor(app) }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
 
         compose.onNodeWithText("Save budgets").assertIsNotEnabled()
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
@@ -52,7 +51,7 @@ class BudgetEditorTest {
         save()
 
         eventually { compose.onNodeWithText("✓ Saved").assertExists() }
-        assertEquals(mapOf("Groceries" to 400.0), budgets(app))
+        assertEquals(mapOf("Groceries" to 400.0), data(app).budgets)
         eventually { compose.onNodeWithText("Save budgets").assertIsNotEnabled() }
         compose.onNodeWithText("Total: $400.00 a month").assertExists()
     }
@@ -60,13 +59,27 @@ class BudgetEditorTest {
     @Test
     fun aRefusedAmountShowsTheReasonAndSavesNothing() {
         val app = app()
-        compose.setContent { BudgetEditor(app) }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
 
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
         compose.onNodeWithTag("budget-Dining").performTextInput("abc")
         save()
 
         eventually { compose.onNodeWithText("⚠ Dining: not a number").assertExists() }
-        assertEquals(emptyMap<String, Double>(), budgets(app))
+        assertEquals(emptyMap<String, Double>(), data(app).budgets)
+    }
+
+    @Test
+    fun incomeIsSaved() {
+        val app = app()
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+
+        compose.onNodeWithTag("income").performTextInput("5200")
+        compose.onNodeWithText("Save income").assertIsEnabled()
+        compose.onNodeWithText("Save income").performSemanticsAction(SemanticsActions.OnClick)
+
+        eventually { compose.onNodeWithText("✓ Saved").assertExists() }
+        assertEquals(5200.0, data(app).income)
+        eventually { compose.onNodeWithText("Income $5,200.00").assertExists() }
     }
 }

@@ -86,4 +86,58 @@ class BudgetsTest {
         val kept = budgetsAfterCategoryEdit(listOf("Groceries", "Other"), mapOf("Groceries" to 300.0, "dining" to 100.0, "OTHER" to 5.0))
         assertEquals(mapOf("Groceries" to 300.0, "OTHER" to 5.0), kept)
     }
+
+    private fun editPlans(
+        current: Map<String, BudgetPlan>,
+        typed: Map<String, String>,
+        periods: Map<String, BudgetPeriod> = emptyMap(),
+    ) = editBudgetPlans(cats + "Insurance", current, typed, periods, "CAD")
+
+    @Test
+    fun `a yearly amount is stored as typed with YEARLY`() {
+        val r = editPlans(emptyMap(), mapOf("Insurance" to "2400"), mapOf("Insurance" to BudgetPeriod.YEARLY)).getOrThrow()
+        assertEquals(mapOf("Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY)), r)
+        assertEquals(200.0, r.getValue("Insurance").monthly)
+    }
+
+    @Test
+    fun `a period-only change keeps the amount and a typed amount keeps the period`() {
+        val current = mapOf("Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY), "Groceries" to BudgetPlan(300.0))
+        val switched = editPlans(current, emptyMap(), mapOf("Insurance" to BudgetPeriod.MONTHLY)).getOrThrow()
+        assertEquals(BudgetPlan(2400.0, BudgetPeriod.MONTHLY), switched.getValue("Insurance"))
+        assertEquals(BudgetPlan(300.0), switched.getValue("Groceries"))
+
+        val retyped = editPlans(current, mapOf("Insurance" to "1200")).getOrThrow()
+        assertEquals(BudgetPlan(1200.0, BudgetPeriod.YEARLY), retyped.getValue("Insurance"))
+    }
+
+    @Test
+    fun `a period-only change on a category without a budget stores nothing`() {
+        val r = editPlans(emptyMap(), emptyMap(), mapOf("Insurance" to BudgetPeriod.YEARLY, "Dining" to BudgetPeriod.YEARLY)).getOrThrow()
+        assertEquals(emptyMap(), r)
+    }
+
+    @Test
+    fun `blank or zero removes even with a period`() {
+        val current = mapOf("Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY), "Groceries" to BudgetPlan(300.0))
+        val r = editPlans(current, mapOf("Insurance" to "  ", "Groceries" to "0"), mapOf("Insurance" to BudgetPeriod.MONTHLY)).getOrThrow()
+        assertEquals(emptyMap(), r)
+    }
+
+    @Test
+    fun `refused fields list every reason and return failure`() {
+        val e = editPlans(
+            mapOf("Groceries" to BudgetPlan(300.0)),
+            mapOf("Groceries" to "400", "Dining" to "abc", "Other" to "-1"),
+            mapOf("Travel" to BudgetPeriod.YEARLY),
+        ).exceptionOrNull()!!
+        assertEquals(setOf("Dining: not a number", "Other: can't be negative", "Travel: not a category"), e.message!!.lines().toSet())
+        assertEquals(3, e.message!!.lines().size)
+    }
+
+    @Test
+    fun `a period change on a non-listed category is refused`() {
+        val e = editPlans(emptyMap(), emptyMap(), mapOf("Travel" to BudgetPeriod.MONTHLY)).exceptionOrNull()!!
+        assertEquals("Travel: not a category", e.message)
+    }
 }

@@ -30,13 +30,27 @@ import io.github.buildinprogresstech.expenses.core.quotaDay
 import io.github.buildinprogresstech.expenses.core.usageCutoff
 import io.github.buildinprogresstech.expenses.core.decideSave
 import io.github.buildinprogresstech.expenses.core.budgetsAfterCategoryEdit
-import io.github.buildinprogresstech.expenses.core.editBudgets
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
+import io.github.buildinprogresstech.expenses.core.BudgetPlan
+import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
+import io.github.buildinprogresstech.expenses.core.META_INCOME
+import io.github.buildinprogresstech.expenses.core.incomeFromMeta
+import io.github.buildinprogresstech.expenses.core.categoryGroups as coreCategoryGroups
+import io.github.buildinprogresstech.expenses.core.assignmentsAfterGroupEdit
+import io.github.buildinprogresstech.expenses.core.editBudgetPlans
+import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.editGroups as coreEditGroups
+import io.github.buildinprogresstech.expenses.core.planStarters
+import io.github.buildinprogresstech.expenses.core.parseIncome
 import io.github.buildinprogresstech.expenses.core.editCategories
 import io.github.buildinprogresstech.expenses.core.BackupCategoryStyle
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.categoryHints
 import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.restorableStyles
+import io.github.buildinprogresstech.expenses.core.restorableGroups
+import io.github.buildinprogresstech.expenses.core.restorableCategoryGroups
+import io.github.buildinprogresstech.expenses.core.BackupCategoryGroup
 import io.github.buildinprogresstech.expenses.core.styleCategory as coreStyleCategory
 import io.github.buildinprogresstech.expenses.core.normalized
 import io.github.buildinprogresstech.expenses.core.settingsFromMeta
@@ -105,10 +119,16 @@ data class Expense(
 
 data class ExpenseData(
     val expenses: List<Expense> = emptyList(),
+    /** Monthly equivalents of [budgetPlans], for totals and charts. */
     val budgets: Map<String, Double> = emptyMap(),
     val categories: List<String> = DEFAULT_CATEGORIES,
     /** What the user set per category (emoji, Gemini hint), keyed by lower-case name; only categories with a style. */
     val categoryStyles: Map<String, CategoryStyle> = emptyMap(),
+    val budgetPlans: Map<String, BudgetPlan> = emptyMap(),
+    val groups: List<String> = DEFAULT_BUDGET_GROUPS,
+    /** Every listed category's resolved budget group, in category order. */
+    val categoryGroups: Map<String, String> = coreCategoryGroups(DEFAULT_CATEGORIES, emptyMap(), DEFAULT_BUDGET_GROUPS),
+    val income: Double? = null,
 )
 
 val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
@@ -124,15 +144,27 @@ private const val FX_RETRY_DAYS = 7L
 class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDate = { LocalDate.now() }) {
     private val dao = db.dao()
 
-    val data: Flow<ExpenseData> = combine(dao.observeExpenses(), dao.observeBudgets(), dao.observeCategories()) { rows, budgets, cats ->
+    val data: Flow<ExpenseData> = combine(
+        dao.observeExpenses(), dao.observeBudgets(), dao.observeCategories(), dao.observeBudgetGroups(), dao.observeMeta(),
+    ) { rows, budgetRows, cats, groupRows, metaRows ->
         val categories = cats.map { it.name }.ifEmpty { DEFAULT_CATEGORIES }
+        val groups = groupRows.map { it.name }.ifEmpty { DEFAULT_BUDGET_GROUPS }
+        // Budgets of categories not on the list (e.g. from an old backup) don't count, here or in the editor.
+        val kept = budgetsAfterCategoryEdit(categories, budgetRows.associate { it.category to it.amount }).keys
+        val plans = budgetRows.filter { it.category in kept }
+            .associate { it.category to BudgetPlan(it.amount, BudgetPeriod.of(it.period) ?: BudgetPeriod.MONTHLY) }
+        val assigned = cats.filter { it.budgetGroup.isNotEmpty() }.associate { it.name.lowercase() to it.budgetGroup }
+        val meta = metaRows.associate { it.key to it.value }
         ExpenseData(
             expenses = rows.map { Expense.of(it.toCore()) },
-            // Budgets of categories not on the list (e.g. from an old backup) don't count, here or in the editor.
-            budgets = budgetsAfterCategoryEdit(categories, budgets.associate { it.category to it.amount }),
+            budgets = plans.mapValues { it.value.monthly },
             categories = categories,
             categoryStyles = cats.filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
                 .associate { it.name.lowercase() to CategoryStyle(it.emoji, it.hint) },
+            budgetPlans = plans,
+            groups = groups,
+            categoryGroups = coreCategoryGroups(categories, assigned, groups),
+            income = incomeFromMeta(meta[META_INCOME]),
         )
     }
 
@@ -238,11 +270,11 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     /** Changes the category list (:core's editCategories); expenses keep their category. Throws with the reason. */
     suspend fun editCategories(edit: CategoryEdit): List<String> = db.withTransaction {
         val next = editCategories(categories(), edit).getOrElse { throw IOException(it.message) }
-        // Each kept category carries its emoji and hint over; a removed one takes its style with it.
+        // Each kept category carries its emoji, hint and budget group over; a removed one takes them with it.
         val styles = dao.categoryRows().associateBy { it.name.lowercase() }
         dao.replaceCategories(next.mapIndexed { i, n ->
             val old = styles[n.lowercase()]
-            CategoryRow(n, i, old?.emoji.orEmpty(), old?.hint.orEmpty())
+            CategoryRow(n, i, old?.emoji.orEmpty(), old?.hint.orEmpty(), old?.budgetGroup.orEmpty())
         })
         // A removed category's budget goes with it.
         val stored = dao.budgets().associate { it.category to it.amount }
@@ -271,12 +303,77 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
      * Saves the budgets the user typed ([typed]: category -> text, only changed fields; :core's editBudgets decides).
      * All or nothing, in one transaction. Throws with the reasons when any field is refused.
      */
-    suspend fun saveBudgets(typed: Map<String, String>): Map<String, Double> = db.withTransaction {
-        val current = dao.budgets().associate { it.category to it.amount }
-        val next = editBudgets(categories(), current, typed, settings().currency).getOrElse { throw IOException(it.message) }
-        dao.clearBudgets()
-        dao.upsertBudgets(next.map { (c, a) -> BudgetRow(c, a) })
-        next
+    suspend fun saveBudgets(typed: Map<String, String>): Map<String, Double> =
+        saveBudgetPlans(typed, emptyMap()).mapValues { it.value.amount }
+
+    /** Saves typed budget amounts and/or period picks, keeping existing periods for amount-only changes. */
+    suspend fun saveBudgetPlans(typed: Map<String, String>, periods: Map<String, BudgetPeriod>): Map<String, BudgetPlan> =
+        db.withTransaction {
+            val current = dao.budgets().associate {
+                it.category to BudgetPlan(it.amount, BudgetPeriod.of(it.period) ?: BudgetPeriod.MONTHLY)
+            }
+            val next = editBudgetPlans(categories(), current, typed, periods, settings().currency)
+                .getOrElse { throw IOException(it.message) }
+            dao.clearBudgets()
+            dao.upsertBudgets(next.map { (c, p) -> BudgetRow(c, p.amount, p.period.id) })
+            next
+        }
+
+    // --- budget plan: groups, category groups and income ---
+
+    private suspend fun groups(): List<String> = dao.budgetGroups().map { it.name }.ifEmpty { DEFAULT_BUDGET_GROUPS }
+
+    /**
+     * Applies a group edit to the group table and materialises every listed category's resolved group on its row, so a
+     * rename or remove also moves categories that were on their default group. One transaction; throws when refused.
+     */
+    suspend fun editGroups(edit: GroupEdit): List<String> = db.withTransaction {
+        val currentGroups = groups()
+        val newGroups = coreEditGroups(currentGroups, edit).getOrElse { throw IOException(it.message) }
+        if (dao.categoryRows().isEmpty()) dao.replaceCategories(DEFAULT_CATEGORIES.mapIndexed { i, n -> CategoryRow(n, i) })
+        val rows = dao.categoryRows()
+        val assigned = rows.filter { it.budgetGroup.isNotEmpty() }.associate { it.name.lowercase() to it.budgetGroup }
+        val resolved = coreCategoryGroups(rows.map { it.name }, assigned, currentGroups)
+        val next = assignmentsAfterGroupEdit(resolved, edit, newGroups)
+        dao.replaceBudgetGroups(newGroups.map { BudgetGroupRow(it, 0) })
+        dao.replaceCategories(rows.map { r -> r.copy(budgetGroup = next[r.name].orEmpty()) })
+        newGroups
+    }
+
+    /** Moves one category into [group] (stored in the group list's spelling). Throws when either isn't listed. */
+    suspend fun setCategoryGroup(category: String, group: String): Unit = db.withTransaction {
+        if (dao.categoryRows().isEmpty()) dao.replaceCategories(DEFAULT_CATEGORIES.mapIndexed { i, n -> CategoryRow(n, i) })
+        val listed = listedCategory(dao.categoryRows().map { it.name }, category)
+            ?: throw IOException("There's no category called \"${category.trim()}\"")
+        val g = groups().firstOrNull { it.equals(group.trim(), ignoreCase = true) } ?: throw IOException("$group isn't a group")
+        dao.updateCategoryGroup(listed, g)
+    }
+
+    /** Saves monthly take-home income (null after blank/0); throws when refused. */
+    suspend fun saveIncome(text: String): Double? = db.withTransaction {
+        val value = parseIncome(text, settings().currency).getOrElse { throw IOException(it.message) }
+        if (value == null) dao.deleteMeta(META_INCOME) else dao.setMeta(MetaRow(META_INCOME, value.toString()))
+        value
+    }
+
+    /** Adds the picked household starter categories (above Other, with emoji, hint and group); returns their names. */
+    suspend fun addHouseholdCategories(picked: List<String>): List<String> = db.withTransaction {
+        val starters = planStarters(categories(), groups(), picked).getOrElse { throw IOException(it.message) }
+        var current = categories()
+        for (s in starters) {
+            val next = editCategories(current, CategoryEdit.Add(s.name)).getOrElse { throw IOException(it.message) }
+            val oldRows = dao.categoryRows().associateBy { it.name.lowercase() }
+            dao.replaceCategories(next.mapIndexed { i, n ->
+                val sMatch = if (n.equals(s.name, ignoreCase = true)) s else null
+                if (sMatch != null) CategoryRow(n, i, sMatch.emoji, sMatch.hint, sMatch.group)
+                else {
+                    val old = oldRows[n.lowercase()]
+                    CategoryRow(n, i, old?.emoji.orEmpty(), old?.hint.orEmpty(), old?.budgetGroup.orEmpty())
+                }
+            })
+            current = next
+        }
+        starters.map { it.name }
     }
 
     /** True once first-run setup was finished (or skipped). */
@@ -288,10 +385,12 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     /** Everything a backup holds, read in one transaction so it's a consistent picture. */
     suspend fun snapshot(at: Instant): Backup = db.withTransaction {
         val items = dao.allReceiptItems().groupBy { it.fileId }
+        val groupRows = dao.budgetGroups().map { it.name }
+        val effective = groupRows.ifEmpty { DEFAULT_BUDGET_GROUPS }
         Backup(
             createdAt = at.toString(),
             expenses = dao.expenses().sortedBy { it.fileId }.map { BackupExpense.of(it.toCore()) },
-            budgets = dao.budgets().map { BackupBudget(it.category, it.amount) },
+            budgets = dao.budgets().map { BackupBudget(it.category, it.amount, BudgetPeriod.of(it.period)?.id ?: BudgetPeriod.MONTHLY.id) },
             categories = dao.categories(),
             categoryStyles = dao.categoryRows().filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
                 .map { BackupCategoryStyle(it.name, it.emoji, it.hint) },
@@ -300,6 +399,12 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             },
             meta = dao.allMeta().filter { isBackedUpMeta(it.key) }.associate { it.key to it.value },
             keptReceipts = dao.kept(),
+            budgetGroups = groupRows,
+            categoryGroups = dao.categoryRows().mapNotNull { r ->
+                if (r.budgetGroup.isEmpty()) null
+                else effective.firstOrNull { it.equals(r.budgetGroup.trim(), ignoreCase = true) }
+                    ?.let { BackupCategoryGroup(r.name, it) }
+            },
         )
     }
 
@@ -317,9 +422,11 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.clearMetaExceptBackup()
             dao.clearKept()
             dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
-            dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount) })
+            dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount, it.plan().period.id) })
+            dao.replaceBudgetGroups(b.restorableGroups().map { BudgetGroupRow(it, 0) })
+            val cg = b.restorableCategoryGroups()
             val styles = b.restorableStyles()
-            dao.replaceCategories(b.categories.mapIndexed { i, n -> CategoryRow(n, i, styles[n]?.emoji.orEmpty(), styles[n]?.hint.orEmpty()) })
+            dao.replaceCategories(b.categories.mapIndexed { i, n -> CategoryRow(n, i, styles[n]?.emoji.orEmpty(), styles[n]?.hint.orEmpty(), cg[n].orEmpty()) })
             dao.insertReceiptReads(b.receipts.map { ReceiptReadRow(it.fileId, it.subtotal, it.tax, it.total) })
             dao.insertReceiptItems(b.receipts.flatMap { r ->
                 r.items.mapIndexed { i, it -> ReceiptItemRow(r.fileId, i, it.name, it.readName, it.price, it.tax, it.category) }

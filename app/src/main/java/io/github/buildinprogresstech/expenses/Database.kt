@@ -26,11 +26,11 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 5,
+    version = 6,
     exportSchema = true,
     entities = [
         ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
-        KeptReceiptRow::class, FxRateRow::class, GeminiUsageRow::class,
+        KeptReceiptRow::class, FxRateRow::class, GeminiUsageRow::class, BudgetGroupRow::class,
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -77,6 +77,14 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE `categories` ADD COLUMN `hint` TEXT NOT NULL DEFAULT ''")
                 }
             },
+            // 6: budget groups, each category's group, and a budget's period.
+            object : androidx.room.migration.Migration(5, 6) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `budget_groups` (`name` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`name`))")
+                    db.execSQL("ALTER TABLE `categories` ADD COLUMN `budgetGroup` TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE `budgets` ADD COLUMN `period` TEXT NOT NULL DEFAULT 'monthly'")
+                }
+            },
         )
 
         fun open(context: Context): AppDatabase =
@@ -119,9 +127,13 @@ data class ExpenseRow(
     }
 }
 
-/** Monthly budget of one category. */
+/** Budget of one category, as typed; [period] is "monthly" or "yearly". */
 @Entity(tableName = "budgets")
-data class BudgetRow(@PrimaryKey val category: String, val amount: Double)
+data class BudgetRow(
+    @PrimaryKey val category: String,
+    val amount: Double,
+    @ColumnInfo(defaultValue = "'monthly'") val period: String = "monthly",
+)
 
 /** The category list, in the order the app shows it. */
 @Entity(tableName = "categories")
@@ -132,7 +144,13 @@ data class CategoryRow(
     @ColumnInfo(defaultValue = "''") val emoji: String = "",
     /** An optional hint for Gemini when it picks the category; empty = none. */
     @ColumnInfo(defaultValue = "''") val hint: String = "",
+    /** Budget group name; empty = use the default group rules. */
+    @ColumnInfo(defaultValue = "''") val budgetGroup: String = "",
 )
+
+/** One budget group in display order. */
+@Entity(tableName = "budget_groups")
+data class BudgetGroupRow(@PrimaryKey val name: String, val position: Int)
 
 /** The totals printed on a receipt whose line items were read. Null = not read. */
 @Entity(tableName = "receipt_reads")
@@ -224,6 +242,28 @@ abstract class ExpenseDao {
     @Query("UPDATE categories SET emoji = :emoji, hint = :hint WHERE name = :name")
     abstract suspend fun updateCategoryStyle(name: String, emoji: String, hint: String)
 
+    @Query("UPDATE categories SET budgetGroup = :group WHERE name = :name")
+    abstract suspend fun updateCategoryGroup(name: String, group: String)
+
+    @Query("SELECT * FROM budget_groups ORDER BY position")
+    abstract fun observeBudgetGroups(): Flow<List<BudgetGroupRow>>
+
+    @Query("SELECT * FROM budget_groups ORDER BY position")
+    abstract suspend fun budgetGroups(): List<BudgetGroupRow>
+
+    @Query("DELETE FROM budget_groups")
+    abstract suspend fun clearBudgetGroups()
+
+    @Insert
+    abstract suspend fun insertBudgetGroups(rows: List<BudgetGroupRow>)
+
+    /** Rewrites the whole budget group list in order. */
+    @Transaction
+    open suspend fun replaceBudgetGroups(rows: List<BudgetGroupRow>) {
+        clearBudgetGroups()
+        insertBudgetGroups(rows.mapIndexed { i, r -> r.copy(position = i) })
+    }
+
     @Query("SELECT * FROM receipt_reads WHERE fileId = :fileId")
     abstract suspend fun receiptRead(fileId: String): ReceiptReadRow?
 
@@ -264,6 +304,9 @@ abstract class ExpenseDao {
 
     @Upsert
     abstract suspend fun setMeta(row: MetaRow)
+
+    @Query("DELETE FROM meta WHERE `key` = :key")
+    abstract suspend fun deleteMeta(key: String)
 
     // --- whole tables, for backup and restore ---
 

@@ -32,8 +32,6 @@ object Gallery {
         "region-other" to { RegionContent(SampleData.named, null, {}) {} },
         "fx-default" to { FxContent(AppSettings(), listOf("JPY", "VND"), 2, null, {}) {} },
         "fx-typed" to { FxContent(AppSettings(fxAuto = false, fxManual = mapOf("VND" to 0.000054)), listOf("JPY", "VND"), 0, null, {}) {} },
-        "budget-editor" to { Column { BudgetsContent(SampleData.budgetsState) {} } },
-        "budget-editor-refused" to { Column { BudgetsContent(SampleData.budgetsRefused) {} } },
         "region-error" to { RegionContent(SampleData.named, "⚠ The reduced rate can't be more than the full rate", {}) {} },
         "backups-not-connected" to { Column { BackupEditorContent(BackupUi(connected = false), BackupActions()) } },
         "backups-connected" to { Column { BackupEditorContent(BackupUi(connected = true, last = "Last backup: Nov 20, 2026 09:00"), BackupActions()) } },
@@ -59,6 +57,13 @@ object Gallery {
         "about-play" to { Column { AboutContent("1.2.3", false) {} } },
         "summary-dark" to { Dark { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) } },
         "budgets-dark" to { Dark { BudgetBars(SampleData.spend) {} } },
+        "budget-plan" to { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlan, BudgetPlanActions()) } },
+        "budget-plan-below-target" to { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlanBelowTarget, BudgetPlanActions()) } },
+        "budget-plan-refused" to { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlanRefused, BudgetPlanActions()) } },
+        "budgets-grouped" to { GroupedBudgetBars(SampleData.groupTotals, SampleData.spend) {} },
+        "summary-income" to { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7, income = 5200.0) },
+        "budget-plan-dark" to { Dark { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlan, BudgetPlanActions()) } } },
+        "budgets-grouped-dark" to { Dark { GroupedBudgetBars(SampleData.groupTotals, SampleData.spend) {} } },
         "expense-rows-dark" to { Dark { Column { SampleData.expenses.forEach { ExpenseRow(it, "CAD") {} } } } },
         "edit-expense-dark" to { Dark { Column(Modifier.height(720.dp)) { EditExpenseContent(SampleData.editExpense, EditExpenseActions()) } } },
         "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
@@ -86,8 +91,6 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Expense rows", showBackground = true) @Composable fun RowsPreview() = Framed(Gallery.items[4].second)
 @Preview(name = "Status: reading", showBackground = true) @Composable fun StatusPreview() = Framed(Gallery.items[5].second)
 @Preview(name = "Exchange rates", showBackground = true) @Composable fun FxPreview() = Framed(Gallery.items.first { it.first == "fx-default" }.second)
-@Preview(name = "Budget editor", showBackground = true) @Composable fun BudgetEditorPreview() = Framed(Gallery.items.first { it.first == "budget-editor" }.second)
-@Preview(name = "Budget editor: refused", showBackground = true) @Composable fun BudgetEditorRefusedPreview() = Framed(Gallery.items.first { it.first == "budget-editor-refused" }.second)
 @Preview(name = "Region: other", showBackground = true) @Composable fun RegionOtherPreview() = Framed(Gallery.items[8].second)
 @Preview(name = "Region: error", showBackground = true) @Composable fun RegionErrorPreview() = Framed(Gallery.items[9].second)
 @Preview(name = "Gemini key: empty", showBackground = true) @Composable fun GeminiKeyEmptyPreview() = Framed(Gallery.items.first { it.first == "gemini-key-empty" }.second)
@@ -98,3 +101,10 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "About", showBackground = true) @Composable fun AboutPreview() = Framed(Gallery.items.first { it.first == "about" }.second)
 @Preview(name = "About: Google Play", showBackground = true) @Composable fun AboutPlayPreview() = Framed(Gallery.items.first { it.first == "about-play" }.second)
 @Preview(name = "Summary: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun SummaryDarkPreview() = Framed(Gallery.items.first { it.first == "summary-dark" }.second)
+@Preview(name = "Budget plan", showBackground = true) @Composable fun BudgetPlanPreview() = Framed(Gallery.items.first { it.first == "budget-plan" }.second)
+@Preview(name = "Budget plan: below target", showBackground = true) @Composable fun BudgetPlanBelowTargetPreview() = Framed(Gallery.items.first { it.first == "budget-plan-below-target" }.second)
+@Preview(name = "Budget plan: refused", showBackground = true) @Composable fun BudgetPlanRefusedPreview() = Framed(Gallery.items.first { it.first == "budget-plan-refused" }.second)
+@Preview(name = "Budgets: grouped", showBackground = true) @Composable fun BudgetsGroupedPreview() = Framed(Gallery.items.first { it.first == "budgets-grouped" }.second)
+@Preview(name = "Summary: with income", showBackground = true) @Composable fun SummaryIncomePreview() = Framed(Gallery.items.first { it.first == "summary-income" }.second)
+@Preview(name = "Budget plan: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetPlanDarkPreview() = Framed(Gallery.items.first { it.first == "budget-plan-dark" }.second)
+@Preview(name = "Budgets: grouped dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetsGroupedDarkPreview() = Framed(Gallery.items.first { it.first == "budgets-grouped-dark" }.second)

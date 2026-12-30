@@ -1,5 +1,5 @@
-# Settings → Budgets: type amounts, save, see the total; a bad amount is refused and nothing changes; the dashboard
-# link says "Edit budgets" once budgets exist. Run on an emulator (clearState wipes the app).
+# Budget plan: set income, monthly amounts and see the total and what's left to save; a bad amount is refused and
+# nothing changes; a household category can be added. Run on an emulator (clearState wipes the app).
 # Each tap waits for the screen to stop moving (after a screen change or the keyboard closing) and for its target.
 appId: io.github.buildinprogresstech.expenses
 ---
@@ -15,11 +15,22 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Next"
 - tapOn: "Done"
-- assertVisible: "Set budgets"
-- tapOn: "Set budgets"
+- assertVisible: "Set up budget plan"
+- tapOn: "Set up budget plan"
+- extendedWaitUntil:
+    visible: "Monthly take-home income"
+    timeout: 15000
+- tapOn: "Monthly take-home income"
+- inputText: "5000"
+- hideKeyboard
+- waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Monthly, in .*"
-    timeout: 30000
+    element: "Save income"
+    timeout: 15000
+- tapOn: "Save income"
+- extendedWaitUntil:
+    visible: "✓ Saved"
+    timeout: 10000
 - scrollUntilVisible:
     element:
       text: "No budget"
@@ -34,11 +45,13 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element:
       text: "No budget"
-      index: 0
+      below:
+        text: ".*Dining"
     timeout: 30000
 - tapOn:
     text: "No budget"
-    index: 0
+    below:
+      text: ".*Dining"
 - inputText: "150"
 - hideKeyboard
 - waitForAnimationToEnd
@@ -46,12 +59,20 @@ appId: io.github.buildinprogresstech.expenses
     element: "Save budgets"
     timeout: 30000
 - tapOn: "Save budgets"
+- extendedWaitUntil:
+    visible: "✓ Saved"
+    timeout: 10000
 - scrollUntilVisible:
-    element: "✓ Saved"
-    timeout: 30000
+    element: "Total: \\$550.00 a month"
+    timeout: 15000
 - assertVisible: "Total: \\$550.00 a month"
 - scrollUntilVisible:
     direction: UP
+    element: "Left to save.*"
+    timeout: 15000
+- assertVisible: "Left to save.*"
+- scrollUntilVisible:
+    direction: DOWN
     element: "150"
     timeout: 30000
 - tapOn: "150"
@@ -63,16 +84,32 @@ appId: io.github.buildinprogresstech.expenses
     element: "Save budgets"
     timeout: 30000
 - tapOn: "Save budgets"
+- extendedWaitUntil:
+    visible: ".*not a number.*"
+    timeout: 10000
+- assertVisible: ".*not a number.*"
 - scrollUntilVisible:
-    element: ".*not a number.*"
-    timeout: 30000
+    element: "Total: \\$550.00 a month"
+    timeout: 15000
 - assertVisible: "Total: \\$550.00 a month"
 - scrollUntilVisible:
-    direction: UP
-    element: "←"
+    element: "Household categories"
     timeout: 30000
+- scrollUntilVisible:
+    element: ".*Housing · Needs"
+    timeout: 15000
+- tapOn: ".*Housing · Needs"
+- scrollUntilVisible:
+    element: "Add selected (1)"
+    timeout: 15000
+- tapOn: "Add selected (1)"
+- extendedWaitUntil:
+    visible: "✓ Added Housing"
+    timeout: 10000
+- assertVisible: "✓ Added Housing"
 - tapOn: "←"
 - waitForAnimationToEnd
 - scrollUntilVisible:
-    element: "Edit budgets"
+    element: "Edit budget plan"
     timeout: 30000
+- assertVisible: "Edit budget plan"

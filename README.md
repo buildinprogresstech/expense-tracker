@@ -7,7 +7,7 @@ spending by category and month against budgets, and split one receipt across cat
 - **Receipts are read with your own Google Gemini API key.** It's stored encrypted on the phone and never backed up.
 - **Optional daily backup to your own Google Drive**, which can be restored on a new phone. The app can only
   see the files it creates there.
-- Budgets per category, foreign currencies converted to your home currency, sales tax by region, and your own
+- Budgets per category in groups (Needs, Wants, Savings or your own), monthly or yearly, with your income and what's left to save, foreign currencies converted to your home currency, sales tax by region, and your own
   categories.
 
 ## Install

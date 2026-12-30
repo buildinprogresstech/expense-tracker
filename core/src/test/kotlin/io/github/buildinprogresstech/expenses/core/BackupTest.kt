@@ -218,4 +218,96 @@ class BackupTest {
         assertEquals(false, grantsScope(emptyList(), drive))
         assertEquals(false, grantsScope(null, drive))
     }
+
+    // --- version 4: budget groups, category groups and budget periods ---
+
+    @Test
+    fun `a v4 backup round trips groups, category groups and periods`() {
+        assertEquals(4, BACKUP_VERSION)
+        val b = sample.copy(
+            categories = sample.categories + "Insurance",
+            budgets = listOf(BackupBudget("Groceries", 400.0), BackupBudget("Insurance", 2400.0, "yearly")),
+            budgetGroups = listOf("Essentials", "Fun"),
+            categoryGroups = listOf(BackupCategoryGroup("Groceries", "Essentials"), BackupCategoryGroup("Insurance", "Essentials")),
+        )
+        val back = decodeBackup(encodeBackup(b)).getOrThrow()
+        assertEquals(b, back)
+        assertEquals(BudgetPlan(2400.0, BudgetPeriod.YEARLY), back.budgets[1].plan())
+        assertEquals(200.0, back.budgets[1].plan().monthly)
+        assertEquals(listOf("Essentials", "Fun"), back.restorableGroups())
+        assertEquals(mapOf("Groceries" to "Essentials", "Insurance" to "Essentials"), back.restorableCategoryGroups())
+    }
+
+    @Test
+    fun `a handwritten v3 backup without groups or periods restores monthly`() {
+        val text = """{"format":"$BACKUP_FORMAT","version":3,"createdAt":"2026-12-04T03:15:00Z",
+            "categories":["Groceries","Other"],"budgets":[{"category":"Groceries","amount":400.0}]}"""
+        val b = decodeBackup(gz(text)).getOrThrow()
+        assertEquals("monthly", b.budgets.single().period)
+        assertEquals(BudgetPeriod.MONTHLY, b.budgets.single().plan().period)
+        assertEquals(400.0, b.budgets.single().plan().monthly)
+        assertEquals(emptyList(), b.budgetGroups)
+        assertEquals(emptyList(), b.categoryGroups)
+        assertEquals(emptyList(), b.restorableGroups())
+        assertEquals(emptyMap(), b.restorableCategoryGroups())
+    }
+
+    @Test
+    fun `a version 5 file is refused with the newer version message`() {
+        val msg = error(encodeBackup(sample.copy(version = 5)))
+        assertEquals("This backup was made by a newer version of the app. Update the app, then restore it.", msg)
+    }
+
+    @Test
+    fun `an unknown budget period is refused and YEARLY case is accepted`() {
+        val weekly = sample.copy(budgets = listOf(BackupBudget("Groceries", 100.0, "weekly")))
+        assertTrue("a budget has an unknown period" in checkBackup(weekly))
+        assertTrue(error(encodeBackup(weekly))!!.contains("a budget has an unknown period"))
+
+        val yearly = sample.copy(budgets = listOf(BackupBudget("Groceries", 2400.0, "YEARLY")))
+        assertEquals(emptyList(), checkBackup(yearly))
+        val back = decodeBackup(encodeBackup(yearly)).getOrThrow()
+        assertEquals(BudgetPeriod.YEARLY, back.budgets.single().plan().period)
+    }
+
+    @Test
+    fun `duplicate blank and overlong budget group names are checked`() {
+        val dup = sample.copy(budgetGroups = listOf("Needs", " needs "))
+        assertTrue("budget groups listed twice: needs" in checkBackup(dup))
+        assertTrue(error(encodeBackup(dup))!!.contains("budget groups listed twice: needs"))
+
+        assertTrue("a budget group has no valid name" in checkBackup(sample.copy(budgetGroups = listOf("   "))))
+        assertTrue("a budget group has no valid name" in checkBackup(sample.copy(budgetGroups = listOf("x".repeat(25)))))
+        assertEquals(emptyList(), checkBackup(sample.copy(budgetGroups = listOf("x".repeat(24)))))
+    }
+
+    @Test
+    fun `duplicate category groups ignoring case are refused`() {
+        val b = sample.copy(categoryGroups = listOf(BackupCategoryGroup("Dining", "Wants"), BackupCategoryGroup("dining", "Needs")))
+        assertTrue("category groups listed twice: dining" in checkBackup(b))
+    }
+
+    @Test
+    fun `restorableCategoryGroups filters unknown pairs and uses listed spellings`() {
+        val base = sample.copy(categories = listOf("Dining"), budgetGroups = listOf("Fun"))
+        val b = base.copy(categoryGroups = listOf(
+            BackupCategoryGroup("dining", "fun"),
+            BackupCategoryGroup("NotListed", "Fun"),
+            BackupCategoryGroup("Dining", "Needs"),
+        ))
+        assertEquals(mapOf("Dining" to "Fun"), b.restorableCategoryGroups())
+
+        val defaults = base.copy(budgetGroups = emptyList(), categoryGroups = listOf(BackupCategoryGroup("dining", "needs")))
+        assertEquals(mapOf("Dining" to "Needs"), defaults.restorableCategoryGroups())
+
+        val noNeeds = base.copy(budgetGroups = listOf("Essentials"), categoryGroups = listOf(BackupCategoryGroup("Dining", "Needs")))
+        assertEquals(emptyMap(), noNeeds.restorableCategoryGroups())
+    }
+
+    @Test
+    fun `restorableGroups cleans deduplicates and skips invalid names without capping at eight`() {
+        val many = (1..9).map { "Group $it" }
+        val b = sample.copy(budgetGroups = many + listOf(" group 1 ", "", "x".repeat(25)))
+        assertEquals(many, b.restorableGroups())
+    }
 }

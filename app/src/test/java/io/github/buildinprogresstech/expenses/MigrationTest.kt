@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 5
+    private val latest = 6
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -184,6 +184,59 @@ class MigrationTest {
                 assertEquals(listOf("Groceries", "Baby", "Other"), dao.categories())
                 dao.updateCategoryStyle("Baby", "👶", "diapers")
                 assertEquals(CategoryRow("Baby", 1, "👶", "diapers"), dao.categoryRows()[1])
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** Version 5 to 6 adds groups and periods: budgets stay monthly, categories ungrouped, groups empty. */
+    @Test
+    fun version5To6KeepsBudgetsMonthlyAndCategoriesUngrouped() {
+        helper.createDatabase(name, 5).use { db ->
+            db.execSQL("INSERT INTO categories (name, position, emoji, hint) VALUES ('Groceries', 0, '🛒', 'food')")
+            db.execSQL("INSERT INTO categories (name, position, emoji, hint) VALUES ('Baby', 1, '', '')")
+            db.execSQL("INSERT INTO categories (name, position, emoji, hint) VALUES ('Other', 2, '', '')")
+            db.execSQL("INSERT INTO budgets (category, amount) VALUES ('Groceries', 400.0)")
+        }
+        helper.runMigrationsAndValidate(name, 6, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT category, amount, period FROM budgets").use {
+                it.moveToFirst()
+                assertEquals(listOf("Groceries", "400.0", "monthly"), listOf(it.getString(0), it.getDouble(1).toString(), it.getString(2)))
+            }
+            db.query("SELECT name, position, emoji, budgetGroup FROM categories ORDER BY position").use {
+                val rows = generateSequence {
+                    if (it.moveToNext()) listOf(it.getString(0), it.getInt(1).toString(), it.getString(2), it.getString(3)) else null
+                }.toList()
+                assertEquals(
+                    listOf(listOf("Groceries", "0", "🛒", ""), listOf("Baby", "1", "", ""), listOf("Other", "2", "", "")),
+                    rows,
+                )
+            }
+            db.query("SELECT COUNT(*) FROM budget_groups").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                assertEquals(BudgetRow("Groceries", 400.0, "monthly"), dao.budgets().single())
+                dao.updateCategoryGroup("Baby", "Needs")
+                val rows = dao.categoryRows()
+                assertEquals(listOf("Groceries", "Baby", "Other"), rows.map { it.name })
+                assertEquals("Needs", rows[1].budgetGroup)
+                assertEquals("🛒", rows[0].emoji)
+                assertEquals("Needs", dao.observeCategories().first().single { it.name == "Baby" }.budgetGroup)
+
+                assertEquals(emptyList<BudgetGroupRow>(), dao.budgetGroups())
+                dao.replaceBudgetGroups(listOf(BudgetGroupRow("Wants", 5), BudgetGroupRow("Needs", 9)))
+                assertEquals(listOf(BudgetGroupRow("Wants", 0), BudgetGroupRow("Needs", 1)), dao.budgetGroups())
+                assertEquals(listOf("Wants", "Needs"), dao.observeBudgetGroups().first().map { it.name })
+
+                dao.setMeta(MetaRow("budget.income", "5200.0"))
+                assertEquals("5200.0", dao.meta("budget.income"))
+                dao.deleteMeta("budget.income")
+                assertEquals(null, dao.meta("budget.income"))
             }
         } finally {
             room.close()

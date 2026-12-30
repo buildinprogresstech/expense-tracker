@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
+import io.github.buildinprogresstech.expenses.core.GroupTotal
 import io.github.buildinprogresstech.expenses.core.emojiFor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -122,31 +123,61 @@ fun BudgetBars(spend: List<CategorySpend>, onCategory: (String) -> Unit) {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        spend.forEach { c ->
-            Column(Modifier.pointerInput(c.category) { detectTapGestures { onCategory(c.category) } }) {
+        spend.forEach { c -> BudgetBarRow(c, onCategory) }
+    }
+}
+
+/** One category's budget bar (or spent-only bar when it has no budget); tap opens the category. */
+@Composable
+fun BudgetBarRow(c: CategorySpend, onCategory: (String) -> Unit) {
+    Column(Modifier.pointerInput(c.category) { detectTapGestures { onCategory(c.category) } }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(categoryEmoji(c.category) + "  " + c.category, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            Text(
+                if (c.budget > 0) "${c.spent.money()} / ${c.budget.moneyShort()}" else c.spent.money(),
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        if (c.budget > 0) {
+            val color = budgetColor(c.pct)
+            Box(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
+                Box(Modifier.fillMaxWidth(c.pct.coerceIn(0.0, 1.0).toFloat()).height(8.dp).background(color, RoundedCornerShape(4.dp)))
+            }
+            Spacer(Modifier.height(2.dp))
+            val left = c.budget - c.spent
+            Text(
+                "${(c.pct * 100).toInt()}% · " + if (left >= 0) "${left.money()} left" else "${(-left).money()} over",
+                fontSize = 11.sp, color = if (left >= 0) Muted else Red,
+            )
+        } else {
+            Box(Modifier.fillMaxWidth().height(8.dp).background(categoryColor(c.category).copy(alpha = 0.35f), RoundedCornerShape(4.dp)))
+            Spacer(Modifier.height(2.dp))
+            Text("no budget", fontSize = 11.sp, color = Muted)
+        }
+    }
+}
+
+/** Budget bars grouped by budget group, with an uppercase subtotal header per group. */
+@Composable
+fun GroupedBudgetBars(groups: List<GroupTotal>, spend: List<CategorySpend>, onCategory: (String) -> Unit) {
+    if (groups.isEmpty()) {
+        Text("No spending or budgets for this month.", color = Muted, modifier = Modifier.padding(vertical = 24.dp))
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        groups.forEach { group ->
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(categoryEmoji(c.category) + "  " + c.category, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text(group.group.uppercase(), color = Indigo, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(
-                        if (c.budget > 0) "${c.spent.money()} / ${c.budget.moneyShort()}" else c.spent.money(),
+                        if (group.budget > 0) "${group.spent.money()} / ${group.budget.moneyShort()}" else group.spent.money(),
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
-                if (c.budget > 0) {
-                    val color = budgetColor(c.pct)
-                    Box(Modifier.fillMaxWidth().height(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp))) {
-                        Box(Modifier.fillMaxWidth(c.pct.coerceIn(0.0, 1.0).toFloat()).height(8.dp).background(color, RoundedCornerShape(4.dp)))
-                    }
-                    Spacer(Modifier.height(2.dp))
-                    val left = c.budget - c.spent
-                    Text(
-                        "${(c.pct * 100).toInt()}% · " + if (left >= 0) "${left.money()} left" else "${(-left).money()} over",
-                        fontSize = 11.sp, color = if (left >= 0) Muted else Red,
-                    )
-                } else {
-                    Box(Modifier.fillMaxWidth().height(8.dp).background(categoryColor(c.category).copy(alpha = 0.35f), RoundedCornerShape(4.dp)))
-                    Spacer(Modifier.height(2.dp))
-                    Text("no budget", fontSize = 11.sp, color = Muted)
+                group.categories.forEach { cat ->
+                    val c = spend.firstOrNull { it.category == cat }
+                    if (c != null) BudgetBarRow(c, onCategory)
                 }
             }
         }
