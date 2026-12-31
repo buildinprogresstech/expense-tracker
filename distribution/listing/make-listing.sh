@@ -27,6 +27,7 @@ if command -v timeout >/dev/null 2>&1; then
     for _ in $(seq 60); do timeout 10 adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
   fi
 fi
+if [ -n "$apk" ]; then adb install -r "$apk"; fi
 
 adb shell wm size 1080x2100
 adb shell settings put global sysui_demo_allowed 1
