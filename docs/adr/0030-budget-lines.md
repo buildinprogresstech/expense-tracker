@@ -14,8 +14,8 @@ what the amount is made of or let the review balance a raise without breaking th
 - A category's budget can be built from named lines (Utilities = Hydro + Gas + Water + Phone), opt-in per
   category via "Split into lines". Simple categories stay one amount.
 - Each line has a monthly or yearly period. The category's total is the sum of its lines in one period:
-  Yearly if any line (including the Adjustment) is yearly (monthly lines × 12 plus yearly lines), otherwise
-  Monthly. A total ≤ 0 means the category has no budget, but its lines are kept.
+  Yearly if any line (including the Adjustment) has a yearly period and an amount other than 0 (monthly lines
+  × 12 plus yearly lines), otherwise Monthly. A total ≤ 0 means the category has no budget, but its lines are kept.
 - On split, if the category had a budget, a first line "Budget so far" holds that amount and period so the
   total doesn't change. Starter lines (2–4 by category, Canadian regions differing via `TaxRegion.canadian`:
   Utilities starts with Hydro in Canada else Electricity; Savings gets RRSP/TFSA/FHSA/Emergency fund in Canada
@@ -28,12 +28,13 @@ what the amount is made of or let the review balance a raise without breaking th
   its Adjustment set so the total equals the target (it can be negative; 0 removes it). There is at most one
   per category; it can't be renamed or moved, only removed with ✕.
 - Removing a category in Settings deletes its `budgets` row (as today) and moves its lines to unassigned
-  (`category` = `''`, `removedFrom` = the category's name). They show in a "Needs a category" card where they
-  can be moved to another category or deleted; re-adding a category with the same name doesn't pull them back.
+  (`category` = `''`, `removedFrom` = the category's name), dropping its Adjustment line. They show in a
+  "Needs a category" card where they can be moved to another category or deleted; re-adding a category with
+  the same name doesn't pull them back.
 - Limits: at most 20 lines per category; names 1–40 characters, unique per category ignoring case;
   "Adjustment" is reserved.
 - Line amounts are saved with "Save budgets", all or nothing.
-- Review rules don't change: a category with a yearly line is Yearly, so the review treats it as yearly.
+- Review rules don't change: a category with a non-zero yearly line is Yearly, so the review treats it as yearly.
 - Storage:
   - `budget_lines` table (database v7): id, category (`''` = unassigned), name, amount, period,
     kind (`line` or `adjustment`), position, removedFrom.
