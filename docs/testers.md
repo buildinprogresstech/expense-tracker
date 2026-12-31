@@ -53,6 +53,8 @@ You don't need any key for this. It is enough on its own.
 2. Pick your tax region, currency and categories.
 3. Add an expense by hand.
 4. Set your income and budgets on **Budget plan** (dashboard → Edit budget plan, or Settings → Budgets).
+   After three months, the dashboard may suggest raising a budget that's always over; it offers to take the
+   money from a category you under-spend. Settings → Budgets sets how far over counts, or turns it off.
 5. Try the dark theme in **Settings → Appearance**.
 
 Then open the app a few times a week for the 14 days.

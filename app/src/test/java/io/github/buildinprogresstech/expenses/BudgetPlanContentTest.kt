@@ -18,6 +18,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.OverBudget
+import io.github.buildinprogresstech.expenses.core.ReviewChoice
+import io.github.buildinprogresstech.expenses.core.ReviewItem
+import io.github.buildinprogresstech.expenses.core.Slack
 import io.github.buildinprogresstech.expenses.core.StarterCategory
 import io.github.buildinprogresstech.expenses.core.categoryGroups
 import org.junit.Assert.assertEquals
@@ -25,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.time.YearMonth
 
 /** The Budget plan page without the app: callbacks, tags, dialogs and summary lines. All data is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -148,5 +153,67 @@ class BudgetPlanContentTest {
         compose.onNodeWithText("Add selected (1)").assertIsEnabled()
         clickText("Add selected (1)")
         assertEquals(listOf("Housing"), got)
+    }
+
+    private val reviewCategories = listOf("Groceries", "Dining", "Transport", "Savings", "Other")
+
+    private fun reviewItem(): ReviewItem {
+        val slack = Slack("Transport", 200.0, 95.0, 100.0)
+        return ReviewItem(
+            over = OverBudget(
+                "Dining",
+                BudgetPlan(500.0),
+                listOf(YearMonth.of(2026, 9), YearMonth.of(2026, 10), YearMonth.of(2026, 11)),
+                listOf(640.0, 655.0, 612.0),
+                typical = 640.0,
+                suggested = 640.0,
+            ),
+            slacks = listOf(slack),
+            savings = emptyList(),
+            preselected = ReviewChoice.FromCategory(slack),
+        )
+    }
+
+    @Test
+    fun lastMonthHintShowsSpentInMonthLabel() {
+        val state = baseState(plans = mapOf("Groceries" to BudgetPlan(400.0)), categories = reviewCategories)
+            .copy(lastMonth = mapOf("Groceries" to 395.0), lastMonthLabel = "Nov")
+        show(state)
+        compose.onNodeWithText("spent $395.00 in Nov").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun paceLineIsShownWithIncomeAndPaceOverrun() {
+        val plans = mapOf("Groceries" to BudgetPlan(300.0), "Dining" to BudgetPlan(500.0), "Transport" to BudgetPlan(200.0))
+        val state = baseState(plans = plans, income = 3000.0, categories = reviewCategories)
+            .copy(paceOverrun = 40.0, paceLabel = "Sep–Nov")
+        show(state)
+        compose.onNodeWithText("At Sep–Nov spending: $1,960.00 left (65%)").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun paceLineIsHiddenWithoutIncome() {
+        val plans = mapOf("Groceries" to BudgetPlan(300.0), "Dining" to BudgetPlan(500.0), "Transport" to BudgetPlan(200.0))
+        val state = baseState(plans = plans, income = null, categories = reviewCategories)
+            .copy(paceOverrun = 40.0, paceLabel = "Sep–Nov")
+        show(state)
+        compose.onNodeWithText("Total planned $1,000.00 a month").performScrollTo().assertExists()
+        compose.onNodeWithText("At Sep–Nov spending:", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun reviewSetPassesItemAndItsChanges() {
+        val item = reviewItem()
+        var gotItem: ReviewItem? = null
+        var gotChanges: Map<String, Double>? = null
+        val plans = mapOf("Dining" to BudgetPlan(500.0), "Transport" to BudgetPlan(200.0))
+        val state = baseState(plans = plans, income = 3000.0, categories = reviewCategories)
+            .copy(review = listOf(item), reviewMonthLabels = listOf("Sep", "Oct", "Nov"))
+        show(state, BudgetPlanActions(onReviewSet = { i, c -> gotItem = i; gotChanges = c }))
+
+        compose.onNodeWithTag("review-set-Dining").performScrollTo().performClick()
+
+        assertEquals(item, gotItem)
+        assertEquals(mapOf("Dining" to 640.0, "Transport" to 100.0), gotChanges)
     }
 }

@@ -13,6 +13,9 @@ import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
 import io.github.buildinprogresstech.expenses.core.categoryGroups
+import io.github.buildinprogresstech.expenses.core.budgetReview
+import io.github.buildinprogresstech.expenses.core.lastMonthSpend
+import io.github.buildinprogresstech.expenses.core.paceOverrun
 import io.github.buildinprogresstech.expenses.core.missingStarters
 import io.github.buildinprogresstech.expenses.core.groupTotals as coreGroupTotals
 import java.time.Instant
@@ -78,6 +81,56 @@ object SampleData {
     )
     val budgetPlanBelowTarget = budgetPlan.copy(income = 950.0)
     val budgetPlanRefused = budgetPlan.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+
+    val reviewToday = LocalDate.of(2026, 12, 10)
+    val reviewCategories = listOf("Groceries", "Dining", "Transport", "Savings", "Other")
+    val reviewPlans = mapOf(
+        "Groceries" to BudgetPlan(650.0),
+        "Dining" to BudgetPlan(500.0),
+        "Transport" to BudgetPlan(200.0),
+        "Savings" to BudgetPlan(700.0),
+    )
+
+    private fun reviewRow(id: String, date: LocalDate, merchant: String, category: String, amount: Double) =
+        io.github.buildinprogresstech.expenses.core.Expense(
+            fileId = id, date = date, merchant = merchant, category = category, amount = amount,
+            currency = "CAD", paymentMethod = "Card", source = "app",
+        )
+
+    val reviewExpenses: List<io.github.buildinprogresstech.expenses.core.Expense> = listOf(
+        // Groceries stay close to their 650 budget (spare 30), so Transport (spare 100) is the preselected source.
+        reviewRow("r-g1", LocalDate.of(2026, 9, 15), "Maple Market", "Groceries", 610.0),
+        reviewRow("r-g2", LocalDate.of(2026, 10, 15), "Maple Market", "Groceries", 625.0),
+        reviewRow("r-g3", LocalDate.of(2026, 11, 15), "Maple Market", "Groceries", 618.0),
+        reviewRow("r-d1", LocalDate.of(2026, 9, 18), "Corner Cafe", "Dining", 640.0),
+        reviewRow("r-d2", LocalDate.of(2026, 10, 18), "Corner Cafe", "Dining", 655.0),
+        reviewRow("r-d3", LocalDate.of(2026, 11, 18), "Corner Cafe", "Dining", 612.0),
+        reviewRow("r-t1", LocalDate.of(2026, 9, 20), "Metro Transit", "Transport", 92.0),
+        reviewRow("r-t2", LocalDate.of(2026, 10, 20), "Metro Transit", "Transport", 98.0),
+        reviewRow("r-t3", LocalDate.of(2026, 11, 20), "Metro Transit", "Transport", 95.0),
+        reviewRow("r-g0", LocalDate.of(2026, 8, 20), "Maple Market", "Groceries", 375.0),
+    )
+
+    val reviewItems = budgetReview(
+        reviewCategories, reviewPlans, categoryGroups(reviewCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
+        reviewExpenses, "CAD", reviewToday, 15, emptySet(),
+    )
+
+    val budgetPlanReview: BudgetPlanState = BudgetPlanState(
+        categories = reviewCategories,
+        groups = DEFAULT_BUDGET_GROUPS,
+        categoryGroups = categoryGroups(reviewCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
+        plans = reviewPlans,
+        income = 6200.0,
+        currency = "CAD",
+        starters = missingStarters(reviewCategories),
+        review = reviewItems,
+        reviewMonthLabels = listOf("Sep", "Oct", "Nov"),
+        lastMonth = lastMonthSpend(reviewExpenses, reviewCategories, "CAD", reviewToday),
+        lastMonthLabel = "Nov",
+        paceOverrun = paceOverrun(reviewCategories, reviewPlans, reviewExpenses, "CAD", reviewToday),
+        paceLabel = "Sep–Nov",
+    )
     val groupTotals = coreGroupTotals(
         data.groups,
         categoryGroups(planCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),

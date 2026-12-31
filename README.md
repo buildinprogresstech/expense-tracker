@@ -9,6 +9,8 @@ spending by category and month against budgets, and split one receipt across cat
   see the files it creates there.
 - Budgets per category in groups (Needs, Wants, Savings or your own), monthly or yearly, with your income and what's left to save, foreign currencies converted to your home currency, sales tax by region, and your own
   categories.
+- **Budget review:** suggests a realistic budget when a category is over three months running, and where the
+  money can come from.
 
 <p align="center">
   <img src="https://github.com/buildinprogresstech/expense-tracker/raw/listing-images/screenshot-1.png" width="260" alt="Dashboard: this month's spending against income, with budgets grouped into Needs and Wants">

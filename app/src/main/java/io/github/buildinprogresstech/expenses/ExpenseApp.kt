@@ -21,8 +21,18 @@ import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.ThemeMode
 import io.github.buildinprogresstech.expenses.core.themeModeFrom
 import io.github.buildinprogresstech.expenses.core.mayDeleteCachedHistory
+import io.github.buildinprogresstech.expenses.core.keepUntil
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
+import java.time.YearMonth
+
+/** Budget review state kept only on this phone (SharedPreferences "ui", never in backups). */
+data class ReviewPhone(
+    val hidden: Map<String, String> = emptyMap(),
+    val laterMonth: YearMonth? = null,
+    val nudgeDismissed: Boolean = false,
+)
 
 class ExpenseApp : Application(), Configuration.Provider {
     /** WorkManager starts on first use with its defaults (also in tests, where the automatic start isn't there). */
@@ -89,6 +99,50 @@ class ExpenseApp : Application(), Configuration.Provider {
         applyNightMode(mode)
     }
 
+    private val _reviewPhone = MutableStateFlow(ReviewPhone())
+    val reviewPhone: StateFlow<ReviewPhone> = _reviewPhone
+
+    /** Reloads the budget review phone-only prefs, dropping Keep entries whose date has passed (or can't be read). */
+    fun loadReviewPhone(today: LocalDate = LocalDate.now()) {
+        val all = uiPrefs.all
+        val hidden = mutableMapOf<String, String>()
+        val stale = mutableListOf<String>()
+        for ((key, value) in all) {
+            if (!key.startsWith("review.keep.")) continue
+            val s = value as? String
+            val until = s?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (until != null && until.isAfter(today)) hidden[key.removePrefix("review.keep.")] = s
+            else stale.add(key)
+        }
+        val editor = uiPrefs.edit()
+        stale.forEach { editor.remove(it) }
+        editor.apply()
+        val later = (all["review.laterMonth"] as? String)?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+        _reviewPhone.value = ReviewPhone(
+            hidden = hidden,
+            laterMonth = later,
+            nudgeDismissed = uiPrefs.getBoolean("plan.nudgeDismissed", false),
+        )
+    }
+
+    /** Hides [category] from budget review for three months from [today]. */
+    fun keepBudget(category: String, today: LocalDate = LocalDate.now()) {
+        uiPrefs.edit().putString("review.keep.${category.lowercase()}", keepUntil(today).toString()).apply()
+        loadReviewPhone(today)
+    }
+
+    /** Hides the budget review card until next month. */
+    fun reviewLater(today: LocalDate = LocalDate.now()) {
+        uiPrefs.edit().putString("review.laterMonth", YearMonth.from(today).toString()).apply()
+        loadReviewPhone(today)
+    }
+
+    /** Stops showing the dashboard planner nudge. */
+    fun dismissPlanNudge() {
+        uiPrefs.edit().putBoolean("plan.nudgeDismissed", true).apply()
+        loadReviewPhone()
+    }
+
     /** Sets the app's own night mode, so the window, system bars and Compose all agree. Idempotent. */
     private fun applyNightMode(mode: ThemeMode) {
         getSystemService(UiModeManager::class.java).setApplicationNightMode(
@@ -104,6 +158,7 @@ class ExpenseApp : Application(), Configuration.Provider {
         super.onCreate()
         _themeMode.value = themeModeFrom(uiPrefs.getString("theme", null))
         applyNightMode(_themeMode.value)
+        loadReviewPhone()
         queue = ReceiptQueue(this)
         expenses = ExpenseRepo(AppDatabase.open(this))
         scans = ScanLog(this)
@@ -297,6 +352,8 @@ class ExpenseApp : Application(), Configuration.Provider {
         withContext(Dispatchers.IO) { expenses.saveBudgetPlans(typed, periods) }
 
     suspend fun saveIncome(text: String) = withContext(Dispatchers.IO) { expenses.saveIncome(text) }
+
+    suspend fun saveReviewThreshold(t: Int?) = withContext(Dispatchers.IO) { expenses.saveReviewThreshold(t) }
 
     suspend fun addHouseholdCategories(picked: List<String>) = withContext(Dispatchers.IO) { expenses.addHouseholdCategories(picked) }
 

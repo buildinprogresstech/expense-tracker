@@ -119,6 +119,7 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit, onBudgetPlan: () -> Unit
             Section("Budgets") {
                 Text("Income, groups and amounts per category.", fontSize = 12.sp, color = Muted)
                 OutlinedButton(onClick = onBudgetPlan) { Text("Open budget plan") }
+                ReviewThresholdEditor(app)
             }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
