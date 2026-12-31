@@ -11,6 +11,9 @@ import io.github.buildinprogresstech.expenses.core.summarizeUsage
 import io.github.buildinprogresstech.expenses.core.CategoryStyle
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
+import io.github.buildinprogresstech.expenses.core.BudgetLine
+import io.github.buildinprogresstech.expenses.core.LineKind
+import io.github.buildinprogresstech.expenses.core.plansWithLines
 import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
 import io.github.buildinprogresstech.expenses.core.categoryGroups
 import io.github.buildinprogresstech.expenses.core.budgetReview
@@ -81,6 +84,34 @@ object SampleData {
     )
     val budgetPlanBelowTarget = budgetPlan.copy(income = 950.0)
     val budgetPlanRefused = budgetPlan.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
+
+    private val lineCategories = planCategories + listOf("Utilities", "Travel")
+    private val splitLines = listOf(
+        BudgetLine("u-0", "Utilities", "Hydro", 120.0, position = 0),
+        BudgetLine("u-1", "Utilities", "Heating", 90.0, position = 1),
+        BudgetLine("u-2", "Utilities", "Water", 40.0, position = 2),
+        BudgetLine("u-3", "Utilities", "Phone & internet", 160.0, position = 3),
+        BudgetLine("t-0", "Travel", "Big trip", 3200.0, BudgetPeriod.YEARLY, position = 0),
+        BudgetLine("t-1", "Travel", "Weekend trips", 80.0, position = 1),
+        BudgetLine("g-0", "Groceries", "Weekly shop", 600.0, position = 0),
+        BudgetLine("g-1", "Groceries", "Costco run", 100.0, position = 1),
+        BudgetLine("g-2", "Groceries", "Adjustment", -50.0, kind = LineKind.ADJUSTMENT, position = 2),
+    )
+    val budgetPlanLines = budgetPlan.copy(
+        categories = lineCategories,
+        categoryGroups = categoryGroups(lineCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
+        plans = plansWithLines(lineCategories, budgetPlan.plans, splitLines),
+        starters = missingStarters(lineCategories),
+        lines = splitLines,
+    )
+    private val removedHealthLines = listOf(
+        BudgetLine("h-0", "", "Prescriptions", 40.0, position = 0, removedFrom = "Health"),
+        BudgetLine("h-1", "", "Dental", 30.0, position = 1, removedFrom = "Health"),
+    )
+    val budgetPlanUnassigned = budgetPlanLines.copy(
+        plans = plansWithLines(lineCategories, budgetPlan.plans, budgetPlanLines.lines + removedHealthLines),
+        lines = budgetPlanLines.lines + removedHealthLines,
+    )
 
     val reviewToday = LocalDate.of(2026, 12, 10)
     val reviewCategories = listOf("Groceries", "Dining", "Transport", "Savings", "Other")
