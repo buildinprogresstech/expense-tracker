@@ -1,8 +1,9 @@
 appId: io.github.buildinprogresstech.expenses
 ---
 - tapOn: "Settings"
+# Scroll to the line under the theme buttons: stopping at the "Appearance" heading can leave them below the screen.
 - scrollUntilVisible:
-    element: "Appearance"
+    element: "System follows your phone.*"
     timeout: 40000
 - tapOn: "Dark"
 - waitForAnimationToEnd
