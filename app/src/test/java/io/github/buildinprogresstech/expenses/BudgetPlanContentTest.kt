@@ -82,7 +82,7 @@ class BudgetPlanContentTest {
     @Test
     fun typingGroceries400SavesOnlyThatFieldAndNoPeriods() {
         var got: Pair<Map<String, String>, Map<String, BudgetPeriod>>? = null
-        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p -> got = t to p }))
+        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p, _, _ -> got = t to p }))
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
         compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(mapOf("Groceries" to "400") to emptyMap<String, BudgetPeriod>(), got)
@@ -91,7 +91,7 @@ class BudgetPlanContentTest {
     @Test
     fun yearlyInsuranceShowsMonthlyEquivalentAndSavesAmountAndPeriod() {
         var got: Pair<Map<String, String>, Map<String, BudgetPeriod>>? = null
-        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p -> got = t to p }))
+        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p, _, _ -> got = t to p }))
         compose.onNodeWithTag("period-Insurance-yearly").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("budget-Insurance").performTextInput("2400")
         compose.onNodeWithText("≈ $200.00 a month").assertExists()

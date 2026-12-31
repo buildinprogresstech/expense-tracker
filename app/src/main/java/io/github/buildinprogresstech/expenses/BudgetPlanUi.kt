@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -23,6 +24,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -47,19 +49,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.buildinprogresstech.expenses.core.BUDGET_SO_FAR
+import io.github.buildinprogresstech.expenses.core.BudgetLine
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.LineEdit
+import io.github.buildinprogresstech.expenses.core.LineKind
 import io.github.buildinprogresstech.expenses.core.REVIEW_MONTHS
 import io.github.buildinprogresstech.expenses.core.ReviewItem
 import io.github.buildinprogresstech.expenses.core.StarterCategory
 import io.github.buildinprogresstech.expenses.core.budgetReview
 import io.github.buildinprogresstech.expenses.core.budgetSummary
 import io.github.buildinprogresstech.expenses.core.budgetText
+import io.github.buildinprogresstech.expenses.core.derivedPlan
 import io.github.buildinprogresstech.expenses.core.fullMonthsBefore
 import io.github.buildinprogresstech.expenses.core.hiddenCategories
 import io.github.buildinprogresstech.expenses.core.keepUntil
 import io.github.buildinprogresstech.expenses.core.lastMonthSpend
+import io.github.buildinprogresstech.expenses.core.linesOf
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.missingStarters
 import io.github.buildinprogresstech.expenses.core.paceOverrun
@@ -69,6 +77,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 
 data class BudgetPlanState(
@@ -88,12 +97,19 @@ data class BudgetPlanState(
     val lastMonthLabel: String = "",
     val paceOverrun: Double = 0.0,
     val paceLabel: String = "",
+    val lines: List<BudgetLine> = emptyList(),
 )
 
 data class BudgetPlanActions(
     val onBack: () -> Unit = {},
     val onSaveIncome: (String) -> Unit = {},
-    val onSaveBudgets: (Map<String, String>, Map<String, BudgetPeriod>) -> Unit = { _, _ -> },
+    val onSaveBudgets: (
+        Map<String, String>,
+        Map<String, BudgetPeriod>,
+        Map<String, String>,
+        Map<String, BudgetPeriod>,
+    ) -> Unit = { _, _, _, _ -> },
+    val onLineEdit: (LineEdit) -> Unit = {},
     val onMoveCategory: (String, String) -> Unit = { _, _ -> },
     val onGroupEdit: (GroupEdit) -> Unit = {},
     val onAddStarters: (List<String>) -> Unit = {},
@@ -115,6 +131,17 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     val changedPeriods = periods.filter { (c, p) ->
         c in state.categories && p != savedPeriod(c) && (savedPlan(c) != null || !typed[c].isNullOrBlank())
     }
+    var lineTyped by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
+    var linePeriods by remember(state.saves) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
+    val ordinaryLines = state.lines.filter { it.kind == LineKind.LINE }
+    val changedLineTyped = lineTyped.filterKeys { id -> ordinaryLines.any { it.id == id } }
+    val changedLinePeriods = linePeriods.filter { (id, p) -> ordinaryLines.any { it.id == id && it.period != p } }
+
+    var addLineCategory by remember { mutableStateOf<String?>(null) }
+    var renameLine by remember { mutableStateOf<BudgetLine?>(null) }
+    var renameLineInput by remember { mutableStateOf("") }
+    var moveTarget by remember { mutableStateOf<LineMoveTarget?>(null) }
+    var unsplitCategory by remember { mutableStateOf<String?>(null) }
 
     var incomeText by remember(state.income, state.currency) {
         mutableStateOf(state.income?.let { budgetText(it, state.currency) }.orEmpty())
@@ -255,59 +282,193 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         groupCats.forEach { c ->
-                            val curPeriod = periods[c] ?: savedPeriod(c)
-                            val savedText = budgetText(savedPlan(c)?.amount, state.currency)
-                            val shownText = typed[c] ?: savedText
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                                    var catMenuOpen by remember { mutableStateOf(false) }
-                                    Box {
-                                        TextButton(onClick = { catMenuOpen = true }, modifier = Modifier.testTag("group-of-$c")) {
-                                            Text("${state.categoryGroups[c] ?: group} ▾", fontSize = 13.sp)
+                            val catLines = linesOf(c, state.lines)
+                            val groupButton: @Composable () -> Unit = {
+                                var catMenuOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    TextButton(onClick = { catMenuOpen = true }, modifier = Modifier.testTag("group-of-$c")) {
+                                        Text("${state.categoryGroups[c] ?: group} ▾", fontSize = 13.sp)
+                                    }
+                                    DropdownMenu(expanded = catMenuOpen, onDismissRequest = { catMenuOpen = false }) {
+                                        state.groups.forEach { g ->
+                                            DropdownMenuItem(
+                                                text = { Text(g) },
+                                                onClick = { catMenuOpen = false; actions.onMoveCategory(c, g) },
+                                            )
                                         }
-                                        DropdownMenu(expanded = catMenuOpen, onDismissRequest = { catMenuOpen = false }) {
-                                            state.groups.forEach { g ->
-                                                DropdownMenuItem(
-                                                    text = { Text(g) },
-                                                    onClick = { catMenuOpen = false; actions.onMoveCategory(c, g) },
-                                                )
+                                    }
+                                }
+                            }
+                            if (catLines.isEmpty()) {
+                                val curPeriod = periods[c] ?: savedPeriod(c)
+                                val savedText = budgetText(savedPlan(c)?.amount, state.currency)
+                                val shownText = typed[c] ?: savedText
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                        groupButton()
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                                            SegmentedButton(
+                                                selected = curPeriod == BudgetPeriod.MONTHLY,
+                                                onClick = { periods = if (BudgetPeriod.MONTHLY == savedPeriod(c)) periods - c else periods + (c to BudgetPeriod.MONTHLY) },
+                                                shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                                modifier = Modifier.testTag("period-$c-monthly"),
+                                            ) { Text("Monthly", fontSize = 12.sp) }
+                                            SegmentedButton(
+                                                selected = curPeriod == BudgetPeriod.YEARLY,
+                                                onClick = { periods = if (BudgetPeriod.YEARLY == savedPeriod(c)) periods - c else periods + (c to BudgetPeriod.YEARLY) },
+                                                shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                                modifier = Modifier.testTag("period-$c-yearly"),
+                                            ) { Text("Yearly", fontSize = 12.sp) }
+                                        }
+                                        OutlinedTextField(
+                                            shownText,
+                                            { text -> typed = if (text == savedText) typed - c else typed + (c to text) },
+                                            placeholder = { Text("No budget", fontSize = 12.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.width(140.dp).testTag("budget-$c"),
+                                        )
+                                    }
+                                    if (curPeriod == BudgetPeriod.YEARLY) {
+                                        val yearly = parsePrice(shownText, state.currency)
+                                        if (yearly != null && yearly > 0) {
+                                            Text("≈ ${(yearly / 12).money()} a month", fontSize = 12.sp, color = Muted)
+                                        }
+                                    }
+                                    state.lastMonth[c]?.let {
+                                        Text("spent ${it.money()} in ${state.lastMonthLabel}", fontSize = 12.sp, color = Muted)
+                                    }
+                                    TextButton(
+                                        onClick = { actions.onLineEdit(LineEdit.Split(c, List(5) { UUID.randomUUID().toString() })) },
+                                        modifier = Modifier.testTag("split-$c"),
+                                    ) { Text("Split into lines") }
+                                }
+                            } else {
+                                val total = derivedPlan(catLines)
+                                val ordinary = catLines.filter { it.kind == LineKind.LINE }
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${categoryEmoji(c)}  $c", fontSize = 15.sp, modifier = Modifier.weight(1f))
+                                        groupButton()
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                total?.let { "${it.amount.money()} ${if (it.period == BudgetPeriod.YEARLY) "a year" else "a month"}" } ?: "No budget",
+                                                fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                                            )
+                                            if (total?.period == BudgetPeriod.YEARLY) {
+                                                Text("≈ ${(total.amount / 12).money()} a month", fontSize = 12.sp, color = Muted)
                                             }
                                         }
                                     }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                                        SegmentedButton(
-                                            selected = curPeriod == BudgetPeriod.MONTHLY,
-                                            onClick = { periods = if (BudgetPeriod.MONTHLY == savedPeriod(c)) periods - c else periods + (c to BudgetPeriod.MONTHLY) },
-                                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                                            modifier = Modifier.testTag("period-$c-monthly"),
-                                        ) { Text("Monthly", fontSize = 12.sp) }
-                                        SegmentedButton(
-                                            selected = curPeriod == BudgetPeriod.YEARLY,
-                                            onClick = { periods = if (BudgetPeriod.YEARLY == savedPeriod(c)) periods - c else periods + (c to BudgetPeriod.YEARLY) },
-                                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                                            modifier = Modifier.testTag("period-$c-yearly"),
-                                        ) { Text("Yearly", fontSize = 12.sp) }
+                                    catLines.forEachIndexed { pos, line ->
+                                        if (line.kind == LineKind.ADJUSTMENT) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                                    .background(Amber.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
+                                                    .padding(start = 8.dp),
+                                            ) {
+                                                Text("Adjustment · from the review", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                                Text(line.amount.money().replace("-", "−"), fontSize = 14.sp)
+                                                IconButton(
+                                                    onClick = { actions.onLineEdit(LineEdit.RemoveAdjustment(c)) },
+                                                    modifier = Modifier.testTag("remove-adjustment-$c"),
+                                                ) { Text("✕") }
+                                            }
+                                        } else {
+                                            val ordinaryIndex = ordinary.indexOfFirst { it.id == line.id }
+                                            val linePeriod = linePeriods[line.id] ?: line.period
+                                            val savedLineText = budgetText(line.amount, state.currency)
+                                            val shownLineText = lineTyped[line.id] ?: savedLineText
+                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                var lineMenuOpen by remember { mutableStateOf(false) }
+                                                Box {
+                                                    TextButton(
+                                                        onClick = { lineMenuOpen = true },
+                                                        modifier = Modifier.testTag("line-menu-$c-$pos"),
+                                                    ) { Text(line.name, fontSize = 14.sp) }
+                                                    DropdownMenu(expanded = lineMenuOpen, onDismissRequest = { lineMenuOpen = false }) {
+                                                        DropdownMenuItem(
+                                                            text = { Text("Rename") },
+                                                            onClick = { lineMenuOpen = false; renameLineInput = line.name; renameLine = line },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move to…") },
+                                                            onClick = { lineMenuOpen = false; moveTarget = LineMoveTarget.Single(line) },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move up") },
+                                                            enabled = ordinaryIndex > 0,
+                                                            onClick = { lineMenuOpen = false; actions.onLineEdit(LineEdit.Reorder(line.id, -1)) },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Move down") },
+                                                            enabled = ordinaryIndex in 0 until ordinary.lastIndex,
+                                                            onClick = { lineMenuOpen = false; actions.onLineEdit(LineEdit.Reorder(line.id, 1)) },
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text("Remove") },
+                                                            onClick = { lineMenuOpen = false; actions.onLineEdit(LineEdit.Remove(line.id)) },
+                                                        )
+                                                    }
+                                                }
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
+                                                        SegmentedButton(
+                                                            selected = linePeriod == BudgetPeriod.MONTHLY,
+                                                            onClick = {
+                                                                linePeriods = if (BudgetPeriod.MONTHLY == line.period) linePeriods - line.id else linePeriods + (line.id to BudgetPeriod.MONTHLY)
+                                                            },
+                                                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                                                            modifier = Modifier.testTag("line-period-$c-$pos-monthly"),
+                                                        ) { Text("Monthly", fontSize = 12.sp) }
+                                                        SegmentedButton(
+                                                            selected = linePeriod == BudgetPeriod.YEARLY,
+                                                            onClick = {
+                                                                linePeriods = if (BudgetPeriod.YEARLY == line.period) linePeriods - line.id else linePeriods + (line.id to BudgetPeriod.YEARLY)
+                                                            },
+                                                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                                                            modifier = Modifier.testTag("line-period-$c-$pos-yearly"),
+                                                        ) { Text("Yearly", fontSize = 12.sp) }
+                                                    }
+                                                    OutlinedTextField(
+                                                        shownLineText,
+                                                        { text -> lineTyped = if (text == savedLineText) lineTyped - line.id else lineTyped + (line.id to text) },
+                                                        placeholder = { Text("0", fontSize = 12.sp) },
+                                                        singleLine = true,
+                                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                        modifier = Modifier.width(110.dp).testTag("line-$c-$pos"),
+                                                    )
+                                                }
+                                                if (linePeriod == BudgetPeriod.YEARLY) {
+                                                    val yearly = parsePrice(shownLineText, state.currency)
+                                                    if (yearly != null && yearly > 0) {
+                                                        Text("≈ ${(yearly / 12).money()} a month", fontSize = 12.sp, color = Muted)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
-                                    OutlinedTextField(
-                                        shownText,
-                                        { text -> typed = if (text == savedText) typed - c else typed + (c to text) },
-                                        placeholder = { Text("No budget", fontSize = 12.sp) },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.width(140.dp).testTag("budget-$c"),
-                                    )
-                                }
-                                if (curPeriod == BudgetPeriod.YEARLY) {
-                                    val yearly = parsePrice(shownText, state.currency)
-                                    if (yearly != null && yearly > 0) {
-                                        Text("≈ ${(yearly / 12).money()} a month", fontSize = 12.sp, color = Muted)
+                                    if (ordinary.any { it.name == BUDGET_SO_FAR }) {
+                                        Text("Fill in the lines, then lower or remove \"$BUDGET_SO_FAR\".", fontSize = 12.sp, color = Muted)
                                     }
-                                }
-                                state.lastMonth[c]?.let {
-                                    Text("spent ${it.money()} in ${state.lastMonthLabel}", fontSize = 12.sp, color = Muted)
+                                    state.lastMonth[c]?.let {
+                                        Text("spent ${it.money()} in ${state.lastMonthLabel}", fontSize = 12.sp, color = Muted)
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(
+                                            onClick = { addLineCategory = c },
+                                            modifier = Modifier.testTag("add-line-$c"),
+                                        ) { Text("+ Add a line") }
+                                        TextButton(
+                                            onClick = { unsplitCategory = c },
+                                            modifier = Modifier.testTag("unsplit-$c"),
+                                        ) { Text("Use one amount") }
+                                    }
                                 }
                             }
                         }
@@ -317,10 +478,45 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
 
             Text("Total: ${summary.planned.money()} a month", fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Button(
-                enabled = (changedTyped.isNotEmpty() || changedPeriods.isNotEmpty()) && !state.busy,
+                enabled = (
+                    changedTyped.isNotEmpty() || changedPeriods.isNotEmpty() ||
+                        changedLineTyped.isNotEmpty() || changedLinePeriods.isNotEmpty()
+                    ) && !state.busy,
                 colors = ButtonDefaults.buttonColors(containerColor = Indigo),
-                onClick = { actions.onSaveBudgets(changedTyped, changedPeriods) },
+                onClick = { actions.onSaveBudgets(changedTyped, changedPeriods, changedLineTyped, changedLinePeriods) },
             ) { Text("Save budgets") }
+
+            val unassignedLines = state.lines.filter { it.category.isEmpty() }
+            if (unassignedLines.isNotEmpty()) {
+                SectionCard("Needs a category") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        unassignedLines.groupBy { it.removedFrom }.forEach { (removedFrom, groupLines) ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "You removed ${categoryEmoji(removedFrom)} $removedFrom. Its lines aren't counted until you move them. Your $removedFrom expenses are unchanged.",
+                                    fontSize = 13.sp,
+                                )
+                                groupLines.sortedBy { it.position }.forEach { l ->
+                                    Text(
+                                        "${l.name} · ${l.amount.money()} ${if (l.period == BudgetPeriod.YEARLY) "a year" else "a month"}",
+                                        fontSize = 13.sp, color = Muted,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = { moveTarget = LineMoveTarget.Removed(removedFrom) },
+                                        modifier = Modifier.testTag("assign-$removedFrom"),
+                                    ) { Text("Move to…") }
+                                    TextButton(
+                                        onClick = { actions.onLineEdit(LineEdit.DeleteRemoved(removedFrom)) },
+                                        modifier = Modifier.testTag("delete-unassigned-$removedFrom"),
+                                    ) { Text("Delete lines") }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -425,6 +621,177 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
             dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Cancel") } },
         )
     }
+
+    addLineCategory?.let { cat ->
+        AddLineDialog(
+            category = cat,
+            onAdd = { name, amount, period ->
+                actions.onLineEdit(LineEdit.Add(cat, UUID.randomUUID().toString(), name, amount, period))
+            },
+            onDismiss = { addLineCategory = null },
+        )
+    }
+
+    renameLine?.let { line ->
+        AlertDialog(
+            onDismissRequest = { renameLine = null },
+            title = { Text("Rename line") },
+            text = {
+                OutlinedTextField(
+                    renameLineInput,
+                    { renameLineInput = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("rename-line-input"),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.onLineEdit(LineEdit.Rename(line.id, renameLineInput))
+                    renameLine = null
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameLine = null }) { Text("Cancel") } },
+        )
+    }
+
+    moveTarget?.let { target ->
+        val options = target.options(state.categories)
+        MoveToDialog(
+            title = target.title,
+            options = options,
+            onMove = { chosen ->
+                actions.onLineEdit(target.edit(chosen, UUID.randomUUID().toString()))
+                moveTarget = null
+            },
+            onDismiss = { moveTarget = null },
+        )
+    }
+
+    unsplitCategory?.let { name ->
+        val catLines = linesOf(name, state.lines)
+        val derived = derivedPlan(catLines)
+        val totalText = derived?.let { "${it.amount.money()} ${if (it.period == BudgetPeriod.YEARLY) "a year" else "a month"}" }
+            ?: "$0.00 a month"
+        AlertDialog(
+            onDismissRequest = { unsplitCategory = null },
+            title = { Text("Use one amount for $name?") },
+            text = { Text("Its ${catLines.size} lines are deleted. The budget stays $totalText.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    actions.onLineEdit(LineEdit.UseOneAmount(name))
+                    unsplitCategory = null
+                }) { Text("Use one amount") }
+            },
+            dismissButton = { TextButton(onClick = { unsplitCategory = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private sealed interface LineMoveTarget {
+    val title: String
+    fun options(categories: List<String>): List<String>
+    fun edit(target: String, splitId: String): LineEdit
+
+    data class Single(val line: BudgetLine) : LineMoveTarget {
+        override val title: String get() = "Move ${line.name} to"
+        override fun options(categories: List<String>) = categories.filterNot { it.equals(line.category, ignoreCase = true) }
+        override fun edit(target: String, splitId: String) = LineEdit.MoveTo(line.id, target, splitId)
+    }
+
+    data class Removed(val removedFrom: String) : LineMoveTarget {
+        override val title: String get() = "Move $removedFrom's lines to"
+        override fun options(categories: List<String>) = categories
+        override fun edit(target: String, splitId: String) = LineEdit.AssignRemoved(removedFrom, target, splitId)
+    }
+}
+
+@Composable
+private fun MoveToDialog(
+    title: String,
+    options: List<String>,
+    onMove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by remember(options) { mutableStateOf(options.firstOrNull().orEmpty()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { c ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { selected = c },
+                    ) {
+                        RadioButton(selected = selected == c, onClick = { selected = c })
+                        Text(c)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = options.isNotEmpty(),
+                onClick = { onMove(selected) },
+            ) { Text("Move") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun AddLineDialog(
+    category: String,
+    onAdd: (String, String, BudgetPeriod) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(category) { mutableStateOf("") }
+    var amount by remember(category) { mutableStateOf("") }
+    var period by remember(category) { mutableStateOf(BudgetPeriod.MONTHLY) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add a line to $category") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    name,
+                    { name = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("new-line-name"),
+                )
+                OutlinedTextField(
+                    amount,
+                    { amount = it },
+                    label = { Text("Amount (optional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth().testTag("new-line-amount"),
+                )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = period == BudgetPeriod.MONTHLY,
+                        onClick = { period = BudgetPeriod.MONTHLY },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        modifier = Modifier.testTag("new-line-period-monthly"),
+                    ) { Text("Monthly", fontSize = 12.sp) }
+                    SegmentedButton(
+                        selected = period == BudgetPeriod.YEARLY,
+                        onClick = { period = BudgetPeriod.YEARLY },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        modifier = Modifier.testTag("new-line-period-yearly"),
+                    ) { Text("Yearly", fontSize = 12.sp) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = name.isNotBlank(),
+                onClick = { onAdd(name, amount, period); onDismiss() },
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** The Budget plan page backed by the app; the rules and writes live in :core and [ExpenseRepo]. */
@@ -490,11 +857,11 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
         BudgetPlanActions(
             onBack = onBack,
             onSaveIncome = { text -> run { app.saveIncome(text); "✓ Saved" } },
-            onSaveBudgets = { typed, periods ->
+            onSaveBudgets = { typed, periods, _, _ ->
                 if (!busy) {
                     busy = true
                     scope.launch {
-                        val result = runCatching { app.saveBudgetPlans(typed, periods) }
+                        val result = runCatching { app.saveBudgetPlans(typed, periods, emptyMap(), emptyMap()) }
                         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                         status = result.fold({ saves++; "✓ Saved" }, { "⚠ ${it.message}" })
                         busy = false
