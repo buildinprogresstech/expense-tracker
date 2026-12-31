@@ -15,6 +15,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import io.github.buildinprogresstech.expenses.core.BudgetLine
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
+import io.github.buildinprogresstech.expenses.core.LineKind
 import io.github.buildinprogresstech.expenses.core.SplitItem
 import io.github.buildinprogresstech.expenses.core.Tax
 import kotlinx.coroutines.flow.Flow
@@ -26,11 +29,11 @@ import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
  * in app/schemas (exported by the build, committed) and a test in MigrationTest.
  */
 @Database(
-    version = 6,
+    version = 7,
     exportSchema = true,
     entities = [
         ExpenseRow::class, BudgetRow::class, CategoryRow::class, ReceiptReadRow::class, ReceiptItemRow::class, MetaRow::class,
-        KeptReceiptRow::class, FxRateRow::class, GeminiUsageRow::class, BudgetGroupRow::class,
+        KeptReceiptRow::class, FxRateRow::class, GeminiUsageRow::class, BudgetGroupRow::class, BudgetLineRow::class,
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -85,6 +88,13 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE `budgets` ADD COLUMN `period` TEXT NOT NULL DEFAULT 'monthly'")
                 }
             },
+            // 7: lines inside a category's budget.
+            object : androidx.room.migration.Migration(6, 7) {
+                override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                    db.execSQL("CREATE TABLE IF NOT EXISTS `budget_lines` (`id` TEXT NOT NULL, `category` TEXT NOT NULL, `name` TEXT NOT NULL, `amount` REAL NOT NULL, `period` TEXT NOT NULL DEFAULT 'monthly', `kind` TEXT NOT NULL DEFAULT 'line', `position` INTEGER NOT NULL, `removedFrom` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))")
+                    db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_lines_category` ON `budget_lines` (`category`)")
+                }
+            },
         )
 
         fun open(context: Context): AppDatabase =
@@ -134,6 +144,28 @@ data class BudgetRow(
     val amount: Double,
     @ColumnInfo(defaultValue = "'monthly'") val period: String = "monthly",
 )
+
+/** One line of a category's budget (:core's BudgetLine); category "" = unassigned, removedFrom = the removed category. */
+@Entity(tableName = "budget_lines", indices = [Index("category")])
+data class BudgetLineRow(
+    @PrimaryKey val id: String,
+    val category: String,
+    val name: String,
+    val amount: Double,
+    @ColumnInfo(defaultValue = "'monthly'") val period: String = "monthly",
+    @ColumnInfo(defaultValue = "'line'") val kind: String = "line",
+    val position: Int,
+    @ColumnInfo(defaultValue = "''") val removedFrom: String = "",
+) {
+    fun toCore() = BudgetLine(
+        id, category, name, amount, BudgetPeriod.of(period) ?: BudgetPeriod.MONTHLY,
+        LineKind.of(kind) ?: LineKind.LINE, position, removedFrom,
+    )
+
+    companion object {
+        fun of(l: BudgetLine) = BudgetLineRow(l.id, l.category, l.name, l.amount, l.period.id, l.kind.id, l.position, l.removedFrom)
+    }
+}
 
 /** The category list, in the order the app shows it. */
 @Entity(tableName = "categories")
@@ -262,6 +294,27 @@ abstract class ExpenseDao {
     open suspend fun replaceBudgetGroups(rows: List<BudgetGroupRow>) {
         clearBudgetGroups()
         insertBudgetGroups(rows.mapIndexed { i, r -> r.copy(position = i) })
+    }
+
+    // --- budget lines ---
+
+    @Query("SELECT * FROM budget_lines ORDER BY category, removedFrom, position, id")
+    abstract fun observeBudgetLines(): Flow<List<BudgetLineRow>>
+
+    @Query("SELECT * FROM budget_lines ORDER BY category, removedFrom, position, id")
+    abstract suspend fun budgetLines(): List<BudgetLineRow>
+
+    @Query("DELETE FROM budget_lines")
+    abstract suspend fun clearBudgetLines()
+
+    @Insert
+    abstract suspend fun insertBudgetLines(rows: List<BudgetLineRow>)
+
+    /** Rewrites every line; positions are kept as given (:core numbers them). */
+    @Transaction
+    open suspend fun replaceBudgetLines(rows: List<BudgetLineRow>) {
+        clearBudgetLines()
+        insertBudgetLines(rows)
     }
 
     @Query("SELECT * FROM receipt_reads WHERE fileId = :fileId")

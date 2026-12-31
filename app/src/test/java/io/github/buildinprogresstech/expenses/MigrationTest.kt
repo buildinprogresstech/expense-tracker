@@ -5,6 +5,8 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.buildinprogresstech.expenses.core.BudgetLine
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -21,7 +23,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class MigrationTest {
     private val name = "migration-test.db"
-    private val latest = 6
+    private val latest = 7
 
     @get:Rule
     val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
@@ -237,6 +239,65 @@ class MigrationTest {
                 assertEquals("5200.0", dao.meta("budget.income"))
                 dao.deleteMeta("budget.income")
                 assertEquals(null, dao.meta("budget.income"))
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** Version 6 to 7 adds budget_lines: budgets, categories and meta stay, lines start empty, defaults apply. */
+    @Test
+    fun version6To7KeepsBudgetsAndStartsWithoutLines() {
+        helper.createDatabase(name, 6).use { db ->
+            db.execSQL("INSERT INTO categories (name, position, emoji, hint, budgetGroup) VALUES ('Groceries',0,'🛒','','Needs'),('Travel',1,'','','Wants')")
+            db.execSQL("INSERT INTO budgets (category, amount, period) VALUES ('Groceries',400.0,'monthly'),('Travel',3200.0,'yearly')")
+            db.execSQL("INSERT INTO meta VALUES ('budget.income','5200.0')")
+        }
+        helper.runMigrationsAndValidate(name, 7, true, *AppDatabase.MIGRATIONS).use { db ->
+            db.query("SELECT category, amount, period FROM budgets ORDER BY category").use {
+                val rows = generateSequence {
+                    if (it.moveToNext()) listOf(it.getString(0), it.getDouble(1).toString(), it.getString(2)) else null
+                }.toList()
+                assertEquals(listOf(listOf("Groceries", "400.0", "monthly"), listOf("Travel", "3200.0", "yearly")), rows)
+            }
+            db.query("SELECT name, position, emoji, hint, budgetGroup FROM categories ORDER BY position").use {
+                val rows = generateSequence {
+                    if (it.moveToNext()) {
+                        listOf(it.getString(0), it.getInt(1).toString(), it.getString(2), it.getString(3), it.getString(4))
+                    } else {
+                        null
+                    }
+                }.toList()
+                assertEquals(listOf(listOf("Groceries", "0", "🛒", "", "Needs"), listOf("Travel", "1", "", "", "Wants")), rows)
+            }
+            db.query("SELECT key, value FROM meta").use {
+                it.moveToFirst()
+                assertEquals(listOf("budget.income", "5200.0"), listOf(it.getString(0), it.getString(1)))
+            }
+            db.query("SELECT COUNT(*) FROM budget_lines").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+
+            db.execSQL("INSERT INTO budget_lines (id, category, name, amount, position) VALUES ('l-1','Groceries','Weekly shop',600.0,0)")
+            db.query("SELECT period, kind, removedFrom FROM budget_lines WHERE id = 'l-1'").use {
+                it.moveToFirst()
+                assertEquals(listOf("monthly", "line", ""), listOf(it.getString(0), it.getString(1), it.getString(2)))
+            }
+            db.execSQL("DELETE FROM budget_lines WHERE id = 'l-1'")
+        }
+        val room = Room.databaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.MIGRATIONS).build()
+        try {
+            runBlocking {
+                val dao = room.dao()
+                dao.replaceBudgetLines(listOf(BudgetLineRow("l-2", "Travel", "Big trip", 3200.0, "yearly", "line", 0)))
+                assertEquals(
+                    BudgetLine("l-2", "Travel", "Big trip", 3200.0, BudgetPeriod.YEARLY),
+                    dao.budgetLines().single().toCore(),
+                )
+                assertEquals(1, dao.observeBudgetLines().first().size)
+                assertEquals(
+                    listOf(BudgetRow("Groceries", 400.0, "monthly"), BudgetRow("Travel", 3200.0, "yearly")),
+                    dao.budgets(),
+                )
             }
         } finally {
             room.close()
