@@ -60,7 +60,7 @@ jobs:
       - name: Summary
         run: |
           {
-            echo 'Images in the play-listing artifact; on main they replace listing-images, and the next release tag uploads changed ones to Play, held for review.'
+            echo 'Images in the play-listing artifact; on main they replace listing-images, and the next release tag uploads changed ones to Play, held by Managed publishing.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:

@@ -149,8 +149,9 @@ jobs:
           mappingFile: expenses-${{ needs.release.outputs.name }}-mapping.txt
           whatsNewDirectory: distribution/whatsnew
 
-  # Uploads changed listing images from the listing-images branch (ADR 0025) after the draft, held until the owner sends
-  # them for review (ADR 0026). Separate from `play` so it can be re-run alone after fixing an image.
+  # Uploads changed listing images from the listing-images branch (ADR 0025) after the draft and sends them for review;
+  # Managed publishing holds them until the owner publishes (ADR 0027). Separate from `play` so it can be re-run alone
+  # after fixing an image.
   play-images:
     needs: [release, play]
     runs-on: ubuntu-latest
@@ -188,7 +189,9 @@ jobs:
 
       - run: pip install google-auth==2.40.3 requests==2.32.4
 
-      - name: Upload changed images, held for review
+      - name: Upload changed images, held by Managed publishing
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          # Set to "on" in the Prod environment once Managed publishing is on in Play Console (ADR 0027).
+          PLAY_MANAGED_PUBLISHING: ${{ vars.PLAY_MANAGED_PUBLISHING }}
         run: python3 -I .github/scripts/play-listing-images.py listing
