@@ -35,6 +35,11 @@ import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
 import io.github.buildinprogresstech.expenses.core.META_INCOME
 import io.github.buildinprogresstech.expenses.core.incomeFromMeta
+import io.github.buildinprogresstech.expenses.core.DEFAULT_REVIEW_THRESHOLD
+import io.github.buildinprogresstech.expenses.core.META_REVIEW_THRESHOLD
+import io.github.buildinprogresstech.expenses.core.reviewThresholdFromMeta
+import io.github.buildinprogresstech.expenses.core.reviewThresholdProblem
+import io.github.buildinprogresstech.expenses.core.reviewThresholdToMeta
 import io.github.buildinprogresstech.expenses.core.categoryGroups as coreCategoryGroups
 import io.github.buildinprogresstech.expenses.core.assignmentsAfterGroupEdit
 import io.github.buildinprogresstech.expenses.core.editBudgetPlans
@@ -129,6 +134,8 @@ data class ExpenseData(
     /** Every listed category's resolved budget group, in category order. */
     val categoryGroups: Map<String, String> = coreCategoryGroups(DEFAULT_CATEGORIES, emptyMap(), DEFAULT_BUDGET_GROUPS),
     val income: Double? = null,
+    /** Budget review threshold percent; null means Off. */
+    val reviewThreshold: Int? = DEFAULT_REVIEW_THRESHOLD,
 )
 
 val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
@@ -165,6 +172,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             groups = groups,
             categoryGroups = coreCategoryGroups(categories, assigned, groups),
             income = incomeFromMeta(meta[META_INCOME]),
+            reviewThreshold = reviewThresholdFromMeta(meta[META_REVIEW_THRESHOLD]),
         )
     }
 
@@ -354,6 +362,12 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         val value = parseIncome(text, settings().currency).getOrElse { throw IOException(it.message) }
         if (value == null) dao.deleteMeta(META_INCOME) else dao.setMeta(MetaRow(META_INCOME, value.toString()))
         value
+    }
+
+    /** Saves the budget review threshold percent (null = Off); throws when refused. */
+    suspend fun saveReviewThreshold(t: Int?) {
+        reviewThresholdProblem(t)?.let { throw IOException(it) }
+        dao.setMeta(MetaRow(META_REVIEW_THRESHOLD, reviewThresholdToMeta(t)))
     }
 
     /** Adds the picked household starter categories (above Other, with emoji, hint and group); returns their names. */

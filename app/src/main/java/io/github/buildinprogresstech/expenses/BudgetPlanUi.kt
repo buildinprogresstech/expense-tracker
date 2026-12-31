@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,14 +50,25 @@ import androidx.compose.ui.unit.sp
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.REVIEW_MONTHS
+import io.github.buildinprogresstech.expenses.core.ReviewItem
 import io.github.buildinprogresstech.expenses.core.StarterCategory
+import io.github.buildinprogresstech.expenses.core.budgetReview
 import io.github.buildinprogresstech.expenses.core.budgetSummary
 import io.github.buildinprogresstech.expenses.core.budgetText
+import io.github.buildinprogresstech.expenses.core.fullMonthsBefore
+import io.github.buildinprogresstech.expenses.core.hiddenCategories
+import io.github.buildinprogresstech.expenses.core.keepUntil
+import io.github.buildinprogresstech.expenses.core.lastMonthSpend
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.missingStarters
+import io.github.buildinprogresstech.expenses.core.paceOverrun
 import io.github.buildinprogresstech.expenses.core.parsePrice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 data class BudgetPlanState(
@@ -70,6 +82,12 @@ data class BudgetPlanState(
     val status: String? = null,
     val busy: Boolean = false,
     val saves: Int = 0,
+    val review: List<ReviewItem> = emptyList(),
+    val reviewMonthLabels: List<String> = emptyList(),
+    val lastMonth: Map<String, Double> = emptyMap(),
+    val lastMonthLabel: String = "",
+    val paceOverrun: Double = 0.0,
+    val paceLabel: String = "",
 )
 
 data class BudgetPlanActions(
@@ -79,6 +97,8 @@ data class BudgetPlanActions(
     val onMoveCategory: (String, String) -> Unit = { _, _ -> },
     val onGroupEdit: (GroupEdit) -> Unit = {},
     val onAddStarters: (List<String>) -> Unit = {},
+    val onReviewSet: (ReviewItem, Map<String, Double>) -> Unit = { _, _ -> },
+    val onReviewKeep: (String) -> Unit = {},
 )
 
 /** The Budget plan page without the app behind it, so it can be previewed and tested. */
@@ -122,6 +142,18 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            state.review.forEach { item ->
+                key(item.over.category) {
+                    BudgetReviewCard(
+                        item = item,
+                        left = summary.left,
+                        totalPlanned = summary.planned,
+                        monthLabels = state.reviewMonthLabels,
+                        onSet = { changes -> actions.onReviewSet(item, changes) },
+                        onKeep = actions.onReviewKeep,
+                    )
+                }
+            }
             SectionCard("Income") {
                 OutlinedTextField(
                     incomeText,
@@ -161,6 +193,17 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                                 Text("Aim to keep at least 5% for saving.", fontSize = 13.sp, color = Amber)
                             }
                         }
+                    }
+                    val income = state.income
+                    if (income != null && left != null && state.paceOverrun > 0) {
+                        val paceLeft = left - state.paceOverrun
+                        if (paceLeft >= 0) {
+                            val pct = (paceLeft / income * 100).roundToInt()
+                            Text("At ${state.paceLabel} spending: ${paceLeft.money()} left ($pct%)", fontSize = 13.sp, color = Amber)
+                        } else {
+                            Text("At ${state.paceLabel} spending: ${(-paceLeft).money()} short", fontSize = 13.sp, color = Red)
+                        }
+                        Text("Counts only categories that went over their budget.", fontSize = 12.sp, color = Muted)
                     }
                 }
             }
@@ -262,6 +305,9 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                                     if (yearly != null && yearly > 0) {
                                         Text("≈ ${(yearly / 12).money()} a month", fontSize = 12.sp, color = Muted)
                                     }
+                                }
+                                state.lastMonth[c]?.let {
+                                    Text("spent ${it.money()} in ${state.lastMonthLabel}", fontSize = 12.sp, color = Muted)
                                 }
                             }
                         }
@@ -387,9 +433,29 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
+    val phone by app.reviewPhone.collectAsStateWithLifecycle()
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var saves by remember { mutableStateOf(0) }
+
+    val today = LocalDate.now()
+    val core = remember(data) { data.expenses.map { it.toCore() } }
+    val review = remember(data, phone, settings.currency) {
+        budgetReview(
+            data.categories, data.budgetPlans, data.categoryGroups, core, settings.currency, today,
+            data.reviewThreshold, hiddenCategories(phone.hidden, today),
+        )
+    }
+    val lastMonth = remember(data, settings.currency) { lastMonthSpend(core, data.categories, settings.currency, today) }
+    val pace = remember(data, settings.currency) {
+        if (data.reviewThreshold == null) 0.0
+        else paceOverrun(data.categories, data.budgetPlans, core, settings.currency, today)
+    }
+    val monthFormat = DateTimeFormatter.ofPattern("MMM", Locale.CANADA)
+    val reviewMonthLabels = fullMonthsBefore(today, REVIEW_MONTHS).map { it.format(monthFormat) }
+    val lastMonthLabel = fullMonthsBefore(today, 1).single().format(monthFormat)
+    val paceMonths = fullMonthsBefore(today, REVIEW_MONTHS)
+    val paceLabel = "${paceMonths.first().format(monthFormat)}–${paceMonths.last().format(monthFormat)}"
 
     fun run(then: suspend () -> String) {
         if (busy) return
@@ -414,6 +480,12 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
             status = status,
             busy = busy,
             saves = saves,
+            review = review,
+            reviewMonthLabels = reviewMonthLabels,
+            lastMonth = lastMonth,
+            lastMonthLabel = lastMonthLabel,
+            paceOverrun = pace,
+            paceLabel = paceLabel,
         ),
         BudgetPlanActions(
             onBack = onBack,
@@ -428,6 +500,26 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
                         busy = false
                     }
                 }
+            },
+            onReviewSet = { item, changes ->
+                if (!busy) {
+                    val typed = changes.mapValues { budgetText(it.value, settings.currency) }
+                    busy = true
+                    scope.launch {
+                        val result = runCatching { app.saveBudgetPlans(typed, emptyMap()) }
+                        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+                        val yearSuffix = if (item.over.plan.period == BudgetPeriod.YEARLY) " a year" else ""
+                        status = result.fold(
+                            { saves++; "✓ ${item.over.category} set to ${item.over.suggested.money()}$yearSuffix" },
+                            { "⚠ ${it.message}" },
+                        )
+                        busy = false
+                    }
+                }
+            },
+            onReviewKeep = { c ->
+                app.keepBudget(c)
+                status = "✓ $c hidden from the review until ${keepUntil(today).format(DateTimeFormatter.ofPattern("MMM d", Locale.CANADA))}"
             },
             onMoveCategory = { category, group -> run { app.setCategoryGroup(category, group); "✓ Saved" } },
             onGroupEdit = { edit ->

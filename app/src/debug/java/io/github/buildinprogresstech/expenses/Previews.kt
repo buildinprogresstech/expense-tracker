@@ -10,6 +10,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import android.content.res.Configuration
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.ReviewChoice
 import io.github.buildinprogresstech.expenses.core.ThemeMode
 
 /**
@@ -71,6 +72,14 @@ object Gallery {
         "setup-welcome" to { SetupContent(0, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-categories" to { SetupContent(2, false, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
         "setup-restored" to { SetupContent(0, true, {}, {}, {}, SetupSlot("Gemini API key field"), SetupSlot("Restore backup"), SetupSlot("Region"), SetupSlot("Currency"), SetupSlot("Categories")) },
+        "plan-nudge" to { PlanNudgeCard({}, {}) },
+        "review-nudge" to { ReviewNudgeCard(listOf("Dining"), false, {}, {}) },
+        "budget-review-card" to { Column { BudgetReviewCard(SampleData.reviewItems.first(), 197.0, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}) } },
+        "budget-review-card-short" to { Column { BudgetReviewCard(SampleData.reviewItems.first(), 50.0, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}, initialChoice = ReviewChoice.OnlyRaise) } },
+        "budget-review-card-no-income" to { Column { BudgetReviewCard(SampleData.reviewItems.first(), null, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}) } },
+        "budget-plan-review" to { Column(Modifier.height(1800.dp)) { BudgetPlanContent(SampleData.budgetPlanReview, BudgetPlanActions()) } },
+        "review-threshold" to { Column { ReviewThresholdContent(15) {} } },
+        "budget-review-card-dark" to { Dark { Column { BudgetReviewCard(SampleData.reviewItems.first(), 197.0, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}) } } },
     )
 
     /** Stands in for an editor that needs the app: a labelled box of about the right size. */
@@ -112,3 +121,11 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Summary: with income", showBackground = true) @Composable fun SummaryIncomePreview() = Framed(Gallery.items.first { it.first == "summary-income" }.second)
 @Preview(name = "Budget plan: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetPlanDarkPreview() = Framed(Gallery.items.first { it.first == "budget-plan-dark" }.second)
 @Preview(name = "Budgets: grouped dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetsGroupedDarkPreview() = Framed(Gallery.items.first { it.first == "budgets-grouped-dark" }.second)
+@Preview(name = "Plan nudge", showBackground = true) @Composable fun PlanNudgePreview() = Framed(Gallery.items.first { it.first == "plan-nudge" }.second)
+@Preview(name = "Review nudge", showBackground = true) @Composable fun ReviewNudgePreview() = Framed(Gallery.items.first { it.first == "review-nudge" }.second)
+@Preview(name = "Budget review card", showBackground = true) @Composable fun BudgetReviewCardPreview() = Framed(Gallery.items.first { it.first == "budget-review-card" }.second)
+@Preview(name = "Budget review card: short", showBackground = true) @Composable fun BudgetReviewCardShortPreview() = Framed(Gallery.items.first { it.first == "budget-review-card-short" }.second)
+@Preview(name = "Budget review card: no income", showBackground = true) @Composable fun BudgetReviewCardNoIncomePreview() = Framed(Gallery.items.first { it.first == "budget-review-card-no-income" }.second)
+@Preview(name = "Budget plan: review", showBackground = true) @Composable fun BudgetPlanReviewPreview() = Framed(Gallery.items.first { it.first == "budget-plan-review" }.second)
+@Preview(name = "Review threshold", showBackground = true) @Composable fun ReviewThresholdPreview() = Framed(Gallery.items.first { it.first == "review-threshold" }.second)
+@Preview(name = "Budget review card: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetReviewCardDarkPreview() = Framed(Gallery.items.first { it.first == "budget-review-card-dark" }.second)

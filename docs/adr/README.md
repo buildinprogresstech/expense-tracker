@@ -44,3 +44,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0026](0026-tags-upload-listing-images-held-for-review.md) | A release tag also uploads changed listing images to Play, held until the owner sends them for review | Superseded in part by 0027, 0028 |
 | [0027](0027-listing-images-sent-for-review-held-by-managed-publishing.md) | Listing images are sent for review on upload and held by Managed publishing, which the owner confirms with `PLAY_MANAGED_PUBLISHING` | Superseded in part by 0028 |
 | [0028](0028-listing-images-upload-from-main-when-screens-match-the-last-tag.md) | Listing images upload from main after the listing build when the screens match the last release tag, from the main-only Listing environment | Accepted |
+| [0029](0029-budget-review.md) | Budget review: over-budget suggestions paid for from under-spent categories, a backed-up threshold, phone-only Keep | Accepted |

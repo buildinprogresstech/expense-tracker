@@ -1,5 +1,8 @@
 appId: io.github.buildinprogresstech.expenses
 ---
+- scrollUntilVisible:
+    element: "Set up budget plan"
+    timeout: 20000
 - tapOn: "Set up budget plan"
 - extendedWaitUntil:
     visible: "Monthly take-home income"

@@ -37,7 +37,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
+import io.github.buildinprogresstech.expenses.core.budgetReview
+import io.github.buildinprogresstech.expenses.core.hiddenCategories
+import io.github.buildinprogresstech.expenses.core.showPlanNudge
+import io.github.buildinprogresstech.expenses.core.showReviewCard
 import io.github.buildinprogresstech.expenses.core.spendTotal
 import io.github.buildinprogresstech.expenses.core.groupTotals
 import androidx.compose.runtime.Composable
@@ -111,6 +116,7 @@ fun DashboardScreen(
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
     val queue by app.queueState.collectAsStateWithLifecycle()
+    val phone by app.reviewPhone.collectAsStateWithLifecycle()
     LifecycleResumeEffect(Unit) {
         app.refreshQueueState()
         onPauseOrDispose { }
@@ -120,6 +126,13 @@ fun DashboardScreen(
     var pie by rememberSaveable { mutableStateOf(false) }
 
     val home = settings.currency
+    val today = LocalDate.now()
+    val review = remember(data, phone, home) {
+        budgetReview(
+            data.categories, data.budgetPlans, data.categoryGroups, data.expenses.map { it.toCore() }, home, today,
+            data.reviewThreshold, hiddenCategories(phone.hidden, today),
+        )
+    }
     val spend = remember(data, ym, home) { monthSpend(data, ym, home) }
     val total = spend.sumOf { it.spent }
     val budget = data.budgets.values.sum()
@@ -182,6 +195,19 @@ fun DashboardScreen(
                     Text(ym.format(MonthTitle), fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     TextButton(onClick = { month = ym.plusMonths(1).toString() }, enabled = ym < YearMonth.now()) { Text("›", fontSize = 24.sp) }
+                }
+            }
+
+            if (showPlanNudge(data.expenses.minOfOrNull { it.date }, today, data.budgets.isNotEmpty(), data.income != null, phone.nudgeDismissed)) {
+                item { PlanNudgeCard(onOpen = onBudgetPlan, onNotNow = { app.dismissPlanNudge() }) }
+            } else if (showReviewCard(review, phone.laterMonth, today)) {
+                item {
+                    ReviewNudgeCard(
+                        review.map { it.over.category },
+                        review.size == 1 && review[0].over.plan.period == BudgetPeriod.YEARLY,
+                        onReview = onBudgetPlan,
+                        onLater = { app.reviewLater() },
+                    )
                 }
             }
 
