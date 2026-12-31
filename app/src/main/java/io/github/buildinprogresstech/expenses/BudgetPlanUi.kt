@@ -19,11 +19,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +34,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -739,8 +743,21 @@ private fun MoveToDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddLineDialog(
+    category: String,
+    onAdd: (String, String, BudgetPeriod) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        AddLineForm(category, onAdd, onDismiss)
+    }
+}
+
+/** The Add-a-line card, drawn inside [AddLineDialog] or alone in previews and screenshot tests. */
+@Composable
+internal fun AddLineForm(
     category: String,
     onAdd: (String, String, BudgetPeriod) -> Unit,
     onDismiss: () -> Unit,
@@ -748,10 +765,18 @@ internal fun AddLineDialog(
     var name by remember(category) { mutableStateOf("") }
     var amount by remember(category) { mutableStateOf("") }
     var period by remember(category) { mutableStateOf(BudgetPeriod.MONTHLY) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add a line to $category") },
-        text = {
+    Surface(
+        shape = AlertDialogDefaults.shape,
+        color = AlertDialogDefaults.containerColor,
+        tonalElevation = AlertDialogDefaults.TonalElevation,
+    ) {
+        Column(Modifier.padding(24.dp)) {
+            Text(
+                "Add a line to $category",
+                style = MaterialTheme.typography.titleLarge,
+                color = AlertDialogDefaults.titleContentColor,
+            )
+            Spacer(Modifier.height(16.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     name,
@@ -783,15 +808,16 @@ internal fun AddLineDialog(
                     ) { Text("Yearly", fontSize = 12.sp) }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = name.isNotBlank(),
-                onClick = { onAdd(name, amount, period); onDismiss() },
-            ) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+            Spacer(Modifier.height(24.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(
+                    enabled = name.isNotBlank(),
+                    onClick = { onAdd(name, amount, period); onDismiss() },
+                ) { Text("Add") }
+            }
+        }
+    }
 }
 
 /** The Budget plan page backed by the app; the rules and writes live in :core and [ExpenseRepo]. */

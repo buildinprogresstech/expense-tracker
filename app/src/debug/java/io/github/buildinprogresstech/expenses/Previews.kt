@@ -83,7 +83,7 @@ object Gallery {
         "budget-plan-lines" to { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } },
         "budget-plan-unassigned" to { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanUnassigned, BudgetPlanActions()) } },
         "budget-plan-lines-dark" to { Dark { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } } },
-        "add-line-dialog" to { AddLineDialog("Utilities", onAdd = { _, _, _ -> }, onDismiss = {}) },
+        "add-line-dialog" to { AddLineForm("Utilities", { _, _, _ -> }, {}) },
     )
 
     /** Stands in for an editor that needs the app: a labelled box of about the right size. */
