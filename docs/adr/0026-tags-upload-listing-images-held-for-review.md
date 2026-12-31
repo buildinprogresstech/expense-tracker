@@ -1,6 +1,6 @@
 # 0026. A release tag also uploads changed listing images to Play, held until the owner sends them for review
 
-- Status: Superseded in part by 0027 (how the images are committed)
+- Status: Superseded in part by 0027 (how the images are committed) and 0028 (when they're uploaded)
 - Date: 2026-12-30
 - Supersedes: 0021 in part (the service account's permission)
 
