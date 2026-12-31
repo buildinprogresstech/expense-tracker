@@ -130,10 +130,11 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     // Typed amounts and period picks are kept by category name until saved (state.saves bumps on a save).
     var typed by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
     var periods by remember(state.saves) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
-    val changedTyped = typed.filterKeys { it in state.categories }
+    val changedTyped = typed.filterKeys { it in state.categories && linesOf(it, state.lines).isEmpty() }
     // A period pick only counts for a category with a saved budget or a typed amount; otherwise there's nothing to save.
     val changedPeriods = periods.filter { (c, p) ->
-        c in state.categories && p != savedPeriod(c) && (savedPlan(c) != null || !typed[c].isNullOrBlank())
+        c in state.categories && linesOf(c, state.lines).isEmpty() &&
+            p != savedPeriod(c) && (savedPlan(c) != null || !typed[c].isNullOrBlank())
     }
     var lineTyped by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
     var linePeriods by remember(state.saves) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
@@ -896,6 +897,7 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
                 }
             },
             onLineEdit = { edit ->
+                val before = data.budgetLines
                 run {
                     val result = app.editLines(edit)
                     when (edit) {
@@ -904,11 +906,11 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
                         is LineEdit.Add -> "✓ Added ${edit.name}"
                         is LineEdit.Rename -> "✓ Renamed"
                         is LineEdit.Remove -> {
-                            val name = data.budgetLines.firstOrNull { it.id == edit.id }?.name.orEmpty()
+                            val name = before.firstOrNull { it.id == edit.id }?.name.orEmpty()
                             "✓ Removed $name"
                         }
                         is LineEdit.MoveTo -> {
-                            val line = data.budgetLines.firstOrNull { it.id == edit.id }
+                            val line = before.firstOrNull { it.id == edit.id }
                             val target = result.plans.keys.firstOrNull { it.equals(edit.category, ignoreCase = true) } ?: edit.category
                             val source = line?.category.orEmpty()
                             val noBudget = source.isNotEmpty() &&

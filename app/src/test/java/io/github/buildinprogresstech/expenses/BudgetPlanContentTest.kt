@@ -2,6 +2,9 @@ package io.github.buildinprogresstech.expenses
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
@@ -281,6 +284,40 @@ class BudgetPlanContentTest {
         assertEquals(mapOf("u-0" to "150"), lineTyped)
         assertEquals(emptyMap<String, BudgetPeriod>(), linePeriods)
     }
+
+    @Test
+    fun stalePlainAmountAfterSplitIsIgnoredBySave() {
+        var state by mutableStateOf(
+            baseState(plans = mapOf("Groceries" to BudgetPlan(400.0)), categories = listOf("Groceries", "Other")),
+        )
+        var saved: Pair<Map<String, String>, Map<String, String>>? = null
+        compose.setContent {
+            Box(Modifier.height(3000.dp)) {
+                BudgetPlanContent(
+                    state,
+                    BudgetPlanActions(onSaveBudgets = { t, _, lt, _ -> saved = t to lt }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("budget-Groceries").performTextInput("450")
+        compose.onNodeWithText("Save budgets").performScrollTo().assertIsEnabled()
+
+        // As if Split ran: lines arrive without a save (same state.saves), so `typed` survives.
+        state = state.copy(lines = groceryLines())
+        compose.onNodeWithText("Save budgets").assertIsNotEnabled()
+
+        compose.onNodeWithTag("line-Groceries-0").performTextReplacement("150")
+        compose.onNodeWithText("Save budgets").assertIsEnabled()
+        compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(emptyMap<String, String>() to mapOf("g-0" to "150"), saved)
+    }
+
+    private fun groceryLines() = listOf(
+        BudgetLine("g-0", "Groceries", "Food", 200.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0),
+        BudgetLine("g-1", "Groceries", "Household", 150.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1),
+    )
 
     @Test
     fun yearlyLineShowsItsMonthlyEquivalent() {
