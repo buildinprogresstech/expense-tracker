@@ -130,7 +130,7 @@ when a committed schema file changes, which means the database changed without a
 11. More tests. Done: Compose tests (setup screen, Backups incl. restore and disconnect), Maestro flows in `.maestro/`, Gemini evaluation of fields and line items (`eval/`, incl. JPY, THB and VND receipts), screenshots compared with references recorded on CI by the manual "Record screenshots" workflow; `SetupContent` and `BackupEditorContent` are stateless with their own tests (`BackupEditorTest` still drives the wired `BackupEditor` against a fake Drive, for the backup and restore logic). Both are in `Gallery`.
 13. Budget plan: groups, income, yearly amounts, household categories (ADR 0024)
 14. ~~Budget review: over-budget suggestions, rebalancing, threshold, planner nudge (ADR 0029)~~
-15. Budget lines: split a category into lines (ADR 0030)
+15. ~~Budget lines: split a category into lines (ADR 0030)~~
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 
