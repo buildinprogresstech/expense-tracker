@@ -41,6 +41,8 @@ data class Backup(
     val budgetGroups: List<String> = emptyList(),
     /** Budget group per category, only for non-empty assignments. Missing before version 4. */
     val categoryGroups: List<BackupCategoryGroup> = emptyList(),
+    /** Lines inside categories' budgets; an unassigned line has category "" and the removed name in removedFrom. Missing before version 5. */
+    val budgetLines: List<BackupBudgetLine> = emptyList(),
 )
 
 @Serializable
@@ -87,6 +89,29 @@ data class BackupBudget(val category: String, val amount: Double, val period: St
     fun plan(): BudgetPlan = BudgetPlan(amount, BudgetPeriod.of(period) ?: BudgetPeriod.MONTHLY)
 }
 
+@Serializable
+data class BackupBudgetLine(
+    val id: String,
+    val category: String,
+    val name: String,
+    val amount: Double,
+    val period: String = "monthly",
+    val kind: String = "line",
+    val position: Int = 0,
+    val removedFrom: String = "",
+) {
+    fun toLine() = BudgetLine(
+        id, category, name, amount, BudgetPeriod.of(period) ?: BudgetPeriod.MONTHLY,
+        LineKind.of(kind) ?: LineKind.LINE, position, removedFrom,
+    )
+
+    companion object {
+        fun of(l: BudgetLine) = BackupBudgetLine(
+            l.id, l.category, l.name, l.amount, l.period.id, l.kind.id, l.position, l.removedFrom,
+        )
+    }
+}
+
 /** A receipt whose line items were read: its printed totals and the items as the user left them. */
 @Serializable
 data class BackupReceipt(
@@ -123,8 +148,10 @@ const val BACKUP_FORMAT = "expense-tracker-backup"
  * 4: budget groups, each category's group, and a budget's period (monthly or yearly). Older backups restore with the
  * default groups and every budget monthly; an app that only knows version 3 refuses a version 4 file instead of
  * reading a yearly amount as monthly.
+ * 5: budget lines inside a category ([BackupBudgetLine]). Older backups restore without lines; an app that only knows
+ * version 4 refuses a version 5 file instead of dropping the lines.
  */
-const val BACKUP_VERSION = 4
+const val BACKUP_VERSION = 5
 
 /** How many backups are kept in the user's Drive; older ones are deleted after a new one is uploaded. */
 const val BACKUPS_KEPT = 7
@@ -204,6 +231,15 @@ fun checkBackup(b: Backup): List<String> {
     dup("receipts", b.receipts.map { it.fileId })
     dup("kept receipts", b.keptReceipts)
     if (b.budgets.any { !it.amount.isFinite() }) errors += "a budget has no valid amount"
+    dup("budget lines", b.budgetLines.map { it.id })
+    if (b.budgetLines.any { it.id.isBlank() }) errors += "a budget line has no id"
+    if (b.budgetLines.any { !it.amount.isFinite() }) errors += "a budget line has no valid amount"
+    if (b.budgetLines.any { BudgetPeriod.of(it.period) == null }) errors += "a budget line has an unknown period"
+    if (b.budgetLines.any { LineKind.of(it.kind) == null }) errors += "a budget line has an unknown kind"
+    if (b.budgetLines.any { it.name.isBlank() || it.name.trim().length > MAX_LINE_NAME }) errors += "a budget line has no valid name"
+    if (b.budgetLines.filter { it.category.isNotEmpty() && LineKind.of(it.kind) == LineKind.ADJUSTMENT }
+            .groupingBy { it.category.lowercase() }.eachCount().any { it.value > 1 }
+    ) errors += "a category has two adjustments"
     if (b.receipts.any { r -> r.items.any { !it.price.isFinite() } }) errors += "an item has no valid price"
     return errors.distinct().take(10)
 }
@@ -238,6 +274,22 @@ fun Backup.restorableCategoryGroups(): Map<String, String> {
         val g = groups.firstOrNull { it.equals(cg.group.clean(), ignoreCase = true) } ?: return@mapNotNull null
         name to g
     }.toMap()
+}
+
+/** The lines a restore writes: listed spelling (categories empty = the defaults), lines of unlisted categories unassigned
+ *  with removedFrom, every Adjustment that is or becomes unassigned dropped, positions renumbered (Adjustment last). */
+fun Backup.restorableLines(): List<BudgetLine> {
+    val spelling = categories.ifEmpty { DEFAULT_CATEGORIES }.associateBy { it.lowercase() }
+    return renumbered(budgetLines.mapNotNull { b ->
+        val l = b.toLine()
+        val listed = if (l.category.isEmpty()) null else spelling[l.category.lowercase()]
+        when {
+            listed != null -> l.copy(category = listed, removedFrom = "")
+            l.kind == LineKind.ADJUSTMENT -> null
+            l.category.isEmpty() -> l
+            else -> l.copy(category = "", removedFrom = l.category)
+        }
+    })
 }
 
 /** A few facts to show before restoring. */

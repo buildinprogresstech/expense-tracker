@@ -75,7 +75,7 @@ private fun bucketKey(line: BudgetLine): String =
     if (line.category.isNotEmpty()) line.category.lowercase() else "\u0000" + line.removedFrom.lowercase()
 
 /** Numbers each category (or unassigned group) 0..n−1 in order, always putting Adjustment lines last. */
-private fun renumbered(lines: List<BudgetLine>): List<BudgetLine> =
+internal fun renumbered(lines: List<BudgetLine>): List<BudgetLine> =
     lines.groupBy(::bucketKey).values.flatMap { bucket ->
         bucket
             .sortedWith(compareBy<BudgetLine> { it.kind == LineKind.ADJUSTMENT }.thenBy { it.position })

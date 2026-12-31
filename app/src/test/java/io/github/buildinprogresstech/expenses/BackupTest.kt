@@ -242,7 +242,7 @@ class BackupTest {
         fill(phone)
         fillPlan(phone)
         val b = phone.snapshot(now)
-        assertEquals(4, b.version)
+        assertEquals(5, b.version)
         assertEquals("yearly", b.budgets.single { it.category == "Pets" }.period)
         assertTrue(b.categoryGroups.isNotEmpty())
         assertTrue(b.categoryGroups.none { it.group.isEmpty() })
