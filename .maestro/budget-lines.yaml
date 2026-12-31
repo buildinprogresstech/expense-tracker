@@ -87,9 +87,8 @@ appId: io.github.buildinprogresstech.expenses
 - extendedWaitUntil:
     visible: "Use one amount for Utilities\\?"
     timeout: 10000
-- tapOn:
-    text: "Use one amount"
-    index: 1
+# While the dialog is open only its window is visible, so its confirm button is the only match.
+- tapOn: "Use one amount"
 - extendedWaitUntil:
     visible: "✓ Utilities uses one amount"
     timeout: 10000
