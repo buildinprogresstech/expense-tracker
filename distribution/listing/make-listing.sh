@@ -21,10 +21,12 @@ trap cleanup EXIT
 mkdir -p "$out"
 adb shell settings put global hide_error_dialogs 1
 # Wait until a freshly booted emulator is idle before installing (as .github/scripts/maestro-repeat.sh does).
-if ! timeout 120 adb shell am wait-for-broadcast-idle; then
-  for _ in $(seq 60); do timeout 10 adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+# Stock macOS has no `timeout`, so the wait is skipped there (the emulator is already up).
+if command -v timeout >/dev/null 2>&1; then
+  if ! timeout 120 adb shell am wait-for-broadcast-idle; then
+    for _ in $(seq 60); do timeout 10 adb shell pm path android >/dev/null 2>&1 && break; sleep 2; done
+  fi
 fi
-if [ -n "$apk" ]; then adb install -r "$apk"; fi
 
 adb shell wm size 1080x2100
 adb shell settings put global sysui_demo_allowed 1
