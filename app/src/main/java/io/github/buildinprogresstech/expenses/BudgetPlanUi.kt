@@ -853,27 +853,55 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
             lastMonthLabel = lastMonthLabel,
             paceOverrun = pace,
             paceLabel = paceLabel,
+            lines = data.budgetLines,
         ),
         BudgetPlanActions(
             onBack = onBack,
             onSaveIncome = { text -> run { app.saveIncome(text); "✓ Saved" } },
-            onSaveBudgets = { typed, periods, _, _ ->
+            onSaveBudgets = { typed, periods, lineTyped, linePeriods ->
                 if (!busy) {
                     busy = true
                     scope.launch {
-                        val result = runCatching { app.saveBudgetPlans(typed, periods, emptyMap(), emptyMap()) }
+                        val result = runCatching { app.saveBudgetPlans(typed, periods, lineTyped, linePeriods) }
                         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                         status = result.fold({ saves++; "✓ Saved" }, { "⚠ ${it.message}" })
                         busy = false
                     }
                 }
             },
+            onLineEdit = { edit ->
+                run {
+                    val result = app.editLines(edit)
+                    when (edit) {
+                        is LineEdit.Split -> "✓ Split ${edit.category} into lines"
+                        is LineEdit.UseOneAmount -> "✓ ${edit.category} uses one amount"
+                        is LineEdit.Add -> "✓ Added ${edit.name}"
+                        is LineEdit.Rename -> "✓ Renamed"
+                        is LineEdit.Remove -> {
+                            val name = data.budgetLines.firstOrNull { it.id == edit.id }?.name.orEmpty()
+                            "✓ Removed $name"
+                        }
+                        is LineEdit.MoveTo -> {
+                            val line = data.budgetLines.firstOrNull { it.id == edit.id }
+                            val target = result.plans.keys.firstOrNull { it.equals(edit.category, ignoreCase = true) } ?: edit.category
+                            val source = line?.category.orEmpty()
+                            val noBudget = source.isNotEmpty() &&
+                                result.plans.keys.none { it.equals(source, ignoreCase = true) }
+                            "✓ Moved ${line?.name.orEmpty()} to $target" +
+                                if (noBudget) "; $source has no budget now" else ""
+                        }
+                        is LineEdit.Reorder -> "✓ Moved"
+                        is LineEdit.AssignRemoved -> "✓ Moved ${edit.removedFrom}'s lines to ${edit.category}"
+                        is LineEdit.DeleteRemoved -> "✓ Deleted ${edit.removedFrom}'s lines"
+                        is LineEdit.RemoveAdjustment -> "✓ Adjustment removed"
+                    }
+                }
+            },
             onReviewSet = { item, changes ->
                 if (!busy) {
-                    val typed = changes.mapValues { budgetText(it.value, settings.currency) }
                     busy = true
                     scope.launch {
-                        val result = runCatching { app.saveBudgetPlans(typed, emptyMap()) }
+                        val result = runCatching { app.applyBudgetChanges(changes) }
                         result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
                         val yearSuffix = if (item.over.plan.period == BudgetPeriod.YEARLY) " a year" else ""
                         status = result.fold(
