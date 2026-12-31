@@ -1,0 +1,96 @@
+# Budget lines: split Utilities into starter lines, set two amounts and save ($160 a month); a bad line amount is
+# refused with the line's name; "Use one amount" removes the split. Run on an emulator (clearState wipes the app).
+# Tagged fields are matched by resource id (testTags are exposed as resource ids in MainActivity).
+appId: io.github.buildinprogresstech.expenses
+---
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible: "Next"
+          timeout: 30000
+- tapOn: "Next"
+- tapOn: "Next"
+- tapOn: "Done"
+- assertVisible: "Set up budget plan"
+- tapOn: "Set up budget plan"
+- extendedWaitUntil:
+    visible: "Monthly take-home income"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "split-Utilities"
+    timeout: 30000
+- tapOn:
+    id: "split-Utilities"
+- extendedWaitUntil:
+    visible: "✓ Split Utilities into lines"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "line-Utilities-0"
+    timeout: 15000
+- tapOn:
+    id: "line-Utilities-0"
+- inputText: "120"
+- hideKeyboard
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: "line-Utilities-2"
+    timeout: 15000
+- tapOn:
+    id: "line-Utilities-2"
+- inputText: "40"
+- hideKeyboard
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Save budgets"
+    timeout: 30000
+- tapOn: "Save budgets"
+- extendedWaitUntil:
+    visible: "✓ Saved"
+    timeout: 10000
+- scrollUntilVisible:
+    direction: UP
+    element: "\\$160.00 a month"
+    timeout: 15000
+- assertVisible: "\\$160.00 a month"
+- scrollUntilVisible:
+    element:
+      id: "line-Utilities-2"
+    timeout: 15000
+- tapOn:
+    id: "line-Utilities-2"
+- eraseText
+- inputText: "abc"
+- hideKeyboard
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Save budgets"
+    timeout: 30000
+- tapOn: "Save budgets"
+- extendedWaitUntil:
+    visible: ".*Water: not a number.*"
+    timeout: 10000
+- assertVisible: ".*Water: not a number.*"
+- scrollUntilVisible:
+    direction: UP
+    element:
+      id: "unsplit-Utilities"
+    timeout: 15000
+- tapOn:
+    id: "unsplit-Utilities"
+- extendedWaitUntil:
+    visible: "Use one amount for Utilities\\?"
+    timeout: 10000
+- tapOn:
+    text: "Use one amount"
+    index: 1
+- extendedWaitUntil:
+    visible: "✓ Utilities uses one amount"
+    timeout: 10000
+- assertVisible: "✓ Utilities uses one amount"
