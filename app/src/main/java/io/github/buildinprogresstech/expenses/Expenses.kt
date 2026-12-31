@@ -3,6 +3,7 @@ package io.github.buildinprogresstech.expenses
 import androidx.room.withTransaction
 import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupBudget
+import io.github.buildinprogresstech.expenses.core.BackupBudgetLine
 import io.github.buildinprogresstech.expenses.core.BackupExpense
 import io.github.buildinprogresstech.expenses.core.BackupItem
 import io.github.buildinprogresstech.expenses.core.BackupReceipt
@@ -64,6 +65,7 @@ import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.restorableStyles
 import io.github.buildinprogresstech.expenses.core.restorableGroups
 import io.github.buildinprogresstech.expenses.core.restorableCategoryGroups
+import io.github.buildinprogresstech.expenses.core.restorableLines
 import io.github.buildinprogresstech.expenses.core.BackupCategoryGroup
 import io.github.buildinprogresstech.expenses.core.styleCategory as coreStyleCategory
 import io.github.buildinprogresstech.expenses.core.normalized
@@ -485,6 +487,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             createdAt = at.toString(),
             expenses = dao.expenses().sortedBy { it.fileId }.map { BackupExpense.of(it.toCore()) },
             budgets = dao.budgets().map { BackupBudget(it.category, it.amount, BudgetPeriod.of(it.period)?.id ?: BudgetPeriod.MONTHLY.id) },
+            budgetLines = dao.budgetLines().map { BackupBudgetLine.of(it.toCore()) },
             categories = dao.categories(),
             categoryStyles = dao.categoryRows().filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
                 .map { BackupCategoryStyle(it.name, it.emoji, it.hint) },
@@ -516,7 +519,13 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.clearMetaExceptBackup()
             dao.clearKept()
             dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
-            dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount, it.plan().period.id) })
+            val lines = b.restorableLines()
+            val lined = lines.filter { it.category.isNotEmpty() }.mapTo(HashSet()) { it.category.lowercase() }
+            // Plain budgets as they are (unlisted ones too, as before); a category with lines gets its lines' total instead.
+            val plain = b.budgets.filter { it.category.lowercase() !in lined }.associate { it.category to it.plan() }
+            val derived = plansWithLines(b.categories.ifEmpty { DEFAULT_CATEGORIES }, emptyMap(), lines)
+            dao.upsertBudgets((plain + derived).map { (c, p) -> BudgetRow(c, p.amount, p.period.id) })
+            dao.replaceBudgetLines(lines.map(BudgetLineRow::of))   // also clears the phone's lines (v1–v4: none)
             dao.replaceBudgetGroups(b.restorableGroups().map { BudgetGroupRow(it, 0) })
             val cg = b.restorableCategoryGroups()
             val styles = b.restorableStyles()
