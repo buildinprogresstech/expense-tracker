@@ -43,7 +43,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Donations: `.github/FUNDING.yml` and the support page; the app shows its Support link only when Google Play isn't the installing, initiating or originating package (`showSupportLink` in `core/Support.kt`; Play only), never Play Billing for now (ADR 0023).
 - `main` changes only through a pull request with CI's `test-and-build` green (no force-push, no bypass); `v*` tags can't be moved or deleted; the `RELEASE_*` signing secrets live only in the `Prod` environment, open to `v*.*.*` tags (ADR 0013).
 - Play listing images are built on CI from made-up data by `distribution/listing/` (`play-listing.yml`, after a merge that changes screenshot references, the launcher icon or the tool) into the `play-listing` artifact; on `main` they replace the one-commit branch `listing-images` (with `SOURCE`), which the README's pictures link to; nothing is committed to `main` (ADR 0025).
-- A `v*.*.*` tag's `play-images` job uploads changed listing images from `listing-images` to Play only when the screenshot references and launcher icon match the tag, committed with `changesNotSentForReview` so the owner sends them for review with the release; fix a wrong image by fixing the flow and re-running `play-images`, never `play` (ADR 0026).
+- A `v*.*.*` tag's `play-images` job uploads changed listing images from `listing-images` to Play only when the screenshot references and launcher icon match the tag, committed without `changesNotSentForReview` (so they go into review) and with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, only when the `Prod` variable `PLAY_MANAGED_PUBLISHING` is `on`, so Managed publishing holds them until the owner publishes; fix a wrong image by fixing the flow and re-running `play-images`, never `play` (ADR 0026, ADR 0027).
 
 ## Layout
 
@@ -160,7 +160,7 @@ To run it locally, on an emulator only (it refuses a real phone and wipes the ap
 ```
 
 The Maestro flows are in `distribution/listing/flows/` (outside `.maestro/`); when a label in the app changes, fix them there.
-A release tag's `play-images` job uploads changed images to Play, held for review (ADR 0026). After fixing a flow,
+A release tag's `play-images` job uploads changed images to Play, held by Managed publishing (ADR 0026, ADR 0027). After fixing a flow,
 merge, wait for "Play listing images" on `main`, then re-run only `play-images` on the tag's run, never `play`.
 
 ## Gemini evaluation

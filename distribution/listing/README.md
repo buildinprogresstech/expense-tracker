@@ -31,6 +31,6 @@ It sets the screen to 1080×2100 and the status bar to demo mode, and resets bot
 
 ## Release tags
 
-A `v*.*.*` tag's `play-images` job uploads the images that changed to Play, held until the owner sends them for review
-(ADR 0026). If an image is wrong, fix the flow here, merge, wait for "Play listing images" on `main`, then re-run only
+A `v*.*.*` tag's `play-images` job uploads the images that changed to Play and sends them for review; Managed publishing
+holds them until the owner publishes (ADR 0026, ADR 0027). If an image is wrong, fix the flow here, merge, wait for "Play listing images" on `main`, then re-run only
 `play-images` on the tag's run (never `play`). A fix that needs a screen change is a new release.

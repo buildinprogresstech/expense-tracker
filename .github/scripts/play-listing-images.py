@@ -1,9 +1,11 @@
-"""Uploads the Play listing images in <dir> that differ from what is on Google Play (ADR 0026).
+"""Uploads the Play listing images in <dir> that differ from what is on Google Play (ADR 0027).
 
 Opens a Play edit, compares each image type's SHA-256 with the files, replaces only the changed types (feature
-graphic, icon, phone screenshots; language en-US) and commits with changesNotSentForReview=true, so they wait in
-Publishing overview until the owner sends them for review. If nothing changed the edit is deleted. It never touches
-listing text. Needs PLAY_SERVICE_ACCOUNT_JSON in the environment; never prints it or a token.
+graphic, icon, phone screenshots; language en-US) and commits. The commit sends them for review; Managed publishing
+holds them after approval until the owner presses Publish. It refuses to run unless PLAY_MANAGED_PUBLISHING is "on"
+(the owner's statement that Managed publishing is on), and commits with changesInReviewBehavior=ERROR_IF_IN_REVIEW so
+it never cancels a review in progress. If nothing changed the edit is deleted. It never touches listing text. Needs
+PLAY_SERVICE_ACCOUNT_JSON in the environment; never prints it or a token.
 
 Usage: play-listing-images.py <dir>
 """
@@ -35,6 +37,9 @@ def main():
     raw = os.environ.get("PLAY_SERVICE_ACCOUNT_JSON", "")
     if not raw:
         fail("PLAY_SERVICE_ACCOUNT_JSON is not set.")
+    if os.environ.get("PLAY_MANAGED_PUBLISHING", "") != "on":
+        fail("PLAY_MANAGED_PUBLISHING isn't \"on\". Without Managed publishing, uploaded images go live once Google approves them. "
+             "Turn on Managed publishing in Play Console, set the variable PLAY_MANAGED_PUBLISHING=on in the Prod environment, then re-run this job.")
     missing = [f for names in TYPES.values() for f in names if not os.path.isfile(os.path.join(folder, f))]
     if missing:
         fail("Missing image files in " + folder + ": " + ", ".join(missing))
@@ -53,6 +58,8 @@ def main():
         if not r.ok:
             if r.status_code == 403:
                 print("Give the service account Manage store presence for Sumslip in Play Console, then re-run this job", file=sys.stderr)
+            elif "CHANGES_ALREADY_IN_REVIEW" in r.text:
+                print("Play already has changes in review. Wait until that review ends (or cancel it in Publishing overview), then re-run this job.", file=sys.stderr)
             else:
                 print(f"{method} {url.split('?')[0].replace('https://androidpublisher.googleapis.com', '')} failed: {r.status_code} {r.text}", file=sys.stderr)
             if edit_id:
@@ -84,8 +91,8 @@ def main():
         call("DELETE", f"{BASE}/edits/{edit_id}")
         line = "Listing images unchanged on Play"
     else:
-        call("POST", f"{BASE}/edits/{edit_id}:commit?changesNotSentForReview=true")
-        line = "Changed: " + ", ".join(changed) + ". Waiting in Play Console → Publishing overview; send them for review with the release."
+        call("POST", f"{BASE}/edits/{edit_id}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW")
+        line = "Changed: " + ", ".join(changed) + ". Sent for review; once approved they wait in Play Console → Publishing overview until you press Publish."
     print(line)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

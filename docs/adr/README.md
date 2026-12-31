@@ -41,4 +41,5 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0023](0023-donations-outside-google-play.md) | Donations are offered outside Google Play only: a support page, and an in-app link hidden when Play installed the app | Accepted |
 | [0024](0024-budget-plan-groups-income-yearly.md) | Budget plan: groups, monthly income, monthly or yearly amounts | Accepted |
 | [0025](0025-play-listing-images-built-by-ci.md) | Play listing images are built by CI from made-up data, published to the listing-images branch and shown in the README | Accepted |
-| [0026](0026-tags-upload-listing-images-held-for-review.md) | A release tag also uploads changed listing images to Play, held until the owner sends them for review | Accepted |
+| [0026](0026-tags-upload-listing-images-held-for-review.md) | A release tag also uploads changed listing images to Play, held until the owner sends them for review | Superseded in part by 0027 |
+| [0027](0027-listing-images-sent-for-review-held-by-managed-publishing.md) | Listing images are sent for review on upload and held by Managed publishing, which the owner confirms with `PLAY_MANAGED_PUBLISHING` | Accepted |
