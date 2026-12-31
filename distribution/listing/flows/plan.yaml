@@ -1,0 +1,10 @@
+appId: io.github.buildinprogresstech.expenses
+---
+- scrollUntilVisible:
+    element: "Edit budget plan"
+    timeout: 20000
+- tapOn: "Edit budget plan"
+- extendedWaitUntil:
+    visible: "Plan summary"
+    timeout: 20000
+- waitForAnimationToEnd

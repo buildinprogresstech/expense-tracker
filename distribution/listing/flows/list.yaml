@@ -1,0 +1,7 @@
+appId: io.github.buildinprogresstech.expenses
+---
+- scrollUntilVisible:
+    element: "See all.*"
+    timeout: 20000
+- tapOn: "See all.*"
+- waitForAnimationToEnd

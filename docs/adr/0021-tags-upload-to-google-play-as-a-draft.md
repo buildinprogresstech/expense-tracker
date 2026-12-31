@@ -1,6 +1,6 @@
 # 0021. Tags upload to Google Play as a draft
 
-- Status: Accepted
+- Status: Superseded in part by 0026 (the service account's permission)
 - Date: 2026-12-28
 
 ## Context

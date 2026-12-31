@@ -1,0 +1,17 @@
+appId: io.github.buildinprogresstech.expenses
+---
+# env: MONTH_TITLE. Goes back months until the dashboard shows it.
+- scrollUntilVisible:
+    direction: UP
+    element: "‹"
+    timeout: 20000
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible: "${MONTH_TITLE}"
+          commands:
+            - tapOn: "‹"
+            - waitForAnimationToEnd
+- assertVisible: "${MONTH_TITLE}"

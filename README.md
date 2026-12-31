@@ -10,6 +10,12 @@ spending by category and month against budgets, and split one receipt across cat
 - Budgets per category in groups (Needs, Wants, Savings or your own), monthly or yearly, with your income and what's left to save, foreign currencies converted to your home currency, sales tax by region, and your own
   categories.
 
+<p align="center">
+  <img src="https://github.com/buildinprogresstech/expense-tracker/raw/listing-images/screenshot-1.png" width="260" alt="Dashboard: this month's spending against income, with budgets grouped into Needs and Wants">
+  <img src="https://github.com/buildinprogresstech/expense-tracker/raw/listing-images/screenshot-4.png" width="260" alt="Budget plan: monthly income, a plan summary by group and an amount per category">
+  <img src="https://github.com/buildinprogresstech/expense-tracker/raw/listing-images/screenshot-5.png" width="260" alt="Dashboard in the dark theme">
+</p>
+
 ## Install
 
 Requires Android 12 or later. Download the APK from the latest

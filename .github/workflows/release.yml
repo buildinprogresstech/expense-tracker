@@ -148,3 +148,47 @@ jobs:
           status: draft
           mappingFile: expenses-${{ needs.release.outputs.name }}-mapping.txt
           whatsNewDirectory: distribution/whatsnew
+
+  # Uploads changed listing images from the listing-images branch (ADR 0025) after the draft, held until the owner sends
+  # them for review (ADR 0026). Separate from `play` so it can be re-run alone after fixing an image.
+  play-images:
+    needs: [release, play]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Prod
+    permissions:
+      contents: read
+    steps:
+      - name: Check the Play secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "Secret PLAY_SERVICE_ACCOUNT_JSON is missing or empty in the Prod environment. The GitHub Release and the draft are out: add the secret and re-run this job." >&2; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Images match this tag's screens
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin listing-images || { echo "No listing-images branch: run 'Play listing images' on main first, then re-run this job." >&2; exit 1; }
+          src="$(git show FETCH_HEAD:SOURCE | tr -d '[:space:]')"
+          git cat-file -e "$src^{commit}" || { echo "listing-images was built from $src, which isn't in this repo's history." >&2; exit 1; }
+          if ! git diff --quiet "$GITHUB_SHA" "$src" -- app/src/test/screenshots ':(glob)app/src/main/res/mipmap-*/**'; then
+            echo "listing-images was built from $src, whose screens or icon differ from this tag's. Wait for or run 'Play listing images' on main, then re-run this job (or upload by hand if main has moved on)." >&2; exit 1
+          fi
+          mkdir listing && git archive FETCH_HEAD | tar -x -C listing
+          echo "Images built from main at $src." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: pip install google-auth==2.40.3 requests==2.32.4
+
+      - name: Upload changed images, held for review
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 -I .github/scripts/play-listing-images.py listing

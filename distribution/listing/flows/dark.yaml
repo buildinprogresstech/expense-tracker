@@ -1,0 +1,14 @@
+appId: io.github.buildinprogresstech.expenses
+---
+- tapOn: "Settings"
+- scrollUntilVisible:
+    element: "Appearance"
+    timeout: 40000
+- tapOn: "Dark"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    direction: UP
+    element: "←"
+    timeout: 30000
+- tapOn: "←"
+- waitForAnimationToEnd

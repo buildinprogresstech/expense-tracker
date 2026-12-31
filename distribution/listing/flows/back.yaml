@@ -1,0 +1,4 @@
+appId: io.github.buildinprogresstech.expenses
+---
+- tapOn: "←"
+- waitForAnimationToEnd

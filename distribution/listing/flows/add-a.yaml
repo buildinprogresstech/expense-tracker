@@ -1,0 +1,30 @@
+appId: io.github.buildinprogresstech.expenses
+---
+- scrollUntilVisible:
+    element: "＋  Add without receipt"
+    timeout: 20000
+- tapOn: "＋  Add without receipt"
+- extendedWaitUntil:
+    visible: "Amount.*CAD.*"
+    timeout: 10000
+- tapOn: "Amount.*CAD.*"
+- inputText: ${AMOUNT}
+- tapOn: "Merchant"
+- inputText: ${MERCHANT}
+- hideKeyboard
+- waitForAnimationToEnd
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible: ".*${CAT}"
+          commands:
+            - swipe:
+                start: 85%, 43%
+                end: 15%, 43%
+            - waitForAnimationToEnd
+- tapOn: ".*${CAT}"
+- scrollUntilVisible:
+    element: "Date.*YYYY.*"
+- tapOn: "Date.*YYYY.*"
