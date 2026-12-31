@@ -1,6 +1,6 @@
 # Play listing images
 
-Made-up data only (Rule 5): no real receipts, no Gemini key. See ADR 0025 and ADR 0026.
+Made-up data only (Rule 5): no real receipts, no Gemini key. See ADR 0025, ADR 0026, ADR 0027 and ADR 0028.
 
 | File | Makes |
 | --- | --- |
@@ -13,8 +13,10 @@ Made-up data only (Rule 5): no real receipts, no Gemini key. See ADR 0025 and AD
 `.github/workflows/play-listing.yml` runs after a merge to `main` that changes `app/src/test/screenshots/**`,
 `app/src/main/res/mipmap-*/**`, `distribution/listing/**` or the workflow; on PRs that change the tool (images only,
 no publishing); and by hand. The 7 PNGs become the artifact `play-listing` (90 days). On `main` they also replace the
-one-commit branch `listing-images` (with a `SOURCE` file). The artifact and that branch are the official set; the
-repo README's pictures link to the branch. Never edit or protect the branch.
+one-commit branch `listing-images` (with a `SOURCE` file), keeping the previous bytes for PNGs that differ by at most
+64 pixels. On `main` the `upload` job then sends changed images to Play when the screens match the last release tag,
+held by Managed publishing. The `play-listing` artifact holds the raw build and `listing-images` the stabilised set;
+the repo README's pictures link to the branch. Never edit or protect the branch.
 
 ## Run it locally
 
@@ -32,5 +34,7 @@ It sets the screen to 1080×2100 and the status bar to demo mode, and resets bot
 ## Release tags
 
 A `v*.*.*` tag's `play-images` job uploads the images that changed to Play and sends them for review; Managed publishing
-holds them until the owner publishes (ADR 0026, ADR 0027). If an image is wrong, fix the flow here, merge, wait for "Play listing images" on `main`, then re-run only
-`play-images` on the tag's run (never `play`). A fix that needs a screen change is a new release.
+holds them until the owner publishes (ADR 0026, ADR 0027). It also catches up on images `main`'s `upload` skipped or
+failed (ADR 0028). After fixing a flow here, merge: `upload` sends the changed images when the screens match the last
+release tag, otherwise the next tag's `play-images` does. If `upload` fails because changes are in review, re-run it
+after the review, and only on the newest run. Never re-run `play` for images. A fix that needs a screen change is a new release.

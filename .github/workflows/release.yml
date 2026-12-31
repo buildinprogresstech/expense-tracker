@@ -150,8 +150,8 @@ jobs:
           whatsNewDirectory: distribution/whatsnew
 
   # Uploads changed listing images from the listing-images branch (ADR 0025) after the draft and sends them for review;
-  # Managed publishing holds them until the owner publishes (ADR 0027). Separate from `play` so it can be re-run alone
-  # after fixing an image.
+  # Managed publishing holds them until the owner publishes (ADR 0027). Separate from `play` so it can be re-run alone.
+  # It also catches up on images that play-listing.yml's upload job on main skipped or failed (ADR 0028).
   play-images:
     needs: [release, play]
     runs-on: ubuntu-latest

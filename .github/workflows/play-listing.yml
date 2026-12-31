@@ -1,7 +1,8 @@
 name: Play listing images
 # Builds the Google Play listing images from made-up data on an emulator (distribution/listing/, ADR 0025).
 # On main they also replace the one-commit branch listing-images, which README.md's pictures link to and
-# which a release tag's play-images job uploads to Play (ADR 0026).
+# which the upload job uploads to Play when the screens match the last release tag; otherwise the next
+# tag's play-images job uploads them (ADR 0026, ADR 0028).
 on:
   workflow_dispatch:
   push:
@@ -32,6 +33,9 @@ jobs:
 
       - run: pip install pillow==11.3.0
 
+      - name: Image tool tests
+        run: python3 -I -B -m unittest discover -s distribution/listing -p 'test_*.py'
+
       - run: sudo apt-get update && sudo apt-get install -y fonts-liberation
 
       - name: Screenshots on an emulator
@@ -60,7 +64,7 @@ jobs:
       - name: Summary
         run: |
           {
-            echo 'Images in the play-listing artifact; on main they replace listing-images, and the next release tag uploads changed ones to Play, held by Managed publishing.'
+            echo 'Images in the play-listing artifact; on main they replace listing-images and are uploaded to Play when the screens match the last release tag (else by the next tag), held by Managed publishing.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
@@ -74,10 +78,34 @@ jobs:
       group: play-listing-publish
       cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v5
+        with:
+          path: src
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow==11.3.0
       - uses: actions/download-artifact@v5
         with:
           name: play-listing
           path: listing
+      - name: Keep images that didn't really change
+        run: |
+          set -euo pipefail
+          rc=0
+          git -C src ls-remote --exit-code --heads origin listing-images >/dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            git -C src fetch -q --depth 1 origin listing-images
+            mkdir prev
+            git -C src archive FETCH_HEAD | tar -x -C prev
+          elif [ "$rc" -ne 2 ]; then
+            echo "Couldn't read the listing-images branch (git ls-remote exit $rc)." >&2; exit 1
+          fi
+          out="$(python3 -I -B src/distribution/listing/keep_unchanged.py prev listing)"
+          printf '%s\n' "$out"
+          printf '%s\n' "$out" | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY"
       - name: Replace the listing-images branch
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,3 +121,69 @@ jobs:
           git commit -qm "Play listing images from ${GITHUB_SHA}"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:listing-images
           echo "listing-images replaced (built from ${GITHUB_SHA})." >> "$GITHUB_STEP_SUMMARY"
+
+  # Uploads changed images right after publish, only when the screens and icon match the latest release tag, so
+  # images of unreleased screens never go into review (ADR 0028). Otherwise the next tag's play-images does it.
+  upload:
+    needs: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: Listing   # main-only; same Play key as Prod, plus PLAY_MANAGED_PUBLISHING (ADR 0028)
+    permissions:
+      contents: read
+    concurrency:
+      group: play-listing-upload
+      cancel-in-progress: false
+    steps:
+      - name: Check the Play secret
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] || { echo "Secret PLAY_SERVICE_ACCOUNT_JSON is missing or empty in the Listing environment. listing-images is replaced: add the secret (the same key as in Prod) and re-run this job." >&2; exit 1; }
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0          # also fetches all tags
+          persist-credentials: false
+
+      - name: Screens match the last release tag
+        id: tag
+        run: |
+          set -euo pipefail
+          tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)"
+          if [ -z "$tag" ]; then
+            echo 'No release tag yet: nothing uploaded.' >> "$GITHUB_STEP_SUMMARY"
+            echo upload=false >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          rc=0
+          git diff --quiet "$tag" "$GITHUB_SHA" -- app/src/test/screenshots ':(glob)app/src/main/res/mipmap-*/**' || rc=$?
+          case "$rc" in
+            0) echo "Screens match $tag." >> "$GITHUB_STEP_SUMMARY"; echo upload=true >> "$GITHUB_OUTPUT" ;;
+            1) echo "Screens or icon changed since $tag: the images wait for the next release tag's play-images (ADR 0028)." >> "$GITHUB_STEP_SUMMARY"; echo upload=false >> "$GITHUB_OUTPUT" ;;
+            *) exit "$rc" ;;
+          esac
+
+      - name: Fetch listing-images
+        if: steps.tag.outputs.upload == 'true'
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin listing-images || { echo "No listing-images branch." >&2; exit 1; }
+          src="$(git show FETCH_HEAD:SOURCE | tr -d '[:space:]')"
+          [ "$src" = "$GITHUB_SHA" ] || { echo "listing-images was replaced by a newer run (built from $src). Re-run upload on that run if it failed, not on this one." >&2; exit 1; }
+          mkdir listing && git archive FETCH_HEAD | tar -x -C listing
+
+      - uses: actions/setup-python@v5
+        if: steps.tag.outputs.upload == 'true'
+        with:
+          python-version: '3.12'
+
+      - if: steps.tag.outputs.upload == 'true'
+        run: pip install google-auth==2.40.3 requests==2.32.4
+
+      - name: Upload changed images, held by Managed publishing
+        if: steps.tag.outputs.upload == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_MANAGED_PUBLISHING: ${{ vars.PLAY_MANAGED_PUBLISHING }}
+        run: python3 -I .github/scripts/play-listing-images.py listing

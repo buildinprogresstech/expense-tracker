@@ -1,6 +1,6 @@
 # 0027. Listing images are sent for review on upload and held by Managed publishing
 
-- Status: Accepted
+- Status: Superseded in part by 0028 (where PLAY_MANAGED_PUBLISHING is set)
 - Date: 2026-12-31
 - Supersedes: 0026 in part (how the images are committed)
 

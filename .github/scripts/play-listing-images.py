@@ -1,5 +1,6 @@
-"""Uploads the Play listing images in <dir> that differ from what is on Google Play (ADR 0027).
+"""Uploads the Play listing images in <dir> that differ from what is on Google Play (ADR 0027, ADR 0028).
 
+Runs from release.yml (on tags, environment Prod) and from play-listing.yml (on main, environment Listing).
 Opens a Play edit, compares each image type's SHA-256 with the files, replaces only the changed types (feature
 graphic, icon, phone screenshots; language en-US) and commits. The commit sends them for review; Managed publishing
 holds them after approval until the owner presses Publish. It refuses to run unless PLAY_MANAGED_PUBLISHING is "on"
@@ -39,7 +40,7 @@ def main():
         fail("PLAY_SERVICE_ACCOUNT_JSON is not set.")
     if os.environ.get("PLAY_MANAGED_PUBLISHING", "") != "on":
         fail("PLAY_MANAGED_PUBLISHING isn't \"on\". Without Managed publishing, uploaded images go live once Google approves them. "
-             "Turn on Managed publishing in Play Console, set the variable PLAY_MANAGED_PUBLISHING=on in the Prod environment, then re-run this job.")
+             "Turn on Managed publishing in Play Console, set the variable PLAY_MANAGED_PUBLISHING=on in this job's environment (Prod for tags, Listing for main), then re-run this job.")
     missing = [f for names in TYPES.values() for f in names if not os.path.isfile(os.path.join(folder, f))]
     if missing:
         fail("Missing image files in " + folder + ": " + ", ".join(missing))
