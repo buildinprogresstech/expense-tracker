@@ -59,6 +59,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
   updates and the Google OAuth client depend on it).
 - `docs/adr/`: architecture decisions (index in its README).
+- `docs/pipeline.md`: how the CI/CD workflows fit together (diagrams, jobs, secrets, manual steps); not on Pages.
 
 ## Commands
 
@@ -111,6 +112,7 @@ when a committed schema file changes, which means the database changed without a
    the n8n one (`items-prompt-ontario.txt`).
 9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`). Work on a branch and merge through a pull request once CI's `test-and-build` passes; pushes to `main` are refused.
 10. **Decisions have ADRs.** A new lasting decision gets an ADR in `docs/adr/` and a line in Lasting decisions, in the same commit. A change that goes against one needs a new ADR that supersedes it, agreed with the user first; never edit an accepted ADR except to mark it superseded.
+11. **The pipeline has a map.** A change under `.github/workflows/`, `.github/actions/` or `.github/scripts/` updates `docs/pipeline.md` (diagrams, job table, secrets, manual steps) in the same PR; if nothing there changes, say "docs/pipeline.md: no change needed" in the PR description.
 
 ## Roadmap
 

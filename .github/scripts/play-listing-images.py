@@ -1,3 +1,4 @@
+# Changing this file? Update docs/pipeline.md in the same PR (AGENTS.md, Rule 11).
 """Uploads the Play listing images in <dir> that differ from what is on Google Play (ADR 0027, ADR 0028).
 
 Runs from release.yml (on tags, environment Prod) and from play-listing.yml (on main, environment Listing).

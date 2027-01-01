@@ -80,6 +80,8 @@ Requirements: JDK 21 and the Android SDK.
 ./gradlew assembleDebug   # app/build/outputs/apk/debug/app-debug.apk
 ```
 
+How CI tests, releases and uploads to Google Play: [docs/pipeline.md](docs/pipeline.md).
+
 ### Building your own copy
 
 Everything works in your own build except Drive backup. Google ties the Drive sign-in to this app's

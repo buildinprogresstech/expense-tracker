@@ -1,3 +1,4 @@
+# Changing this file? Update docs/pipeline.md in the same PR (AGENTS.md, Rule 11).
 # Builds the R8 release APK, signs it with a throwaway key ($RUNNER_TEMP/smoke/app.apk), installs Maestro and enables KVM.
 # Shared by CI's release-smoke and the manual Maestro soak, so both test exactly the same thing.
 # The caller runs actions/checkout first. The emulator step can't live here (it must be a step in the job).
