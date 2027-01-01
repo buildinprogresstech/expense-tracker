@@ -109,7 +109,7 @@ fun ExpenseDetailSheet(e: Expense, home: String, onViewReceipt: () -> Unit, onEd
                 val counted = e.spend(home)
                 Field(
                     "Counts as",
-                    if (counted == null) "Waiting for an exchange rate: not in the totals yet (Settings → Exchange rates)"
+                    if (counted == null) "Waiting for an exchange rate: not in the totals yet (Settings → Currency & rates)"
                     else counted.money() + when {
                         e.fxSource == FX_MANUAL -> " (the amount you typed)"
                         e.fxRate != null -> " (1 ${e.currency} = ${fxRateText(e.fxRate)} $home)"

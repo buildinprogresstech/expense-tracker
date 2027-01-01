@@ -1,4 +1,4 @@
-# After setup, Settings shows the Backups section offering Google Drive. Does not sign in. Run on an emulator.
+# Settings lists Backups; its page offers Google Drive. Does not sign in. Run on an emulator.
 appId: io.github.buildinprogresstech.expenses
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
@@ -14,13 +14,13 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - tapOn: "Done"
 - tapOn: "Settings"
-# Wait for Settings to settle before scrolling in it.
 - extendedWaitUntil:
-    visible: "Gemini API key"
+    visible: "Backups"
     timeout: 10000
 - waitForAnimationToEnd
-- assertVisible: "Gemini API key"
-- scrollUntilVisible:
-    element: "Connect Google Drive"
-    timeout: 30000
+- tapOn:
+    id: "settings-backups"
+- extendedWaitUntil:
+    visible: "Connect Google Drive"
+    timeout: 10000
 - assertVisible: "Connect Google Drive"

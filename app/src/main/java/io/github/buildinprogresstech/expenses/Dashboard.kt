@@ -109,6 +109,7 @@ fun DashboardScreen(
     onSettings: () -> Unit,
     onReceipts: () -> Unit,
     onBudgetPlan: () -> Unit = {},
+    onSetRates: () -> Unit = {},
 ) {
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
@@ -200,7 +201,7 @@ fun DashboardScreen(
 
             item { SummaryCard(ym, total, budget, prevTotal, monthExpenses.size, income = data.income) }
 
-            if (waiting > 0) item { WaitingNote(waiting, onSettings) }
+            if (waiting > 0) item { WaitingNote(waiting, onSetRates) }
 
             item {
                 val budgetGroups = remember(data, spend) {
@@ -295,8 +296,8 @@ internal fun SummaryCard(ym: YearMonth, total: Double, budget: Double, prevTotal
 
 /** Foreign expenses that aren't in the totals yet because no exchange rate is known. */
 @Composable
-fun WaitingNote(count: Int, onSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onSettings).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun WaitingNote(count: Int, onSetRates: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onSetRates).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             (if (count == 1) "1 expense is" else "$count expenses are") + " waiting for a rate, not counted yet.",
             fontSize = 12.sp, color = Amber, modifier = Modifier.weight(1f),

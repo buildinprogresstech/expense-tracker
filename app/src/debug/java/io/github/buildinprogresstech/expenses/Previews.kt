@@ -59,6 +59,8 @@ object Gallery {
         "about-play" to { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from Google Play", false), AboutActions()) } },
         "about-no-email" to { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from Google Play", false, "No email app found. Write to support@buildinprogress.ca"), AboutActions()) } },
         "about-dark" to { Dark { Column { AboutContent(AboutUi("1.2.3 (1203)", "Installed from GitHub or another source", true), AboutActions()) } } },
+        "settings-list" to { SettingsListContent(SampleData.settingsSummary, {}, {}) },
+        "settings-list-dark" to { Dark { SettingsListContent(SampleData.settingsSummary, {}, {}) } },
         "summary-dark" to { Dark { SummaryCard(SampleData.month, 482.2, 600.0, 390.0, 7) } },
         "budgets-dark" to { Dark { BudgetBars(SampleData.spend) {} } },
         "budget-plan" to { Column(Modifier.height(1400.dp)) { BudgetPlanContent(SampleData.budgetPlan, BudgetPlanActions()) } },
@@ -124,6 +126,7 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Gemini key: refused", showBackground = true) @Composable fun GeminiKeyRefusedPreview() = Framed(Gallery.items.first { it.first == "gemini-key-refused" }.second)
 @Preview(name = "Edit expense", showBackground = true) @Composable fun EditExpensePreview() = Framed(Gallery.items.first { it.first == "edit-expense" }.second)
 @Preview(name = "Theme picker", showBackground = true) @Composable fun ThemePickerPreview() = Framed(Gallery.items.first { it.first == "theme-picker" }.second)
+@Preview(name = "Settings list", showBackground = true) @Composable fun SettingsListPreview() = Framed(Gallery.items.first { it.first == "settings-list" }.second)
 @Preview(name = "About", showBackground = true) @Composable fun AboutPreview() = Framed(Gallery.items.first { it.first == "about" }.second)
 @Preview(name = "About: Google Play", showBackground = true) @Composable fun AboutPlayPreview() = Framed(Gallery.items.first { it.first == "about-play" }.second)
 @Preview(name = "About: no email app", showBackground = true) @Composable fun AboutNoEmailPreview() = Framed(Gallery.items.first { it.first == "about-no-email" }.second)

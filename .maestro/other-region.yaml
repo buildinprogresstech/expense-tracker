@@ -16,7 +16,12 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Done"
 - tapOn: "Settings"
 - extendedWaitUntil:
-    visible: "Gemini API key"
+    visible: "Tax region"
+    timeout: 10000
+- tapOn:
+    id: "settings-tax-region"
+- extendedWaitUntil:
+    visible: "Ontario · .*"
     timeout: 10000
 - scrollUntilVisible:
     element: "Ontario · .*"
