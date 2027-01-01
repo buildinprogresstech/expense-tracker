@@ -82,6 +82,12 @@ object Gallery {
         "review-threshold" to { Column { ReviewThresholdContent(15) {} } },
         "budget-review-card-dark" to { Dark { Column { BudgetReviewCard(SampleData.reviewItems.first(), 197.0, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}) } } },
         "add-line-dialog" to { AddLineForm("Utilities", false, { _, _ -> null }, { _, _, _ -> }, {}) },
+        "bottom-bar-home" to { AppBottomBar(MainTab.HOME, {}, {}) },
+        "bottom-bar-planner" to { AppBottomBar(MainTab.PLANNER, {}, {}) },
+        "bottom-bar-dark" to { Dark { AppBottomBar(MainTab.PLANNER, {}, {}) } },
+        "add-sheet" to { AddSheetContent({}, {}, {}) },
+        "add-sheet-dark" to { Dark { AddSheetContent({}, {}, {}) } },
+        "budget-plan-threshold" to { Column { ReviewThresholdContent(null) {} } },
     )
 
     /** The lined Budget plan pages, too tall for the regular Gallery window. */
@@ -142,3 +148,6 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Budget plan: unassigned lines", showBackground = true, heightDp = 4000) @Composable fun BudgetPlanUnassignedPreview() = Framed(Gallery.tall.first { it.first == "budget-plan-unassigned" }.second)
 @Preview(name = "Budget plan: lines dark", showBackground = true, heightDp = 4000, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetPlanLinesDarkPreview() = Framed(Gallery.tall.first { it.first == "budget-plan-lines-dark" }.second)
 @Preview(name = "Add line dialog", showBackground = true) @Composable fun AddLineDialogPreview() = Framed(Gallery.items.first { it.first == "add-line-dialog" }.second)
+@Preview(name = "Bottom bar: Home", showBackground = true) @Composable fun BottomBarHomePreview() = Framed(Gallery.items.first { it.first == "bottom-bar-home" }.second)
+@Preview(name = "Bottom bar: Planner (dark)", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BottomBarPlannerDarkPreview() = Framed(Gallery.items.first { it.first == "bottom-bar-planner" }.second)
+@Preview(name = "Add sheet", showBackground = true) @Composable fun AddSheetPreview() = Framed(Gallery.items.first { it.first == "add-sheet" }.second)

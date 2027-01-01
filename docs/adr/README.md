@@ -39,7 +39,7 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0021](0021-tags-upload-to-google-play-as-a-draft.md) | A release tag uploads the AAB to Google Play's Closed testing track as a draft; the owner sends it for review | Superseded in part by 0026, 0028 |
 | [0022](0022-app-name-sumslip.md) | The app is called Sumslip; the applicationId, receipt folders and Drive folder keep the old name | Accepted |
 | [0023](0023-donations-outside-google-play.md) | Donations are offered outside Google Play only: a support page, and an in-app link hidden when Play installed the app | Accepted |
-| [0024](0024-budget-plan-groups-income-yearly.md) | Budget plan: groups, monthly income, monthly or yearly amounts | Superseded in part by 0030 |
+| [0024](0024-budget-plan-groups-income-yearly.md) | Budget plan: groups, monthly income, monthly or yearly amounts | Superseded in part by 0030, 0032 |
 | [0025](0025-play-listing-images-built-by-ci.md) | Play listing images are built by CI from made-up data, published to the listing-images branch and shown in the README | Accepted |
 | [0026](0026-tags-upload-listing-images-held-for-review.md) | A release tag also uploads changed listing images to Play, held until the owner sends them for review | Superseded in part by 0027, 0028 |
 | [0027](0027-listing-images-sent-for-review-held-by-managed-publishing.md) | Listing images are sent for review on upload and held by Managed publishing, which the owner confirms with `PLAY_MANAGED_PUBLISHING` | Superseded in part by 0028 |
@@ -47,3 +47,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0029](0029-budget-review.md) | Budget review: over-budget suggestions paid for from under-spent categories, a backed-up threshold, phone-only Keep | Accepted |
 | [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Superseded in part by 0031 |
 | [0031](0031-budget-line-period-from-ordinary-lines.md) | A lined budget's period comes from its ordinary lines; the Adjustment counts × 12 or ÷ 12 in that period | Accepted |
+| [0032](0032-bottom-bar-home-and-planner-tabs.md) | Bottom bar: Home and Planner tabs, a raised ＋ Add with the Add sheet, kept tab state, threshold on the Planner | Accepted |

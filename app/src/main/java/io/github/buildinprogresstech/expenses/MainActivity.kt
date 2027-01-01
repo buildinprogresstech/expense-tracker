@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -120,20 +121,19 @@ suspend fun importUri(context: Context, app: ExpenseApp, uri: Uri): String = wit
 }
 
 private sealed interface Screen {
-    data object Dashboard : Screen
+    data object Tabs : Screen
     data object Camera : Screen
     data class All(val month: YearMonth?, val category: String?) : Screen
     data class Receipt(val expense: Expense) : Screen
     data object Settings : Screen
-    data object BudgetPlan : Screen
     data object Receipts : Screen
     data class GalleryFile(val file: ReceiptFile) : Screen
 }
 
-/** Dashboard first; the camera, the list and receipts open from it, and Back returns to where you came from. */
+/** Home and Planner tabs at the root, with ＋ Add opening the Add sheet (ADR 0032); the camera, lists, receipts and Settings open on top, and Back returns to where you came from. */
 @Composable
 fun AppRoot(app: ExpenseApp) {
-    var stack by remember { mutableStateOf(listOf<Screen>(Screen.Dashboard)) }
+    var stack by remember { mutableStateOf(listOf<Screen>(Screen.Tabs)) }
     var detail by remember { mutableStateOf<Expense?>(null) }
     // The editor's row and whether it's adding are saved with the screen (the row by its File ID), so the editor and its
     // typed form come back after the activity is recreated or the app is killed in the background.
@@ -142,6 +142,14 @@ fun AppRoot(app: ExpenseApp) {
     var splitting by remember { mutableStateOf<Expense?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var tab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    val tabStates = rememberSaveableStateHolder()
+    var addOpen by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch { toast = importUri(context, app, uri) }
+    }
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
     val setUp by app.setUp.collectAsStateWithLifecycle()
@@ -152,29 +160,43 @@ fun AppRoot(app: ExpenseApp) {
     }
     fun push(s: Screen) { stack = stack + s }
     fun pop() { if (stack.size > 1) stack = stack.dropLast(1) }
-    BackHandler(enabled = stack.size > 1) { pop() }
+    BackHandler(enabled = stack.size > 1 || tab == MainTab.PLANNER) { if (stack.size > 1) pop() else tab = MainTab.HOME }
 
     val openExpense: (Expense) -> Unit = { detail = it }
     when (val screen = stack.last()) {
-        Screen.Dashboard -> DashboardScreen(
-            app,
-            onScan = { push(Screen.Camera) },
-            onAdd = { adding = true },
-            onOpenList = { m, c -> push(Screen.All(m, c)) },
-            onOpenExpense = openExpense,
-            onSettings = { push(Screen.Settings) },
-            onReceipts = { push(Screen.Receipts) },
-            onBudgetPlan = { push(Screen.BudgetPlan) },
+        Screen.Tabs -> MainTabsContent(
+            tab,
+            { tab = it },
+            { addOpen = true },
+            tabStates,
+            home = {
+                DashboardScreen(
+                    app,
+                    onOpenList = { m, c -> push(Screen.All(m, c)) },
+                    onOpenExpense = openExpense,
+                    onSettings = { push(Screen.Settings) },
+                    onReceipts = { push(Screen.Receipts) },
+                    onBudgetPlan = { tab = MainTab.PLANNER },
+                )
+            },
+            planner = { BudgetPlanScreen(app) },
         )
         Screen.Camera -> CaptureScreen(app, onBack = { pop() })
         is Screen.All -> ExpenseListScreen(app, screen.month, screen.category, onBack = { pop() }, onOpenExpense = openExpense)
         is Screen.Receipt -> ReceiptScreen(app, screen.expense, onBack = { pop() })
-        Screen.Settings -> SettingsScreen(app, onBack = { pop() }, onBudgetPlan = { push(Screen.BudgetPlan) })
-        Screen.BudgetPlan -> BudgetPlanScreen(app, onBack = { pop() })
+        Screen.Settings -> SettingsScreen(app, onBack = { pop() })
         Screen.Receipts -> ReceiptsScreen(app, onBack = { pop() }, onOpenFile = { push(Screen.GalleryFile(it)) })
         is Screen.GalleryFile -> GalleryFileScreen(app, screen.file, onBack = { pop() }, onOpenExpense = openExpense)
     }
 
+    if (addOpen) {
+        AddSheet(
+            onScan = { addOpen = false; push(Screen.Camera) },
+            onPick = { addOpen = false; pickFile.launch(arrayOf("image/*", "application/pdf")) },
+            onType = { addOpen = false; adding = true },
+            onDismiss = { addOpen = false },
+        )
+    }
     detail?.let { e ->
         // Show the latest version of the row (after an edit the history is reloaded).
         val cur = data.expenses.firstOrNull { e.fileId.isNotBlank() && it.fileId == e.fileId } ?: e

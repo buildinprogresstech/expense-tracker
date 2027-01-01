@@ -1,0 +1,59 @@
+# Bottom bar: switch to the Planner tab, Back returns to Home, a typed income is kept across a tab switch, and the
+# Add sheet opens with its Scan row opening the camera. Run on an emulator (clearState wipes the app).
+appId: io.github.buildinprogresstech.expenses
+---
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          permissions:
+            camera: allow
+      - extendedWaitUntil:
+          visible: "Next"
+          timeout: 30000
+- tapOn: "Next"
+- tapOn: "Next"
+- tapOn: "Done"
+- tapOn:
+    id: "tab-planner"
+- extendedWaitUntil:
+    visible: "Plan summary"
+    timeout: 15000
+- back
+- assertVisible:
+    id: "tab-add"
+- assertVisible: "Spent this month"
+- tapOn:
+    id: "tab-planner"
+- tapOn: "Monthly take-home income"
+- inputText: "1234"
+- hideKeyboard
+- waitForAnimationToEnd
+- tapOn:
+    id: "tab-home"
+- tapOn:
+    id: "tab-planner"
+- assertVisible: "1234"
+- tapOn:
+    id: "tab-add"
+- extendedWaitUntil:
+    visible: "Choose a photo or PDF"
+    timeout: 10000
+- assertVisible: "Type it in"
+# The file picker (add-pick) opens the system DocumentsUI, which differs between emulator images, so it isn't in
+# this flow (checked by hand).
+- back
+- assertNotVisible: "Choose a photo or PDF"
+- tapOn:
+    id: "tab-add"
+- tapOn:
+    id: "add-scan"
+- extendedWaitUntil:
+    visible: "Fit the whole receipt in the frame"
+    timeout: 15000
+- assertVisible: "Photo"
+- tapOn: "←"
+- assertVisible:
+    id: "tab-planner"

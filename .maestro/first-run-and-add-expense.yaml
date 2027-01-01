@@ -16,8 +16,12 @@ appId: io.github.buildinprogresstech.expenses
 - tapOn: "Next"
 - assertVisible: "Categories"
 - tapOn: "Done"
-- assertVisible: "＋  Add without receipt"
-- tapOn: "＋  Add without receipt"
+- assertVisible:
+    id: "tab-add"
+- tapOn:
+    id: "tab-add"
+- tapOn:
+    id: "add-type"
 - assertVisible: "Add an expense"
 - extendedWaitUntil:
     visible: "Amount (CAD)"

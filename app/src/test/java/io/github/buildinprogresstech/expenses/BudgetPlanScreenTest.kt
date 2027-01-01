@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -43,7 +45,7 @@ class BudgetPlanScreenTest {
     @Test
     fun anAmountIsTypedAndSaved() {
         val app = app()
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.onNodeWithText("Save budgets").assertIsNotEnabled()
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
@@ -59,7 +61,7 @@ class BudgetPlanScreenTest {
     @Test
     fun aRefusedAmountShowsTheReasonAndSavesNothing() {
         val app = app()
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
         compose.onNodeWithTag("budget-Dining").performTextInput("abc")
@@ -72,7 +74,7 @@ class BudgetPlanScreenTest {
     @Test
     fun splitUtilitiesLineAmountSavedShowsTotalAndNoOtherBudgets() {
         val app = app()
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.onNodeWithTag("split-Utilities").performSemanticsAction(SemanticsActions.OnClick)
         eventually { compose.onNodeWithText("✓ Split Utilities into lines").assertExists() }
@@ -90,7 +92,7 @@ class BudgetPlanScreenTest {
     @Test
     fun incomeIsSaved() {
         val app = app()
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.onNodeWithTag("income").performTextInput("5200")
         compose.onNodeWithText("Save income").assertIsEnabled()
@@ -99,5 +101,16 @@ class BudgetPlanScreenTest {
         eventually { compose.onNodeWithText("✓ Saved").assertExists() }
         assertEquals(5200.0, data(app).income)
         eventually { compose.onNodeWithText("Income $5,200.00").assertExists() }
+    }
+
+    @Test
+    fun thresholdIsSavedFromThePlanner() {
+        val app = app()
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
+
+        compose.onNodeWithTag("review-threshold").performScrollTo().performClick()
+        compose.onNodeWithTag("review-threshold-off").performClick()
+
+        eventually { assertEquals(null, data(app).reviewThreshold) }
     }
 }

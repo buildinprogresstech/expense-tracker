@@ -43,6 +43,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.buildinprogresstech.expenses.core.BUDGET_SO_FAR
+import io.github.buildinprogresstech.expenses.core.DEFAULT_REVIEW_THRESHOLD
 import io.github.buildinprogresstech.expenses.core.BudgetLine
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
@@ -104,10 +107,10 @@ data class BudgetPlanState(
     val paceOverrun: Double = 0.0,
     val paceLabel: String = "",
     val lines: List<BudgetLine> = emptyList(),
+    val reviewThreshold: Int? = DEFAULT_REVIEW_THRESHOLD,
 )
 
 data class BudgetPlanActions(
-    val onBack: () -> Unit = {},
     val onSaveIncome: (String) -> Unit = {},
     val onSaveBudgets: (
         Map<String, String>,
@@ -121,6 +124,16 @@ data class BudgetPlanActions(
     val onAddStarters: (List<String>) -> Unit = {},
     val onReviewSet: (ReviewItem, Map<String, Double>) -> Unit = { _, _ -> },
     val onReviewKeep: (String) -> Unit = {},
+    val onPickThreshold: (Int?) -> Unit = {},
+)
+
+private val TextMapSaver = listSaver<Map<String, String>, String>(
+    save = { m -> m.flatMap { (k, v) -> listOf(k, v) } },
+    restore = { l -> l.chunked(2).associate { it[0] to it[1] } },
+)
+private val PeriodMapSaver = listSaver<Map<String, BudgetPeriod>, String>(
+    save = { m -> m.flatMap { (k, v) -> listOf(k, v.name) } },
+    restore = { l -> l.chunked(2).associate { it[0] to BudgetPeriod.valueOf(it[1]) } },
 )
 
 /** The Budget plan page without the app behind it, so it can be previewed and tested. */
@@ -129,17 +142,18 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     fun savedPlan(c: String) = state.plans.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value
     fun savedPeriod(c: String) = savedPlan(c)?.period ?: BudgetPeriod.MONTHLY
 
-    // Typed amounts and period picks are kept by category name until saved (state.saves bumps on a save).
-    var typed by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
-    var periods by remember(state.saves) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
+    // Typed amounts and period picks are kept by category name until saved (state.saves bumps on a save);
+    // they are saveable so a tab switch or recreation keeps them (ADR 0032).
+    var typed by rememberSaveable(state.saves, stateSaver = TextMapSaver) { mutableStateOf(emptyMap<String, String>()) }
+    var periods by rememberSaveable(state.saves, stateSaver = PeriodMapSaver) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
     val changedTyped = typed.filterKeys { it in state.categories && linesOf(it, state.lines).isEmpty() }
     // A period pick only counts for a category with a saved budget or a typed amount; otherwise there's nothing to save.
     val changedPeriods = periods.filter { (c, p) ->
         c in state.categories && linesOf(c, state.lines).isEmpty() &&
             p != savedPeriod(c) && (savedPlan(c) != null || !typed[c].isNullOrBlank())
     }
-    var lineTyped by remember(state.saves) { mutableStateOf(emptyMap<String, String>()) }
-    var linePeriods by remember(state.saves) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
+    var lineTyped by rememberSaveable(state.saves, stateSaver = TextMapSaver) { mutableStateOf(emptyMap<String, String>()) }
+    var linePeriods by rememberSaveable(state.saves, stateSaver = PeriodMapSaver) { mutableStateOf(emptyMap<String, BudgetPeriod>()) }
     val ordinaryLines = state.lines.filter { it.kind == LineKind.LINE }
     val changedLineTyped = lineTyped.filterKeys { id -> ordinaryLines.any { it.id == id } }
     val changedLinePeriods = linePeriods.filter { (id, p) -> ordinaryLines.any { it.id == id && it.period != p } }
@@ -151,7 +165,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     var moveTarget by remember { mutableStateOf<LineMoveTarget?>(null) }
     var unsplitCategory by remember { mutableStateOf<String?>(null) }
 
-    var incomeText by remember(state.income, state.currency) {
+    var incomeText by rememberSaveable(state.income, state.currency) {
         mutableStateOf(state.income?.let { budgetText(it, state.currency) }.orEmpty())
     }
     val savedIncomeText = state.income?.let { budgetText(it, state.currency) }.orEmpty()
@@ -167,8 +181,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = actions.onBack) { Text("←", fontSize = 20.sp) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
             Text("Budget plan", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Status(state.status) }
@@ -579,6 +592,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                     ) { Text("Add selected ($count)") }
                 }
             }
+            SectionCard("Budget review") { ReviewThresholdContent(state.reviewThreshold, actions.onPickThreshold) }
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -863,14 +877,14 @@ internal fun AddLineForm(
 
 /** The Budget plan page backed by the app; the rules and writes live in :core and [ExpenseRepo]. */
 @Composable
-fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
+fun BudgetPlanScreen(app: ExpenseApp) {
     val scope = rememberCoroutineScope()
     val data by app.data.collectAsStateWithLifecycle()
     val settings by app.settings.collectAsStateWithLifecycle()
     val phone by app.reviewPhone.collectAsStateWithLifecycle()
-    var status by remember { mutableStateOf<String?>(null) }
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var saves by remember { mutableStateOf(0) }
+    var saves by rememberSaveable { mutableStateOf(0) }
 
     val today = LocalDate.now()
     val core = remember(data) { data.expenses.map { it.toCore() } }
@@ -921,9 +935,10 @@ fun BudgetPlanScreen(app: ExpenseApp, onBack: () -> Unit) {
             paceOverrun = pace,
             paceLabel = paceLabel,
             lines = data.budgetLines,
+            reviewThreshold = data.reviewThreshold,
         ),
         BudgetPlanActions(
-            onBack = onBack,
+            onPickThreshold = { t -> run { app.saveReviewThreshold(t); "✓ Saved" } },
             onSaveIncome = { text -> run { app.saveIncome(text); "✓ Saved" } },
             onSaveBudgets = { typed, periods, lineTyped, linePeriods ->
                 if (!busy) {

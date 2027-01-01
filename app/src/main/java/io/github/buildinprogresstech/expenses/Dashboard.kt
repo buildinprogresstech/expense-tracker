@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -105,8 +104,6 @@ fun SectionCard(title: String, action: (@Composable () -> Unit)? = null, content
 @Composable
 fun DashboardScreen(
     app: ExpenseApp,
-    onScan: () -> Unit,
-    onAdd: () -> Unit,
     onOpenList: (YearMonth?, String?) -> Unit,
     onOpenExpense: (Expense) -> Unit,
     onSettings: () -> Unit,
@@ -168,20 +165,10 @@ fun DashboardScreen(
                 },
             )
         },
-        floatingActionButton = {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ExtendedFloatingActionButton(onClick = onAdd, containerColor = MaterialTheme.colorScheme.surfaceContainerLowest, contentColor = MaterialTheme.colorScheme.primary) {
-                    Text("＋  Add without receipt", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-                ExtendedFloatingActionButton(onClick = onScan, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                    Text("📷  Scan receipt", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 170.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (queue.pending > 0 || queue.failed > 0 || queue.lastError != null) {

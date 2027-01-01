@@ -75,9 +75,6 @@ appId: io.github.buildinprogresstech.expenses
     timeout: 30000
 - tapOn: "Save budgets"
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    direction: UP
-    element: "←"
-    timeout: 30000
-- tapOn: "←"
+- tapOn:
+    id: "tab-home"
 - waitForAnimationToEnd
