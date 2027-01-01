@@ -1,6 +1,6 @@
 # 0030. Budget lines: splitting a category's budget into lines
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0031
 - Date: 2026-12-31
 - Supersedes in part: 0024 (the rejected line-items alternative)
 

@@ -63,6 +63,7 @@ import io.github.buildinprogresstech.expenses.core.LineKind
 import io.github.buildinprogresstech.expenses.core.REVIEW_MONTHS
 import io.github.buildinprogresstech.expenses.core.ReviewItem
 import io.github.buildinprogresstech.expenses.core.StarterCategory
+import io.github.buildinprogresstech.expenses.core.addLineProblem
 import io.github.buildinprogresstech.expenses.core.budgetReview
 import io.github.buildinprogresstech.expenses.core.budgetSummary
 import io.github.buildinprogresstech.expenses.core.budgetText
@@ -76,6 +77,7 @@ import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.missingStarters
 import io.github.buildinprogresstech.expenses.core.paceOverrun
 import io.github.buildinprogresstech.expenses.core.parsePrice
+import io.github.buildinprogresstech.expenses.core.renameLineProblem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -145,6 +147,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     var addLineCategory by remember { mutableStateOf<String?>(null) }
     var renameLine by remember { mutableStateOf<BudgetLine?>(null) }
     var renameLineInput by remember { mutableStateOf("") }
+    var renameLineProblemText by remember { mutableStateOf<String?>(null) }
     var moveTarget by remember { mutableStateOf<LineMoveTarget?>(null) }
     var unsplitCategory by remember { mutableStateOf<String?>(null) }
 
@@ -378,7 +381,13 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                                                     .padding(start = 8.dp),
                                             ) {
                                                 Text("Adjustment · from the review", fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                                Text(line.amount.money().replace("-", "−"), fontSize = 14.sp)
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    val suffix = if (line.period == BudgetPeriod.YEARLY) " a year" else ""
+                                                    Text(line.amount.money().replace("-", "−") + suffix, fontSize = 14.sp)
+                                                    if (line.period == BudgetPeriod.YEARLY) {
+                                                        Text("≈ ${(line.amount / 12).money().replace("-", "−")} a month", fontSize = 12.sp, color = Muted)
+                                                    }
+                                                }
                                                 IconButton(
                                                     onClick = { actions.onLineEdit(LineEdit.RemoveAdjustment(c)) },
                                                     modifier = Modifier.testTag("remove-adjustment-$c"),
@@ -399,7 +408,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                                                     DropdownMenu(expanded = lineMenuOpen, onDismissRequest = { lineMenuOpen = false }) {
                                                         DropdownMenuItem(
                                                             text = { Text("Rename") },
-                                                            onClick = { lineMenuOpen = false; renameLineInput = line.name; renameLine = line },
+                                                            onClick = { lineMenuOpen = false; renameLineInput = line.name; renameLineProblemText = null; renameLine = line },
                                                         )
                                                         DropdownMenuItem(
                                                             text = { Text("Move to…") },
@@ -630,6 +639,8 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
     addLineCategory?.let { cat ->
         AddLineDialog(
             category = cat,
+            busy = state.busy,
+            check = { n, a -> addLineProblem(state.categories, state.lines, cat, n, a, state.currency) },
             onAdd = { name, amount, period ->
                 actions.onLineEdit(LineEdit.Add(cat, UUID.randomUUID().toString(), name, amount, period))
             },
@@ -642,18 +653,31 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
             onDismissRequest = { renameLine = null },
             title = { Text("Rename line") },
             text = {
-                OutlinedTextField(
-                    renameLineInput,
-                    { renameLineInput = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("rename-line-input"),
-                )
+                Column {
+                    OutlinedTextField(
+                        renameLineInput,
+                        { renameLineInput = it; renameLineProblemText = null },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("rename-line-input"),
+                    )
+                    renameLineProblemText?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("rename-line-problem"))
+                    }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    actions.onLineEdit(LineEdit.Rename(line.id, renameLineInput))
-                    renameLine = null
-                }) { Text("Rename") }
+                TextButton(
+                    enabled = !state.busy,
+                    onClick = {
+                        val problem = renameLineProblem(state.categories, state.lines, line.id, renameLineInput)
+                        if (problem != null) {
+                            renameLineProblemText = problem
+                        } else {
+                            actions.onLineEdit(LineEdit.Rename(line.id, renameLineInput))
+                            renameLine = null
+                        }
+                    },
+                ) { Text("Rename") }
             },
             dismissButton = { TextButton(onClick = { renameLine = null }) { Text("Cancel") } },
         )
@@ -748,11 +772,13 @@ private fun MoveToDialog(
 @Composable
 internal fun AddLineDialog(
     category: String,
+    busy: Boolean,
+    check: (name: String, amount: String) -> String?,
     onAdd: (String, String, BudgetPeriod) -> Unit,
     onDismiss: () -> Unit,
 ) {
     BasicAlertDialog(onDismissRequest = onDismiss) {
-        AddLineForm(category, onAdd, onDismiss)
+        AddLineForm(category, busy, check, onAdd, onDismiss)
     }
 }
 
@@ -760,12 +786,15 @@ internal fun AddLineDialog(
 @Composable
 internal fun AddLineForm(
     category: String,
+    busy: Boolean,
+    check: (name: String, amount: String) -> String?,
     onAdd: (String, String, BudgetPeriod) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var name by remember(category) { mutableStateOf("") }
     var amount by remember(category) { mutableStateOf("") }
     var period by remember(category) { mutableStateOf(BudgetPeriod.MONTHLY) }
+    var problem by remember(category) { mutableStateOf<String?>(null) }
     Surface(
         shape = AlertDialogDefaults.shape,
         color = AlertDialogDefaults.containerColor,
@@ -781,14 +810,14 @@ internal fun AddLineForm(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     name,
-                    { name = it },
+                    { name = it; problem = null },
                     label = { Text("Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("new-line-name"),
                 )
                 OutlinedTextField(
                     amount,
-                    { amount = it },
+                    { amount = it; problem = null },
                     label = { Text("Amount (optional)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -808,13 +837,24 @@ internal fun AddLineForm(
                         modifier = Modifier.testTag("new-line-period-yearly"),
                     ) { Text("Yearly", fontSize = 12.sp) }
                 }
+                problem?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("new-line-problem"))
+                }
             }
             Spacer(Modifier.height(24.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
                 TextButton(
-                    enabled = name.isNotBlank(),
-                    onClick = { onAdd(name, amount, period); onDismiss() },
+                    enabled = name.isNotBlank() && !busy,
+                    onClick = {
+                        val err = check(name, amount)
+                        if (err != null) {
+                            problem = err
+                        } else {
+                            onAdd(name, amount, period)
+                            onDismiss()
+                        }
+                    },
                 ) { Text("Add") }
             }
         }

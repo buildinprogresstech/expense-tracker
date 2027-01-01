@@ -68,8 +68,11 @@ private fun ordinary(lines: List<BudgetLine>): List<BudgetLine> = lines.filter {
 private fun periodOf(lines: List<BudgetLine>): BudgetPeriod =
     if (lines.any { it.period == BudgetPeriod.YEARLY && it.amount != 0.0 }) BudgetPeriod.YEARLY else BudgetPeriod.MONTHLY
 
-private fun inPeriod(line: BudgetLine, p: BudgetPeriod): Double =
-    if (p == BudgetPeriod.YEARLY && line.period == BudgetPeriod.MONTHLY) line.amount * 12 else line.amount
+private fun inPeriod(line: BudgetLine, p: BudgetPeriod): Double = when {
+    p == BudgetPeriod.YEARLY && line.period == BudgetPeriod.MONTHLY -> line.amount * 12
+    p == BudgetPeriod.MONTHLY && line.period == BudgetPeriod.YEARLY -> line.amount / 12
+    else -> line.amount
+}
 
 private fun bucketKey(line: BudgetLine): String =
     if (line.category.isNotEmpty()) line.category.lowercase() else "\u0000" + line.removedFrom.lowercase()
@@ -150,13 +153,13 @@ private fun finish(
 }
 
 /**
- * The budget a set of lines adds up to: summed exactly and rounded once to the cent, YEARLY when any line has a
- * non-zero yearly amount (monthly lines count × 12 in a yearly total) and MONTHLY otherwise, including its
- * Adjustment. Null when there are no lines or the total is 0 or less.
+ * The budget a set of lines adds up to: YEARLY when any ordinary line has a non-zero yearly amount, otherwise
+ * MONTHLY; the Adjustment counts in that period (× 12 or ÷ 12), summed exactly and rounded once (ADR 0031).
+ * Null when there are no lines or the total is 0 or less.
  */
 fun derivedPlan(lines: List<BudgetLine>): BudgetPlan? {
     if (lines.isEmpty()) return null
-    val p = periodOf(lines)
+    val p = periodOf(ordinary(lines))
     val amt = r2(lines.sumOf { inPeriod(it, p) })
     return if (amt <= 0.0) null else BudgetPlan(amt, p)
 }
@@ -245,6 +248,34 @@ fun starterLines(category: String, region: TaxRegion): List<Pair<String, BudgetP
     }
 }
 
+/** The first problem with adding a line named [name] of amount [amountText] to [category], matching [editLines]' refusals. */
+fun addLineProblem(
+    categories: List<String>,
+    lines: List<BudgetLine>,
+    category: String,
+    name: String,
+    amountText: String,
+    currency: String,
+): String? {
+    val cur = normalized(categories, lines)
+    val cat = listed(category, categories) ?: return "${category.clean()} isn't a category"
+    val sibs = linesOf(cat, cur)
+    if (sibs.isEmpty()) return "$cat has no lines"
+    val (nameErr, cleanedName) = nameProblem(name, sibs, null, cat)
+    if (nameErr != null) return nameErr
+    if (ordinary(sibs).size >= MAX_LINES_PER_CATEGORY) return "At most $MAX_LINES_PER_CATEGORY lines in $cat"
+    return amountProblem(amountText, currency, "$cat · $cleanedName").first
+}
+
+/** The first problem with renaming line [id] to [name], matching [editLines]' refusals. */
+fun renameLineProblem(categories: List<String>, lines: List<BudgetLine>, id: String, name: String): String? {
+    val cur = normalized(categories, lines)
+    val line = cur.firstOrNull { it.id == id } ?: return "That line no longer exists"
+    if (line.kind == LineKind.ADJUSTMENT) return "The adjustment can't be renamed; remove it instead"
+    val owner = line.category.ifEmpty { line.removedFrom }
+    return nameProblem(name, bucketOf(line, cur), line.id, owner).first
+}
+
 /**
  * Applies one structural line [edit] ([LineEdit]) to [lines] and returns the new lines and category budgets
  * (positions renumbered 0..n−1 per category, Adjustment last). [region] picks starter lines for Split and
@@ -308,24 +339,20 @@ fun editLines(
             finish(categories, plans, cur, next, mapOf(cat to derived))
         }
         is LineEdit.Add -> {
+            addLineProblem(categories, lines, edit.category, edit.name, edit.amountText, currency)
+                ?.let { throw IllegalArgumentException(it) }
             val cat = requireCategory(edit.category)
             val sibs = linesOf(cat, cur)
-            require(sibs.isNotEmpty()) { "$cat has no lines" }
-            val (nameErr, cleanedName) = nameProblem(edit.name, sibs, null, cat)
-            require(nameErr == null) { nameErr.orEmpty() }
-            require(ordinary(sibs).size < MAX_LINES_PER_CATEGORY) { "At most $MAX_LINES_PER_CATEGORY lines in $cat" }
-            val (amtErr, amount) = amountProblem(edit.amountText, currency, "$cat · $cleanedName")
-            require(amtErr == null) { amtErr.orEmpty() }
+            val cleanedName = edit.name.clean()
+            val amount = amountProblem(edit.amountText, currency, "$cat · $cleanedName").second
             requireNewId(edit.id, cur)
             val line = BudgetLine(edit.id, cat, cleanedName, amount, edit.period, LineKind.LINE, maxOrdinaryPosition(sibs) + 1)
             finish(categories, plans, cur, cur + line)
         }
         is LineEdit.Rename -> {
+            renameLineProblem(categories, lines, edit.id, edit.name)?.let { throw IllegalArgumentException(it) }
             val line = find(edit.id)
-            require(line.kind != LineKind.ADJUSTMENT) { "The adjustment can't be renamed; remove it instead" }
-            val owner = line.category.ifEmpty { line.removedFrom }
-            val (nameErr, cleanedName) = nameProblem(edit.name, bucketOf(line, cur), line.id, owner)
-            require(nameErr == null) { nameErr.orEmpty() }
+            val cleanedName = edit.name.clean()
             val next = cur.map { if (it.id == line.id) it.copy(name = cleanedName) else it }
             finish(categories, plans, cur, next)
         }
@@ -484,7 +511,7 @@ fun adjustTo(
         }
 
         val others = ordinary(lined)
-        val period = derivedPlan(lined)?.period ?: periodOf(others)
+        val period = periodOf(others)
         val adj = r2(t - others.sumOf { inPeriod(it, period) })
         val oldAdjustment = lined.firstOrNull { it.kind == LineKind.ADJUSTMENT }
         next = next.filterNot {

@@ -15,7 +15,8 @@ import io.github.buildinprogresstech.expenses.core.ThemeMode
 
 /**
  * One composable per screen piece, shared by the @Previews below and the screenshot test (ScreenshotTest.kt),
- * so what Android Studio shows is what the PNGs show.
+ * so what Android Studio shows is what the PNGs show. [tall] holds the lined Budget plan pages, captured in a
+ * 4000dp-tall window.
  */
 object Gallery {
     val items: List<Pair<String, @Composable () -> Unit>> = listOf(
@@ -80,10 +81,14 @@ object Gallery {
         "budget-plan-review" to { Column(Modifier.height(1800.dp)) { BudgetPlanContent(SampleData.budgetPlanReview, BudgetPlanActions()) } },
         "review-threshold" to { Column { ReviewThresholdContent(15) {} } },
         "budget-review-card-dark" to { Dark { Column { BudgetReviewCard(SampleData.reviewItems.first(), 197.0, 2353.0, listOf("Sep", "Oct", "Nov"), {}, {}) } } },
-        "budget-plan-lines" to { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } },
-        "budget-plan-unassigned" to { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanUnassigned, BudgetPlanActions()) } },
-        "budget-plan-lines-dark" to { Dark { Column(Modifier.height(2000.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } } },
-        "add-line-dialog" to { AddLineForm("Utilities", { _, _, _ -> }, {}) },
+        "add-line-dialog" to { AddLineForm("Utilities", false, { _, _ -> null }, { _, _, _ -> }, {}) },
+    )
+
+    /** The lined Budget plan pages, too tall for the regular Gallery window. */
+    val tall: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "budget-plan-lines" to { Column(Modifier.height(3900.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } },
+        "budget-plan-unassigned" to { Column(Modifier.height(3900.dp)) { BudgetPlanContent(SampleData.budgetPlanUnassigned, BudgetPlanActions()) } },
+        "budget-plan-lines-dark" to { Dark { Column(Modifier.height(3900.dp)) { BudgetPlanContent(SampleData.budgetPlanLines, BudgetPlanActions()) } } },
     )
 
     /** Stands in for an editor that needs the app: a labelled box of about the right size. */
@@ -133,7 +138,7 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Budget plan: review", showBackground = true) @Composable fun BudgetPlanReviewPreview() = Framed(Gallery.items.first { it.first == "budget-plan-review" }.second)
 @Preview(name = "Review threshold", showBackground = true) @Composable fun ReviewThresholdPreview() = Framed(Gallery.items.first { it.first == "review-threshold" }.second)
 @Preview(name = "Budget review card: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetReviewCardDarkPreview() = Framed(Gallery.items.first { it.first == "budget-review-card-dark" }.second)
-@Preview(name = "Budget plan: lines", showBackground = true) @Composable fun BudgetPlanLinesPreview() = Framed(Gallery.items.first { it.first == "budget-plan-lines" }.second)
-@Preview(name = "Budget plan: unassigned lines", showBackground = true) @Composable fun BudgetPlanUnassignedPreview() = Framed(Gallery.items.first { it.first == "budget-plan-unassigned" }.second)
-@Preview(name = "Budget plan: lines dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetPlanLinesDarkPreview() = Framed(Gallery.items.first { it.first == "budget-plan-lines-dark" }.second)
+@Preview(name = "Budget plan: lines", showBackground = true, heightDp = 4000) @Composable fun BudgetPlanLinesPreview() = Framed(Gallery.tall.first { it.first == "budget-plan-lines" }.second)
+@Preview(name = "Budget plan: unassigned lines", showBackground = true, heightDp = 4000) @Composable fun BudgetPlanUnassignedPreview() = Framed(Gallery.tall.first { it.first == "budget-plan-unassigned" }.second)
+@Preview(name = "Budget plan: lines dark", showBackground = true, heightDp = 4000, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BudgetPlanLinesDarkPreview() = Framed(Gallery.tall.first { it.first == "budget-plan-lines-dark" }.second)
 @Preview(name = "Add line dialog", showBackground = true) @Composable fun AddLineDialogPreview() = Framed(Gallery.items.first { it.first == "add-line-dialog" }.second)

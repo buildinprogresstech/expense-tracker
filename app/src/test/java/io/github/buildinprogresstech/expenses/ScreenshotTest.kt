@@ -3,6 +3,7 @@ package io.github.buildinprogresstech.expenses
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,9 +21,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Draws each Gallery item (the same ones the @Previews show) and compares it with the PNG in
- * app/src/test/screenshots/ (./gradlew verifyRoborazziDebug, run by CI). Those references must be recorded on
- * Linux, because fonts differ between macOS and Linux: run the "Record screenshots" workflow and copy its
- * artifact into that folder. Plain `./gradlew test` neither records nor compares.
+ * app/src/test/screenshots/ (./gradlew verifyRoborazziDebug, run by CI). [recordGallery] draws Gallery.items in
+ * an 800dp-tall window and [recordTallGallery] draws Gallery.tall in a 4000dp-tall window. Those references must
+ * be recorded on Linux, because fonts differ between macOS and Linux: run the "Record screenshots" workflow and
+ * copy its artifact into that folder. Plain `./gradlew test` neither records nor compares.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -31,12 +33,18 @@ class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun recordGallery() {
+    fun recordGallery() = capture(Gallery.items)
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w360dp-h4000dp-normal-xxhdpi")
+    fun recordTallGallery() = capture(Gallery.tall)
+
+    private fun capture(items: List<Pair<String, @Composable () -> Unit>>) {
         var current by mutableStateOf(0)
         compose.setContent {
-            ExpenseTheme { Surface { Column(Modifier.padding(16.dp)) { Gallery.items[current].second() } } }
+            ExpenseTheme { Surface { Column(Modifier.padding(16.dp)) { items[current].second() } } }
         }
-        Gallery.items.forEachIndexed { i, (name, _) ->
+        items.forEachIndexed { i, (name, _) ->
             current = i
             compose.waitForIdle()
             compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
