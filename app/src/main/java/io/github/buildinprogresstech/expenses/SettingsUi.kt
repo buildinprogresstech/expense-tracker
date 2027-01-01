@@ -203,7 +203,13 @@ fun settingsSummary(
 ): SettingsSummary = SettingsSummary(
     gemini = if (keySaved) "Key saved · ${settings.geminiModel}" else "No key yet: receipts wait for one",
     photos = buildString {
-        append(if (settings.photoDays == 0) "Kept always" else "Kept ${settings.photoDays} days")
+        append(
+            when (settings.photoDays) {
+                0 -> "Kept always"
+                1 -> "Kept 1 day"
+                else -> "Kept ${settings.photoDays} days"
+            },
+        )
         if (settings.autoPhotoCleanup) append(" · cleaned up daily")
     },
     categories = if (categoryCount == 1) "1 category" else "$categoryCount categories",

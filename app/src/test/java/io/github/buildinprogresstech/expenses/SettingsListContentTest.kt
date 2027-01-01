@@ -53,6 +53,10 @@ class SettingsListContentTest {
         assertEquals("No key yet: receipts wait for one", settingsSummary(AppSettings(), false, 9, true, ThemeMode.SYSTEM, "1", "UTC").gemini)
         assertEquals("Kept always", settingsSummary(AppSettings().copy(photoDays = 0), true, 9, true, ThemeMode.SYSTEM, "1", "UTC").photos)
         assertEquals(
+            "Kept 1 day",
+            settingsSummary(AppSettings().copy(photoDays = 1, autoPhotoCleanup = false), true, 9, true, ThemeMode.SYSTEM, "1", "UTC").photos,
+        )
+        assertEquals(
             "Kept 30 days",
             settingsSummary(AppSettings().copy(photoDays = 30, autoPhotoCleanup = false), true, 9, true, ThemeMode.SYSTEM, "1", "UTC").photos,
         )
