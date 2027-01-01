@@ -12,9 +12,9 @@ same pull request ([AGENTS.md](../AGENTS.md), Rule 11).
 | Workflow | File | Runs on |
 |---|---|---|
 | CI | [`ci.yml`](../.github/workflows/ci.yml) | every pull request, and every push to `main` |
-| Record screenshots | [`record-screenshots.yml`](../.github/workflows/record-screenshots.yml) | pull requests that touch `app/`, `core/`, `*.gradle.kts` or `gradle/`; by hand |
+| Record screenshots | [`record-screenshots.yml`](../.github/workflows/record-screenshots.yml) | pull requests that touch `app/`, `core/`, `*.gradle.kts`, `gradle/` or the workflow file itself; by hand |
 | Release | [`release.yml`](../.github/workflows/release.yml) | a pushed `v*.*.*` tag |
-| Play listing images | [`play-listing.yml`](../.github/workflows/play-listing.yml) | merges to `main` that change the screenshot references, the launcher icon or `distribution/listing/`; pull requests that change `distribution/listing/`; by hand |
+| Play listing images | [`play-listing.yml`](../.github/workflows/play-listing.yml) | merges to `main` that change the screenshot references, the launcher icon, `distribution/listing/` or the workflow file itself; pull requests that change `distribution/listing/` or the workflow file itself; by hand |
 | Maestro soak | [`maestro-soak.yml`](../.github/workflows/maestro-soak.yml) | by hand only |
 
 ## 1. From a branch to `main`
