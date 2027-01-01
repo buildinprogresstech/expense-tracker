@@ -48,5 +48,6 @@ budget plan. At the same time, Scan and Add floated over the bottom of Home, cov
 - Flows tap the tags `tab-home`, `tab-planner`, `tab-add`, `add-scan`, `add-pick` and `add-type`.
 - New tab screens must use `rememberSaveable` for anything typed.
 - Known limits: if income changes while the Planner is away (for example, after a restore), a typed income
-  draft comes back as an unsaved change; a save in flight when the tab is switched is cancelled with the
-  screen, as it was with Back before.
+  draft comes back as an unsaved change; after process death a typed income can be lost if the Planner
+  shows before the saved data has loaded (the field resets to the saved income); a save in flight when the
+  tab is switched is cancelled with the screen, as it was with Back before.
