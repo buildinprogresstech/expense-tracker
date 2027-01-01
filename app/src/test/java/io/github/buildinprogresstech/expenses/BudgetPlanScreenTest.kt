@@ -70,6 +70,24 @@ class BudgetPlanScreenTest {
     }
 
     @Test
+    fun splitUtilitiesLineAmountSavedShowsTotalAndNoOtherBudgets() {
+        val app = app()
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+
+        compose.onNodeWithTag("split-Utilities").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✓ Split Utilities into lines").assertExists() }
+        eventually { compose.onNodeWithTag("line-Utilities-0").assertExists() }
+
+        compose.onNodeWithTag("line-Utilities-0").performTextInput("120")
+        compose.onNodeWithText("Save budgets").assertIsEnabled()
+        save()
+
+        eventually { compose.onNodeWithText("✓ Saved").assertExists() }
+        assertEquals(mapOf("Utilities" to 120.0), data(app).budgets)
+        eventually { compose.onNodeWithText("Total: $120.00 a month").assertExists() }
+    }
+
+    @Test
     fun incomeIsSaved() {
         val app = app()
         compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }

@@ -2,29 +2,41 @@ package io.github.buildinprogresstech.expenses
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.buildinprogresstech.expenses.core.ADJUSTMENT_NAME
+import io.github.buildinprogresstech.expenses.core.BudgetLine
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.LineEdit
+import io.github.buildinprogresstech.expenses.core.LineKind
 import io.github.buildinprogresstech.expenses.core.OverBudget
 import io.github.buildinprogresstech.expenses.core.ReviewChoice
 import io.github.buildinprogresstech.expenses.core.ReviewItem
 import io.github.buildinprogresstech.expenses.core.Slack
 import io.github.buildinprogresstech.expenses.core.StarterCategory
 import io.github.buildinprogresstech.expenses.core.categoryGroups
+import io.github.buildinprogresstech.expenses.core.defaultCategoryEmoji
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -82,7 +94,7 @@ class BudgetPlanContentTest {
     @Test
     fun typingGroceries400SavesOnlyThatFieldAndNoPeriods() {
         var got: Pair<Map<String, String>, Map<String, BudgetPeriod>>? = null
-        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p -> got = t to p }))
+        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p, _, _ -> got = t to p }))
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
         compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(mapOf("Groceries" to "400") to emptyMap<String, BudgetPeriod>(), got)
@@ -91,7 +103,7 @@ class BudgetPlanContentTest {
     @Test
     fun yearlyInsuranceShowsMonthlyEquivalentAndSavesAmountAndPeriod() {
         var got: Pair<Map<String, String>, Map<String, BudgetPeriod>>? = null
-        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p -> got = t to p }))
+        show(baseState(), BudgetPlanActions(onSaveBudgets = { t, p, _, _ -> got = t to p }))
         compose.onNodeWithTag("period-Insurance-yearly").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("budget-Insurance").performTextInput("2400")
         compose.onNodeWithText("≈ $200.00 a month").assertExists()
@@ -215,5 +227,213 @@ class BudgetPlanContentTest {
 
         assertEquals(item, gotItem)
         assertEquals(mapOf("Dining" to 640.0, "Transport" to 100.0), gotChanges)
+    }
+
+    private fun utilityLines() = listOf(
+        BudgetLine("u-0", "Utilities", "Hydro", 120.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0),
+        BudgetLine("u-1", "Utilities", "Heating", 90.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1),
+    )
+
+    @Test
+    fun plainCategoryShowsSplitIntoLinesAndTappingCallsSplitWithFiveIds() {
+        val edits = mutableListOf<LineEdit>()
+        show(baseState(categories = listOf("Utilities", "Other")), BudgetPlanActions(onLineEdit = { edits += it }))
+
+        compose.onNodeWithTag("split-Utilities").assertTextEquals("Split into lines")
+        compose.onNodeWithTag("split-Utilities").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+
+        val split = edits.single() as LineEdit.Split
+        assertEquals("Utilities", split.category)
+        assertEquals(5, split.ids.size)
+        assertEquals(5, split.ids.toSet().size)
+    }
+
+    @Test
+    fun linedCategoryShowsTotalAsTextAndNoPlainBudgetField() {
+        val state = baseState(plans = mapOf("Utilities" to BudgetPlan(210.0)), categories = listOf("Utilities", "Other"))
+            .copy(lines = utilityLines())
+        show(state)
+
+        // The group header also shows the group total; the category row shows the same derived total text.
+        assertTrue(compose.onAllNodesWithText("$210.00 a month").fetchSemanticsNodes().size >= 2)
+        compose.onNodeWithTag("budget-Utilities").assertDoesNotExist()
+    }
+
+    @Test
+    fun typingIntoLineFieldEnablesSaveWhichPassesLineTypedKeyedByLineId() {
+        var plainTyped: Map<String, String>? = null
+        var plainPeriods: Map<String, BudgetPeriod>? = null
+        var lineTyped: Map<String, String>? = null
+        var linePeriods: Map<String, BudgetPeriod>? = null
+        val state = baseState(categories = listOf("Utilities", "Other")).copy(lines = utilityLines())
+        show(
+            state,
+            BudgetPlanActions(onSaveBudgets = { t, p, lt, lp ->
+                plainTyped = t; plainPeriods = p; lineTyped = lt; linePeriods = lp
+            }),
+        )
+
+        compose.onNodeWithText("Save budgets").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("line-Utilities-0").performTextReplacement("150")
+        compose.onNodeWithText("Save budgets").assertIsEnabled()
+        compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(emptyMap<String, String>(), plainTyped)
+        assertEquals(emptyMap<String, BudgetPeriod>(), plainPeriods)
+        assertEquals(mapOf("u-0" to "150"), lineTyped)
+        assertEquals(emptyMap<String, BudgetPeriod>(), linePeriods)
+    }
+
+    @Test
+    fun stalePlainAmountAfterSplitIsIgnoredBySave() {
+        var state by mutableStateOf(
+            baseState(plans = mapOf("Groceries" to BudgetPlan(400.0)), categories = listOf("Groceries", "Other")),
+        )
+        var saved: Pair<Map<String, String>, Map<String, String>>? = null
+        compose.setContent {
+            Box(Modifier.height(3000.dp)) {
+                BudgetPlanContent(
+                    state,
+                    BudgetPlanActions(onSaveBudgets = { t, _, lt, _ -> saved = t to lt }),
+                )
+            }
+        }
+
+        compose.onNodeWithTag("budget-Groceries").performTextInput("450")
+        compose.onNodeWithText("Save budgets").performScrollTo().assertIsEnabled()
+
+        // As if Split ran: lines arrive without a save (same state.saves), so `typed` survives.
+        state = state.copy(lines = groceryLines())
+        compose.onNodeWithText("Save budgets").assertIsNotEnabled()
+
+        compose.onNodeWithTag("line-Groceries-0").performTextReplacement("150")
+        compose.onNodeWithText("Save budgets").assertIsEnabled()
+        compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(emptyMap<String, String>() to mapOf("g-0" to "150"), saved)
+    }
+
+    private fun groceryLines() = listOf(
+        BudgetLine("g-0", "Groceries", "Food", 200.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0),
+        BudgetLine("g-1", "Groceries", "Household", 150.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1),
+    )
+
+    @Test
+    fun yearlyLineShowsItsMonthlyEquivalent() {
+        val lines = listOf(
+            BudgetLine("t-0", "Travel", "Big trip", 3200.0, BudgetPeriod.YEARLY, LineKind.LINE, 0),
+            BudgetLine("t-1", "Travel", "Weekend trips", 80.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1),
+        )
+        show(baseState(categories = listOf("Travel", "Other")).copy(lines = lines))
+
+        compose.onNodeWithText("≈ $266.67 a month").assertExists()
+    }
+
+    @Test
+    fun adjustmentRowCrossCallsRemoveAdjustment() {
+        val lines = utilityLines() + BudgetLine(
+            "adj-1", "Utilities", ADJUSTMENT_NAME, -20.0, BudgetPeriod.MONTHLY, LineKind.ADJUSTMENT, 2,
+        )
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = lines),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithText("Adjustment · from the review").performScrollTo().assertExists()
+        compose.onNodeWithTag("remove-adjustment-Utilities").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(listOf(LineEdit.RemoveAdjustment("Utilities")), edits)
+    }
+
+    @Test
+    fun addLineDialogNeedsNameAndThenCallsAdd() {
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = utilityLines()),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("add-line-Utilities").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Add a line to Utilities").assertExists()
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+        compose.onNodeWithTag("new-line-name").performTextInput("Internet backup")
+        compose.onNodeWithTag("new-line-amount").performTextInput("25")
+        compose.onNodeWithText("Add").assertIsEnabled()
+        clickText("Add")
+
+        val add = edits.single() as LineEdit.Add
+        assertEquals("Utilities", add.category)
+        assertEquals("Internet backup", add.name)
+        assertEquals("25", add.amountText)
+        assertEquals(BudgetPeriod.MONTHLY, add.period)
+    }
+
+    @Test
+    fun lineMenuMoveToOtherCallsMoveTo() {
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Groceries", "Other")).copy(lines = utilityLines()),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("line-menu-Utilities-0").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        clickText("Move to…")
+        compose.onNodeWithText("Move Hydro to").assertExists()
+        compose.onNodeWithText("Other").performClick()
+        clickText("Move")
+
+        val move = edits.single() as LineEdit.MoveTo
+        assertEquals("u-0", move.id)
+        assertEquals("Other", move.category)
+        assertTrue(move.splitId.isNotBlank())
+    }
+
+    @Test
+    fun useOneAmountDialogConfirmCallsUseOneAmount() {
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = utilityLines()),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("unsplit-Utilities").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Use one amount for Utilities?").assertExists()
+        val matches = compose.onAllNodesWithText("Use one amount")
+        matches[matches.fetchSemanticsNodes().lastIndex].performClick()
+
+        assertEquals(listOf(LineEdit.UseOneAmount("Utilities")), edits)
+    }
+
+    @Test
+    fun unassignedCardShowsRemovedHealthWithEmojiAndButtonsCallAssignAndDelete() {
+        val edits = mutableListOf<LineEdit>()
+        val unassigned = listOf(
+            BudgetLine("h-0", "", "Prescriptions", 40.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0, removedFrom = "Health"),
+            BudgetLine("h-1", "", "Dental", 30.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1, removedFrom = "Health"),
+        )
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = unassigned),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        val emoji = defaultCategoryEmoji("Health") // categoryEmoji("Health") with default styles = 💊
+        assertEquals("💊", emoji)
+        compose.onNodeWithText("You removed $emoji Health.", substring = true).performScrollTo().assertExists()
+
+        compose.onNodeWithTag("assign-Health").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Move Health's lines to").assertExists()
+        compose.onNodeWithText("Other").performClick()
+        clickText("Move")
+
+        compose.onNodeWithTag("delete-unassigned-Health").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(2, edits.size)
+        val assign = edits[0] as LineEdit.AssignRemoved
+        assertEquals("Health", assign.removedFrom)
+        assertEquals("Other", assign.category)
+        assertTrue(assign.splitId.isNotBlank())
+        assertEquals(LineEdit.DeleteRemoved("Health"), edits[1])
     }
 }

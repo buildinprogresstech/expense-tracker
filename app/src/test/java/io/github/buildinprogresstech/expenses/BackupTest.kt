@@ -11,11 +11,14 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupBudget
+import io.github.buildinprogresstech.expenses.core.BackupBudgetLine
 import io.github.buildinprogresstech.expenses.core.BackupExpense
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
 import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
+import io.github.buildinprogresstech.expenses.core.DEFAULT_CATEGORIES
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.LineEdit
 import io.github.buildinprogresstech.expenses.core.META_INCOME
 import io.github.buildinprogresstech.expenses.core.categoryGroups as coreCategoryGroups
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
@@ -242,7 +245,7 @@ class BackupTest {
         fill(phone)
         fillPlan(phone)
         val b = phone.snapshot(now)
-        assertEquals(4, b.version)
+        assertEquals(5, b.version)
         assertEquals("yearly", b.budgets.single { it.category == "Pets" }.period)
         assertTrue(b.categoryGroups.isNotEmpty())
         assertTrue(b.categoryGroups.none { it.group.isEmpty() })
@@ -281,6 +284,124 @@ class BackupTest {
         val snap = phone.snapshot(now)
         assertTrue(snap.budgetGroups.isEmpty())
         assertTrue(snap.categoryGroups.isEmpty())
+    }
+
+    // --- budget lines in backups (v5) ---
+
+    private suspend fun fillLines(repo: ExpenseRepo) {
+        // fill gave Utilities no budget (region BC, so Hydro), making four starter lines u-0..u-3.
+        repo.editLines(LineEdit.Split("Utilities", List(5) { "u-$it" }))
+        repo.saveBudgetPlans(emptyMap(), emptyMap(), mapOf("u-0" to "120", "u-1" to "90", "u-2" to "40", "u-3" to "160"), emptyMap())
+
+        // fill gave Travel no budget: t-0 is Big trip (yearly) and t-1 Weekend trips (monthly): 3200 + 80 * 12 = 4160.
+        repo.editLines(LineEdit.Split("Travel", listOf("t-0", "t-1")))
+        repo.saveBudgetPlans(emptyMap(), emptyMap(), mapOf("t-0" to "3200", "t-1" to "80"), emptyMap())
+
+        // fill gave Groceries a 400 budget: g-0 is "Budget so far" (400), and setting 350 adds an Adjustment of -50.
+        repo.editLines(LineEdit.Split("Groceries", List(3) { "g-$it" }))
+        repo.applyBudgetChanges(mapOf("Groceries" to 350.0))
+
+        repo.editLines(LineEdit.Split("Health", List(3) { "h-$it" }))
+        repo.saveBudgetPlans(emptyMap(), emptyMap(), mapOf("h-0" to "40", "h-1" to "30"), emptyMap())
+        repo.editCategories(CategoryEdit.Remove("Health"))
+    }
+
+    @Test
+    fun budgetLinesSurviveARestoreOnANewPhone() = runTest {
+        fill(phone)
+        fillLines(phone)
+        val b = phone.snapshot(now)
+        assertEquals(5, b.version)
+        assertTrue(b.budgetLines.any { it.kind == "adjustment" })
+        assertTrue(b.budgetLines.any { it.category.isEmpty() && it.removedFrom == "Health" })
+        assertFalse(b.budgetLines.any { it.category == "Health" })
+
+        val newPhone = newRepo()
+        newPhone.restore(decodeBackup(encodeBackup(b)).getOrThrow())
+        assertEquals(b, newPhone.snapshot(now))
+        assertEquals(phone.data.first(), newPhone.data.first())
+
+        val plans = newPhone.data.first().budgetPlans
+        assertEquals(BudgetPlan(410.0, BudgetPeriod.MONTHLY), plans["Utilities"])
+        assertEquals(BudgetPlan(4160.0, BudgetPeriod.YEARLY), plans["Travel"])
+        assertEquals(BudgetPlan(350.0, BudgetPeriod.MONTHLY), plans["Groceries"])
+    }
+
+    @Test
+    fun aVersion4BackupRestoredOnAPhoneWithLinesClearsThem() = runTest {
+        fill(phone)
+        fillLines(phone)
+        assertTrue(phone.snapshot(now).budgetLines.isNotEmpty())
+
+        val v4 = Backup(
+            version = 4,
+            createdAt = now.toString(),
+            budgets = listOf(BackupBudget("Utilities", 300.0)),
+            categories = DEFAULT_CATEGORIES,
+        )
+        phone.restore(decodeBackup(encodeBackup(v4)).getOrThrow())
+        assertTrue(phone.data.first().budgetLines.isEmpty())
+        assertEquals(BudgetPlan(300.0, BudgetPeriod.MONTHLY), phone.data.first().budgetPlans["Utilities"])
+        assertTrue(phone.snapshot(now).budgetLines.isEmpty())
+    }
+
+    @Test
+    fun restoreUsesTheLinesTotalOverTheStoredBudgetAndListedSpelling() = runTest {
+        val b = Backup(
+            version = 5,
+            createdAt = now.toString(),
+            budgets = listOf(BackupBudget("Utilities", 999.0), BackupBudget("Other", 50.0)),
+            categories = listOf("Utilities", "Other"),
+            budgetLines = listOf(
+                BackupBudgetLine("l-1", "Utilities", "Hydro", 120.0, position = 0),
+                BackupBudgetLine("l-2", "utilities", "Water", 40.0, position = 1),
+            ),
+        )
+        phone.restore(b)
+        val d = phone.data.first()
+        assertEquals(BudgetPlan(160.0, BudgetPeriod.MONTHLY), d.budgetPlans["Utilities"])
+        assertEquals(BudgetPlan(50.0, BudgetPeriod.MONTHLY), d.budgetPlans["Other"])
+        assertEquals(2, d.budgetLines.size)
+        assertTrue(d.budgetLines.all { it.category == "Utilities" })
+    }
+
+    @Test
+    fun restoreOfALineWhoseTotalIsZeroDropsTheBudgetButKeepsTheLine() = runTest {
+        val b = Backup(
+            version = 5,
+            createdAt = now.toString(),
+            budgets = listOf(BackupBudget("Utilities", 200.0)),
+            categories = listOf("Utilities", "Other"),
+            budgetLines = listOf(BackupBudgetLine("l-0", "Utilities", "Hydro", 0.0)),
+        )
+        phone.restore(b)
+        assertFalse("Utilities" in phone.data.first().budgetPlans)
+        assertEquals(1, phone.data.first().budgetLines.size)
+    }
+
+    @Test
+    fun restoreWithAnEmptyCategoryListKeepsDefaultCategoryLinesAssigned() = runTest {
+        val b = Backup(
+            version = 5,
+            createdAt = now.toString(),
+            categories = emptyList(),
+            budgetLines = listOf(BackupBudgetLine("l-1", "Utilities", "Hydro", 120.0)),
+        )
+        phone.restore(b)
+        val d = phone.data.first()
+        assertEquals("Utilities", d.budgetLines.single().category)
+        assertEquals(BudgetPlan(120.0, BudgetPeriod.MONTHLY), d.budgetPlans["Utilities"])
+    }
+
+    @Test
+    fun aBackupWithDuplicateLineIdsChangesNothing() = runTest {
+        fill(phone)
+        fillLines(phone)
+        val before = phone.snapshot(now)
+        val bad = before.copy(budgetLines = before.budgetLines + before.budgetLines.first().copy(name = "Another"))
+        val e = runCatching { phone.restore(bad) }.exceptionOrNull()
+        assertTrue(e is IOException && e.message!!.contains("budget lines listed twice"))
+        assertEquals(before, phone.snapshot(now))
     }
 
     // --- the runner and the Drive folder ---

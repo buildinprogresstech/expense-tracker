@@ -11,6 +11,7 @@ spending by category and month against budgets, and split one receipt across cat
   categories.
 - **Budget review:** suggests a realistic budget when a category is over three months running, and where the
   money can come from.
+- **Budget lines:** split a budget into lines (monthly or yearly), like your household spreadsheet.
 
 <p align="center">
   <img src="https://github.com/buildinprogresstech/expense-tracker/raw/listing-images/screenshot-1.png" width="260" alt="Dashboard: this month's spending against income, with budgets grouped into Needs and Wants">

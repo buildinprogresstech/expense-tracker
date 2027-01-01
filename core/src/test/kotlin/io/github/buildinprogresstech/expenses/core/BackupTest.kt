@@ -223,8 +223,8 @@ class BackupTest {
 
     @Test
     fun `a v4 backup round trips groups, category groups and periods`() {
-        assertEquals(4, BACKUP_VERSION)
         val b = sample.copy(
+            version = 4,
             categories = sample.categories + "Insurance",
             budgets = listOf(BackupBudget("Groceries", 400.0), BackupBudget("Insurance", 2400.0, "yearly")),
             budgetGroups = listOf("Essentials", "Fun"),
@@ -253,8 +253,8 @@ class BackupTest {
     }
 
     @Test
-    fun `a version 5 file is refused with the newer version message`() {
-        val msg = error(encodeBackup(sample.copy(version = 5)))
+    fun `a version 6 file is refused with the newer version message`() {
+        val msg = error(encodeBackup(sample.copy(version = 6)))
         assertEquals("This backup was made by a newer version of the app. Update the app, then restore it.", msg)
     }
 
@@ -309,5 +309,101 @@ class BackupTest {
         val many = (1..9).map { "Group $it" }
         val b = sample.copy(budgetGroups = many + listOf(" group 1 ", "", "x".repeat(25)))
         assertEquals(many, b.restorableGroups())
+    }
+
+    // --- version 5: budget lines ---
+
+    @Test
+    fun `a v5 backup round trips budget lines`() {
+        assertEquals(5, BACKUP_VERSION)
+        val b = sample.copy(
+            budgetLines = listOf(
+                BackupBudgetLine("l-1", "Groceries", "Weekly shop", 600.0, position = 0),
+                BackupBudgetLine("l-2", "Groceries", "Adjustment", -50.0, kind = "adjustment", position = 1),
+                BackupBudgetLine("l-3", "Travel", "Big trip", 3200.0, period = "yearly"),
+                BackupBudgetLine("l-4", "", "Prescriptions", 80.0, removedFrom = "Health"),
+            ),
+        )
+        assertEquals(b, decodeBackup(encodeBackup(b)).getOrThrow())
+
+        val yearlyAdjustment = BudgetLine(
+            "l-5", "Travel", "Adjustment", -100.0, BudgetPeriod.YEARLY, LineKind.ADJUSTMENT, 3,
+        )
+        assertEquals(yearlyAdjustment, BackupBudgetLine.of(yearlyAdjustment).toLine())
+    }
+
+    @Test
+    fun `a handwritten v4 backup without budget lines restores without lines`() {
+        val text = """{"format":"$BACKUP_FORMAT","version":4,"createdAt":"2026-12-04T03:15:00Z",
+            "categories":["Groceries","Utilities"],"budgets":[{"category":"Groceries","amount":400.0}]}"""
+        val b = decodeBackup(gz(text)).getOrThrow()
+        assertEquals(emptyList(), b.budgetLines)
+        assertEquals(emptyList(), b.restorableLines())
+    }
+
+    @Test
+    fun `invalid budget lines are refused with their own messages`() {
+        val line = BackupBudgetLine("l-1", "Groceries", "Weekly shop", 100.0)
+        fun withLines(vararg ls: BackupBudgetLine) = sample.copy(budgetLines = ls.toList())
+
+        val dup = withLines(line, line.copy(name = "Bulk store run"))
+        assertTrue("budget lines listed twice: l-1" in checkBackup(dup))
+        assertTrue(error(encodeBackup(dup))!!.contains("budget lines listed twice: l-1"))
+
+        assertTrue("a budget line has no id" in checkBackup(withLines(line.copy(id = " "))))
+        assertTrue("a budget line has an unknown kind" in checkBackup(withLines(line.copy(kind = "bonus"))))
+        assertTrue("a budget line has an unknown period" in checkBackup(withLines(line.copy(period = "weekly"))))
+
+        assertEquals(emptyList(), checkBackup(withLines(line.copy(name = "x".repeat(40)))))
+        assertTrue("a budget line has no valid name" in checkBackup(withLines(line.copy(name = "x".repeat(41)))))
+        assertTrue("a budget line has no valid name" in checkBackup(withLines(line.copy(name = "   "))))
+
+        // NaN can't be written to JSON, so this one is checked on checkBackup alone.
+        assertTrue("a budget line has no valid amount" in checkBackup(withLines(line.copy(amount = Double.NaN))))
+
+        val twoAdj = withLines(
+            line.copy(id = "a-1", category = "Utilities", name = "Adjustment", kind = "adjustment"),
+            line.copy(id = "a-2", category = "utilities", name = "Adjustment", kind = "adjustment"),
+        )
+        assertTrue("a category has two adjustments" in checkBackup(twoAdj))
+        assertTrue(error(encodeBackup(twoAdj))!!.contains("a category has two adjustments"))
+
+        val unassignedAdj = line.copy(category = "", name = "Adjustment", kind = "adjustment")
+        assertEquals(emptyList(), checkBackup(withLines(unassignedAdj.copy(id = "u-1"), unassignedAdj.copy(id = "u-2"))))
+        assertEquals(emptyList(), checkBackup(withLines(
+            line.copy(id = "g-1", category = "Groceries", name = "Adjustment", kind = "adjustment"),
+            line.copy(id = "g-2", category = "Dining", name = "Adjustment", kind = "adjustment"),
+        )))
+    }
+
+    @Test
+    fun `restorableLines unassigns unlisted categories drops stray adjustments and renumbers`() {
+        val b = sample.copy(
+            categories = listOf("Groceries", "Utilities", "Other"),
+            budgetLines = listOf(
+                BackupBudgetLine("k-1", "Kids", "Childcare", 300.0, position = 4),
+                BackupBudgetLine("k-2", "Kids", "Adjustment", 10.0, kind = "adjustment", position = 5),
+                BackupBudgetLine("u-1", "", "Adjustment", 5.0, kind = "adjustment", position = 0, removedFrom = "Kids"),
+                BackupBudgetLine("u-2", "utilities", "Hydro", 90.0, removedFrom = "Old"),
+                BackupBudgetLine("g-5", "Groceries", "Weekly shop", 100.0, position = 5),
+                BackupBudgetLine("g-2", "Groceries", "Bulk store run", 50.0, position = 2),
+                BackupBudgetLine("g-0", "Groceries", "Adjustment", -10.0, kind = "adjustment", position = 0),
+            ),
+        )
+        val restored = b.restorableLines()
+        assertEquals(setOf("k-1", "u-2", "g-5", "g-2", "g-0"), restored.map { it.id }.toSet())
+
+        val byId = restored.associateBy { it.id }
+        assertEquals("" to "Kids", byId.getValue("k-1").let { it.category to it.removedFrom })
+        assertEquals("Utilities" to "", byId.getValue("u-2").let { it.category to it.removedFrom })
+        assertEquals(0, byId.getValue("g-2").position)
+        assertEquals(1, byId.getValue("g-5").position)
+        assertEquals(2, byId.getValue("g-0").position)
+
+        val defaults = sample.copy(
+            categories = emptyList(),
+            budgetLines = listOf(BackupBudgetLine("u-9", "utilities", "Hydro", 90.0)),
+        ).restorableLines()
+        assertEquals(listOf("Utilities"), defaults.map { it.category })
     }
 }

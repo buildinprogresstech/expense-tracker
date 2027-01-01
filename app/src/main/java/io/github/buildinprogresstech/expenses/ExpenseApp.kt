@@ -17,6 +17,7 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.GroupEdit
+import io.github.buildinprogresstech.expenses.core.LineEdit
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.ThemeMode
 import io.github.buildinprogresstech.expenses.core.themeModeFrom
@@ -348,8 +349,20 @@ class ExpenseApp : Application(), Configuration.Provider {
     suspend fun setCategoryGroup(category: String, group: String) =
         withContext(Dispatchers.IO) { expenses.setCategoryGroup(category, group) }
 
-    suspend fun saveBudgetPlans(typed: Map<String, String>, periods: Map<String, BudgetPeriod>) =
-        withContext(Dispatchers.IO) { expenses.saveBudgetPlans(typed, periods) }
+    /** Saves typed plain budgets and typed line amounts/periods together; throws with the reasons they were refused. */
+    suspend fun saveBudgetPlans(
+        typed: Map<String, String>,
+        periods: Map<String, BudgetPeriod>,
+        lineTyped: Map<String, String> = emptyMap(),
+        linePeriods: Map<String, BudgetPeriod> = emptyMap(),
+    ) = withContext(Dispatchers.IO) { expenses.saveBudgetPlans(typed, periods, lineTyped, linePeriods) }
+
+    /** Applies one structural budget line edit; throws with the reason it was refused. */
+    suspend fun editLines(edit: LineEdit) = withContext(Dispatchers.IO) { expenses.editLines(edit) }
+
+    /** Applies the budget review's Set (plain amounts and category Adjustments) in one transaction. */
+    suspend fun applyBudgetChanges(changes: Map<String, Double>) =
+        withContext(Dispatchers.IO) { expenses.applyBudgetChanges(changes) }
 
     suspend fun saveIncome(text: String) = withContext(Dispatchers.IO) { expenses.saveIncome(text) }
 

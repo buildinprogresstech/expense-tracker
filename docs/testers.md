@@ -55,6 +55,8 @@ You don't need any key for this. It is enough on its own.
 4. Set your income and budgets on **Budget plan** (dashboard → Edit budget plan, or Settings → Budgets).
    After three months, the dashboard may suggest raising a budget that's always over; it offers to take the
    money from a category you under-spend. Settings → Budgets sets how far over counts, or turns it off.
+   Tap Split into lines on a category to build its budget from lines like Hydro, Water and Phone; change a line
+   any time and the budget follows.
 5. Try the dark theme in **Settings → Appearance**.
 
 Then open the app a few times a week for the 14 days.

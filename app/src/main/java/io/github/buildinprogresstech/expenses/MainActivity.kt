@@ -54,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -87,7 +89,10 @@ class MainActivity : ComponentActivity() {
             val styles by remember { app.data.map { it.categoryStyles }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptyMap())
             ExpenseTheme {
                 androidx.compose.runtime.CompositionLocalProvider(LocalCategoryStyles provides styles) {
-                    AppRoot(app)
+                    // Expose testTags as Android resource ids so Maestro can address tagged fields by id.
+                    Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
+                        AppRoot(app)
+                    }
                 }
             }
         }

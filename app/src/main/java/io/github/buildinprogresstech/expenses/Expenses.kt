@@ -3,6 +3,7 @@ package io.github.buildinprogresstech.expenses
 import androidx.room.withTransaction
 import io.github.buildinprogresstech.expenses.core.Backup
 import io.github.buildinprogresstech.expenses.core.BackupBudget
+import io.github.buildinprogresstech.expenses.core.BackupBudgetLine
 import io.github.buildinprogresstech.expenses.core.BackupExpense
 import io.github.buildinprogresstech.expenses.core.BackupItem
 import io.github.buildinprogresstech.expenses.core.BackupReceipt
@@ -30,8 +31,17 @@ import io.github.buildinprogresstech.expenses.core.quotaDay
 import io.github.buildinprogresstech.expenses.core.usageCutoff
 import io.github.buildinprogresstech.expenses.core.decideSave
 import io.github.buildinprogresstech.expenses.core.budgetsAfterCategoryEdit
+import io.github.buildinprogresstech.expenses.core.BudgetLine
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.BudgetPlan
+import io.github.buildinprogresstech.expenses.core.LineEdit
+import io.github.buildinprogresstech.expenses.core.LinesResult
+import io.github.buildinprogresstech.expenses.core.adjustTo
+import io.github.buildinprogresstech.expenses.core.editLineAmounts
+import io.github.buildinprogresstech.expenses.core.editLines as coreEditLines
+import io.github.buildinprogresstech.expenses.core.linesAfterCategoryEdit
+import io.github.buildinprogresstech.expenses.core.linesOf
+import io.github.buildinprogresstech.expenses.core.plansWithLines
 import io.github.buildinprogresstech.expenses.core.DEFAULT_BUDGET_GROUPS
 import io.github.buildinprogresstech.expenses.core.META_INCOME
 import io.github.buildinprogresstech.expenses.core.incomeFromMeta
@@ -55,6 +65,7 @@ import io.github.buildinprogresstech.expenses.core.listedCategory
 import io.github.buildinprogresstech.expenses.core.restorableStyles
 import io.github.buildinprogresstech.expenses.core.restorableGroups
 import io.github.buildinprogresstech.expenses.core.restorableCategoryGroups
+import io.github.buildinprogresstech.expenses.core.restorableLines
 import io.github.buildinprogresstech.expenses.core.BackupCategoryGroup
 import io.github.buildinprogresstech.expenses.core.styleCategory as coreStyleCategory
 import io.github.buildinprogresstech.expenses.core.normalized
@@ -70,6 +81,7 @@ import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.UUID
 import io.github.buildinprogresstech.expenses.core.DEFAULT_CATEGORIES as CORE_DEFAULT_CATEGORIES
 import io.github.buildinprogresstech.expenses.core.Expense as CoreExpense
 
@@ -136,6 +148,7 @@ data class ExpenseData(
     val income: Double? = null,
     /** Budget review threshold percent; null means Off. */
     val reviewThreshold: Int? = DEFAULT_REVIEW_THRESHOLD,
+    val budgetLines: List<BudgetLine> = emptyList(),
 )
 
 val DEFAULT_CATEGORIES: List<String> = CORE_DEFAULT_CATEGORIES
@@ -151,7 +164,7 @@ private const val FX_RETRY_DAYS = 7L
 class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDate = { LocalDate.now() }) {
     private val dao = db.dao()
 
-    val data: Flow<ExpenseData> = combine(
+    private val baseData: Flow<ExpenseData> = combine(
         dao.observeExpenses(), dao.observeBudgets(), dao.observeCategories(), dao.observeBudgetGroups(), dao.observeMeta(),
     ) { rows, budgetRows, cats, groupRows, metaRows ->
         val categories = cats.map { it.name }.ifEmpty { DEFAULT_CATEGORIES }
@@ -174,6 +187,10 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             income = incomeFromMeta(meta[META_INCOME]),
             reviewThreshold = reviewThresholdFromMeta(meta[META_REVIEW_THRESHOLD]),
         )
+    }
+
+    val data: Flow<ExpenseData> = combine(baseData, dao.observeBudgetLines()) { d, budgetLineRows ->
+        d.copy(budgetLines = budgetLineRows.map { it.toCore() })
     }
 
     /** The user's settings (tax region, currency), kept in the meta table. */
@@ -288,6 +305,9 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         val stored = dao.budgets().associate { it.category to it.amount }
         val gone = stored.keys - budgetsAfterCategoryEdit(next, stored).keys
         if (gone.isNotEmpty()) dao.deleteBudgets(gone.toList())
+        val before = lines()
+        val after = linesAfterCategoryEdit(next, before)
+        if (after != before) dao.replaceBudgetLines(after.map(BudgetLineRow::of))
         next
     }
 
@@ -314,18 +334,80 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
     suspend fun saveBudgets(typed: Map<String, String>): Map<String, Double> =
         saveBudgetPlans(typed, emptyMap()).mapValues { it.value.amount }
 
-    /** Saves typed budget amounts and/or period picks, keeping existing periods for amount-only changes. */
-    suspend fun saveBudgetPlans(typed: Map<String, String>, periods: Map<String, BudgetPeriod>): Map<String, BudgetPlan> =
-        db.withTransaction {
-            val current = dao.budgets().associate {
-                it.category to BudgetPlan(it.amount, BudgetPeriod.of(it.period) ?: BudgetPeriod.MONTHLY)
+    /**
+     * Saves typed budget amounts and/or period picks for plain categories and typed line amounts/periods
+     * ([lineTyped], [linePeriods], keyed by line id), keeping existing periods for amount-only changes. A category
+     * with lines refuses plain amount/period keys. All or nothing, in one transaction: the budgets table is rewritten
+     * from the plain results and the lines' derived totals together. Throws with every reason when anything is refused.
+     */
+    suspend fun saveBudgetPlans(
+        typed: Map<String, String>,
+        periods: Map<String, BudgetPeriod>,
+        lineTyped: Map<String, String> = emptyMap(),
+        linePeriods: Map<String, BudgetPeriod> = emptyMap(),
+    ): Map<String, BudgetPlan> = db.withTransaction {
+        val cats = categories()
+        val current = plans()
+        val allLines = lines()
+        val currency = settings().currency
+        val lined = cats.filter { linesOf(it, allLines).isNotEmpty() }
+
+        val problems = mutableListOf<String>()
+        val plainTyped = typed.toMutableMap()
+        val plainPeriods = periods.toMutableMap()
+        for (key in (typed.keys + periods.keys).distinct()) {
+            val cat = listedCategory(cats, key)
+            if (cat != null && cat in lined) {
+                problems += "$cat has lines: change them instead"
+                plainTyped.remove(key)
+                plainPeriods.remove(key)
             }
-            val next = editBudgetPlans(categories(), current, typed, periods, settings().currency)
-                .getOrElse { throw IOException(it.message) }
-            dao.clearBudgets()
-            dao.upsertBudgets(next.map { (c, p) -> BudgetRow(c, p.amount, p.period.id) })
-            next
         }
+
+        val plain = editBudgetPlans(cats, current, plainTyped, plainPeriods, currency)
+            .onFailure { problems += it.message.orEmpty() }
+            .getOrNull()
+        val lineRes = editLineAmounts(cats, plain ?: current, allLines, lineTyped, linePeriods, currency)
+            .onFailure { problems += it.message.orEmpty() }
+            .getOrNull()
+        if (problems.isNotEmpty() || plain == null || lineRes == null) {
+            throw IOException(problems.joinToString("\n"))
+        }
+
+        val next = plansWithLines(cats, plain, lineRes.lines)
+        dao.replaceBudgetLines(lineRes.lines.map(BudgetLineRow::of))
+        writePlans(next)
+        next
+    }
+
+    /** Applies one structural budget line [edit] (split, add, rename, remove, move, reorder, unassigned) in one transaction. */
+    suspend fun editLines(edit: LineEdit): LinesResult = db.withTransaction {
+        val s = settings()
+        val r = coreEditLines(categories(), plans(), lines(), edit, s.region, s.currency)
+            .getOrElse { throw IOException(it.message) }
+        dao.replaceBudgetLines(r.lines.map(BudgetLineRow::of))
+        writePlans(r.plans)
+        r
+    }
+
+    /** Applies the budget review's Set: plain targets and Adjustment lines on lined categories, in one transaction. */
+    suspend fun applyBudgetChanges(changes: Map<String, Double>): Map<String, BudgetPlan> = db.withTransaction {
+        val r = adjustTo(categories(), plans(), lines(), changes) { UUID.randomUUID().toString() }
+        dao.replaceBudgetLines(r.lines.map(BudgetLineRow::of))
+        writePlans(r.plans)
+        r.plans
+    }
+
+    private suspend fun lines(): List<BudgetLine> = dao.budgetLines().map { it.toCore() }
+
+    private suspend fun plans(): Map<String, BudgetPlan> = dao.budgets().associate {
+        it.category to BudgetPlan(it.amount, BudgetPeriod.of(it.period) ?: BudgetPeriod.MONTHLY)
+    }
+
+    private suspend fun writePlans(next: Map<String, BudgetPlan>) {
+        dao.clearBudgets()
+        dao.upsertBudgets(next.map { (c, p) -> BudgetRow(c, p.amount, p.period.id) })
+    }
 
     // --- budget plan: groups, category groups and income ---
 
@@ -405,6 +487,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             createdAt = at.toString(),
             expenses = dao.expenses().sortedBy { it.fileId }.map { BackupExpense.of(it.toCore()) },
             budgets = dao.budgets().map { BackupBudget(it.category, it.amount, BudgetPeriod.of(it.period)?.id ?: BudgetPeriod.MONTHLY.id) },
+            budgetLines = dao.budgetLines().map { BackupBudgetLine.of(it.toCore()) },
             categories = dao.categories(),
             categoryStyles = dao.categoryRows().filter { it.emoji.isNotEmpty() || it.hint.isNotEmpty() }
                 .map { BackupCategoryStyle(it.name, it.emoji, it.hint) },
@@ -436,7 +519,13 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
             dao.clearMetaExceptBackup()
             dao.clearKept()
             dao.upsert(b.expenses.map { ExpenseRow.of(it.toExpense()) })
-            dao.upsertBudgets(b.budgets.map { BudgetRow(it.category, it.amount, it.plan().period.id) })
+            val lines = b.restorableLines()
+            val lined = lines.filter { it.category.isNotEmpty() }.mapTo(HashSet()) { it.category.lowercase() }
+            // Plain budgets as they are (unlisted ones too, as before); a category with lines gets its lines' total instead.
+            val plain = b.budgets.filter { it.category.lowercase() !in lined }.associate { it.category to it.plan() }
+            val derived = plansWithLines(b.categories.ifEmpty { DEFAULT_CATEGORIES }, emptyMap(), lines)
+            dao.upsertBudgets((plain + derived).map { (c, p) -> BudgetRow(c, p.amount, p.period.id) })
+            dao.replaceBudgetLines(lines.map(BudgetLineRow::of))   // also clears the phone's lines (v1–v4: none)
             dao.replaceBudgetGroups(b.restorableGroups().map { BudgetGroupRow(it, 0) })
             val cg = b.restorableCategoryGroups()
             val styles = b.restorableStyles()
