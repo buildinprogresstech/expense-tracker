@@ -35,6 +35,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - The budget review flags a category only when it was over by more than the threshold (meta `budget.reviewThreshold`, 5–50% or off, default 15, backed up) in each of the 3 full months before this one (12 for yearly budgets); a raise is paid for from a category that spent > 0 and < its budget every month, never preselecting savings; applied through `saveBudgetPlans`; Keep, Later and the planner nudge's Not now are phone-only in SharedPreferences `ui`; rules in `core/BudgetReview.kt` (ADR 0029, extends 0024).
 - A category's budget can be split into lines (opt-in, `budget_lines`, DB v7, backup v5): its total is the sum of its lines, Yearly if any ordinary line is yearly, a yearly Adjustment counting ÷ 12 in a monthly total, and its `budgets` row is rewritten in the same transaction as every line change; the only Adjustment line comes from the review's Set (`applyBudgetChanges`); a removed category's lines wait unassigned; rules in `core/BudgetLines.kt` (ADR 0030, ADR 0031, supersedes 0024 in part).
 - The main screens are two tabs, Home and Planner (the Budget plan page), in a bottom bar with a raised ＋ Add that opens the Add sheet (Scan a receipt, Choose a photo or PDF, Type it in); the bar shows only on the tabs, Back on Planner goes to Home, and each tab's state is kept (`MainTabs.kt`, `AppRoot`); the review threshold is on the Planner (ADR 0032, supersedes 0024 in part).
+- Settings is a grouped list of rows with summaries (Reading receipts, Money, Your data, App), each opening its own page (`SettingsPage`, `SettingsListContent`); Budgets aren't in Settings (ADR 0033).
 - One Gemini model, a backed-up setting picked from the key's Flash models, reads fields and line items; this phone's usage is counted per Pacific day in `gemini_usage` (not backed up); a daily limit pauses reading until midnight PT; a missing model leaves receipts waiting (ADR 0014).
 - The Gemini default is `gemini-3.5-flash-lite`; `GeminiModels.REPLACED` swaps retired saved models for it in `settingsFromMeta` (ADR 0016).
 - A category has an emoji from `CATEGORY_EMOJIS` and an optional one-line hint (≤120) for Gemini, stored on its row, backed up (format v3), and only in the fields request's category description; editing the list keeps them (ADR 0015).
@@ -132,7 +133,7 @@ when a committed schema file changes, which means the database changed without a
 13. Budget plan: groups, income, yearly amounts, household categories (ADR 0024)
 14. ~~Budget review: over-budget suggestions, rebalancing, threshold, planner nudge (ADR 0029)~~
 15. ~~Budget lines: split a category into lines (ADR 0030)~~
-16. Bottom bar and a shorter Settings (ADR 0032, ADR 0033)
+16. ~~Bottom bar and a shorter Settings (ADR 0032, ADR 0033)~~
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 

@@ -126,6 +126,7 @@ private sealed interface Screen {
     data class All(val month: YearMonth?, val category: String?) : Screen
     data class Receipt(val expense: Expense) : Screen
     data object Settings : Screen
+    data class SettingsDetail(val page: SettingsPage) : Screen
     data object Receipts : Screen
     data class GalleryFile(val file: ReceiptFile) : Screen
 }
@@ -177,6 +178,7 @@ fun AppRoot(app: ExpenseApp) {
                     onSettings = { push(Screen.Settings) },
                     onReceipts = { push(Screen.Receipts) },
                     onBudgetPlan = { tab = MainTab.PLANNER },
+                    onSetRates = { push(Screen.SettingsDetail(SettingsPage.CURRENCY)) },
                 )
             },
             planner = { BudgetPlanScreen(app) },
@@ -184,7 +186,8 @@ fun AppRoot(app: ExpenseApp) {
         Screen.Camera -> CaptureScreen(app, onBack = { pop() })
         is Screen.All -> ExpenseListScreen(app, screen.month, screen.category, onBack = { pop() }, onOpenExpense = openExpense)
         is Screen.Receipt -> ReceiptScreen(app, screen.expense, onBack = { pop() })
-        Screen.Settings -> SettingsScreen(app, onBack = { pop() })
+        Screen.Settings -> SettingsScreen(app, onBack = { pop() }, onOpen = { push(Screen.SettingsDetail(it)) })
+        is Screen.SettingsDetail -> SettingsPageScreen(app, screen.page, onBack = { pop() })
         Screen.Receipts -> ReceiptsScreen(app, onBack = { pop() }, onOpenFile = { push(Screen.GalleryFile(it)) })
         is Screen.GalleryFile -> GalleryFileScreen(app, screen.file, onBack = { pop() }, onOpenExpense = openExpense)
     }

@@ -48,3 +48,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Superseded in part by 0031 |
 | [0031](0031-budget-line-period-from-ordinary-lines.md) | A lined budget's period comes from its ordinary lines; the Adjustment counts × 12 or ÷ 12 in that period | Accepted |
 | [0032](0032-bottom-bar-home-and-planner-tabs.md) | Bottom bar: Home and Planner tabs, a raised ＋ Add with the Add sheet, kept tab state, threshold on the Planner | Accepted |
+| [0033](0033-settings-as-a-list-of-pages.md) | Settings is a grouped list of rows with summaries, each opening its own page | Accepted |

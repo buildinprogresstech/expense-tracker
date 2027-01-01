@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -97,30 +98,157 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** All settings on one screen: Gemini key, tax region, currency, categories, backups, photos, appearance. */
+/** The Settings list screen; [onOpen] opens a sub-page. */
 @Composable
-fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
+fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
+    val settings by app.settings.collectAsStateWithLifecycle()
+    val data by app.data.collectAsStateWithLifecycle()
+    val theme by app.themeMode.collectAsStateWithLifecycle()
+    val keySaved = remember { app.geminiKey.get() != null }
+    val drive = remember { app.driveConnected }
+    val version = remember { appVersion(app) }
+    SettingsListContent(
+        settingsSummary(settings, keySaved, data.categories.size, drive, theme, version, ZoneId.systemDefault().id),
+        onBack,
+        onOpen,
+    )
+}
+
+/** A Settings sub-page's frame: back header with [title] and a scrolling body. */
+@Composable
+private fun SettingsPageFrame(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            content()
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** One Settings sub-page for [page], with Back returning to the list. */
+@Composable
+fun SettingsPageScreen(app: ExpenseApp, page: SettingsPage, onBack: () -> Unit) {
+    SettingsPageFrame(page.title, onBack) {
+        when (page) {
+            SettingsPage.GEMINI -> Section("Gemini API key") {
+                // The model list comes from the saved key, so it is loaded again whenever the key changes.
+                var keyVersion by remember { mutableIntStateOf(0) }
+                GeminiKeyEditor(app, onKeyChanged = { keyVersion++ })
+                GeminiModelAndUsage(app, keyVersion)
+            }
+            SettingsPage.PHOTOS -> Section("Receipt photos") { PhotoSettings(app) }
+            SettingsPage.CATEGORIES -> Section("Categories") { CategoryEditor(app) }
+            SettingsPage.TAX_REGION -> Section("Tax region") { RegionEditor(app) }
+            SettingsPage.CURRENCY -> {
+                Section("Currency") { CurrencyEditor(app) }
+                Section("Exchange rates") { FxEditor(app) }
+            }
+            SettingsPage.BACKUPS -> Section("Backups (Google Drive)") { BackupEditor(app) }
+            SettingsPage.APPEARANCE -> Section("Appearance") { ThemeEditor(app) }
+            SettingsPage.ABOUT -> Section("About") { About(app) }
+        }
+    }
+}
+
+/** A Settings sub-page opened from the Settings list; [tag] is its row's test tag. */
+enum class SettingsPage(val title: String, val tag: String) {
+    GEMINI("Gemini", "settings-gemini"),
+    PHOTOS("Receipt photos", "settings-photos"),
+    CATEGORIES("Categories", "settings-categories"),
+    TAX_REGION("Tax region", "settings-tax-region"),
+    CURRENCY("Currency & rates", "settings-currency"),
+    BACKUPS("Backups", "settings-backups"),
+    APPEARANCE("Appearance", "settings-appearance"),
+    ABOUT("About", "settings-about"),
+}
+
+/** The one-line summary under each row of the Settings list, plus the time-zone footnote. */
+data class SettingsSummary(
+    val gemini: String,
+    val photos: String,
+    val categories: String,
+    val taxRegion: String,
+    val currency: String,
+    val backups: String,
+    val appearance: String,
+    val about: String,
+    val timeZone: String,
+) {
+    /** The summary for [page]. */
+    fun of(page: SettingsPage): String = when (page) {
+        SettingsPage.GEMINI -> gemini
+        SettingsPage.PHOTOS -> photos
+        SettingsPage.CATEGORIES -> categories
+        SettingsPage.TAX_REGION -> taxRegion
+        SettingsPage.CURRENCY -> currency
+        SettingsPage.BACKUPS -> backups
+        SettingsPage.APPEARANCE -> appearance
+        SettingsPage.ABOUT -> about
+    }
+}
+
+/** Builds the Settings list summaries from the current settings and phone state. */
+fun settingsSummary(
+    settings: AppSettings,
+    keySaved: Boolean,
+    categoryCount: Int,
+    driveConnected: Boolean,
+    theme: ThemeMode,
+    version: String,
+    timeZone: String,
+): SettingsSummary = SettingsSummary(
+    gemini = if (keySaved) "Key saved · ${settings.geminiModel}" else "No key yet: receipts wait for one",
+    photos = buildString {
+        append(if (settings.photoDays == 0) "Kept always" else "Kept ${settings.photoDays} days")
+        if (settings.autoPhotoCleanup) append(" · cleaned up daily")
+    },
+    categories = if (categoryCount == 1) "1 category" else "$categoryCount categories",
+    taxRegion = "${settings.region.name} · ${rateSummary(settings.region)}",
+    currency = settings.currency + " · " + if (settings.fxAuto) "rates fetched automatically" else "typed rates only",
+    backups = if (driveConnected) "Google Drive · connected" else "Not connected",
+    appearance = theme.label,
+    about = if (version.isBlank()) APP_NAME else "$APP_NAME $version",
+    timeZone = "Dates use this phone's time zone ($timeZone).",
+)
+
+/** The Settings list grouped into sub-page rows; [onOpen] opens the tapped page. */
+@Composable
+fun SettingsListContent(summary: SettingsSummary, onBack: () -> Unit, onOpen: (SettingsPage) -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
             Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Section("Gemini API key") {
-                // The model list comes from the saved key, so it is loaded again whenever the key changes.
-                var keyVersion by remember { mutableIntStateOf(0) }
-                GeminiKeyEditor(app, onKeyChanged = { keyVersion++ })
-                GeminiModelAndUsage(app, keyVersion)
+            val groups = listOf(
+                "Reading receipts" to listOf(SettingsPage.GEMINI, SettingsPage.PHOTOS),
+                "Money" to listOf(SettingsPage.CATEGORIES, SettingsPage.TAX_REGION, SettingsPage.CURRENCY),
+                "Your data" to listOf(SettingsPage.BACKUPS),
+                "App" to listOf(SettingsPage.APPEARANCE, SettingsPage.ABOUT),
+            )
+            for ((groupName, pages) in groups) {
+                Text(groupName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Indigo, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(12.dp))) {
+                    pages.forEachIndexed { i, page ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onOpen(page) }.testTag(page.tag).padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(page.title, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text(summary.of(page), fontSize = 13.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text("›", fontSize = 20.sp, color = Muted)
+                        }
+                        if (i < pages.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    }
+                }
             }
-            Section("Tax region") { RegionEditor(app) }
-            Section("Currency") { CurrencyEditor(app) }
-            Section("Exchange rates") { FxEditor(app) }
-            Section("Categories") { CategoryEditor(app) }
-            Section("Backups (Google Drive)") { BackupEditor(app) }
-            Section("Receipt photos") { PhotoSettings(app) }
-            Section("Appearance") { ThemeEditor(app) }
-            Text("Dates use this phone's time zone (${ZoneId.systemDefault().id}).", fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
-            Section("About") { About(app) }
+            Text(summary.timeZone, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(horizontal = 4.dp))
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -192,7 +320,7 @@ private fun About(app: ExpenseApp) {
     val fromPlay = !showSupport
     var status by remember { mutableStateOf<String?>(null) }
     val ui = AboutUi(
-        version = if (versionName.isBlank()) "" else versionText(versionName, versionCode),
+        version = appVersion(app),
         source = if (fromPlay) "Installed from Google Play" else "Installed from GitHub or another source",
         showSupport = showSupport,
         status = status,
@@ -211,6 +339,13 @@ private fun About(app: ExpenseApp) {
             try { uri.openUri(url) } catch (_: ActivityNotFoundException) {} catch (_: IllegalArgumentException) {}
         },
     ))
+}
+
+/** The app's version as "1.2.3 (1203)", or "" when the package info or version name is missing. */
+private fun appVersion(app: ExpenseApp): String {
+    val info = runCatching { app.packageManager.getPackageInfo(app.packageName, 0) }.getOrNull()
+    val name = info?.versionName ?: ""
+    return if (name.isBlank()) "" else versionText(name, info?.longVersionCode ?: 0L)
 }
 
 /** First run: the Gemini key, then region and currency, then categories. Each step can be changed later in Settings. */

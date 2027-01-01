@@ -5,6 +5,7 @@ import io.github.buildinprogresstech.expenses.core.AppSettings
 import io.github.buildinprogresstech.expenses.core.FX_FETCHED
 import io.github.buildinprogresstech.expenses.core.FX_MANUAL
 import io.github.buildinprogresstech.expenses.core.TaxRegions
+import io.github.buildinprogresstech.expenses.core.ThemeMode
 import io.github.buildinprogresstech.expenses.core.GeminiModelInfo
 import io.github.buildinprogresstech.expenses.core.UsageRow
 import io.github.buildinprogresstech.expenses.core.summarizeUsage
@@ -215,4 +216,7 @@ object SampleData {
     val usageDailyLimit = GeminiUsageUi(summarizeUsage(usageLimitRows, usageNow), "00:00")
     val usageNone = GeminiUsageUi(summarizeUsage(emptyList(), usageNow), "00:00")
     val named = AppSettings(TaxRegions.CUSTOM, 0.1025, 0.0, "USD", customRegionName = "Washington, USA")
+
+    /** The Settings list summaries for the default settings with a saved key and connected Drive. */
+    val settingsSummary = settingsSummary(AppSettings(), keySaved = true, categoryCount = 9, driveConnected = true, theme = ThemeMode.SYSTEM, version = "1.2.3 (1203)", timeZone = "America/Toronto")
 }
