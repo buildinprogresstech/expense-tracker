@@ -23,6 +23,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element:
       id: "split-Utilities"
+    centerElement: true
     timeout: 30000
 - tapOn:
     id: "split-Utilities"
@@ -32,6 +33,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element:
       id: "line-Utilities-0"
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "line-Utilities-0"
@@ -41,6 +43,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element:
       id: "line-Utilities-2"
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "line-Utilities-2"
@@ -62,6 +65,7 @@ appId: io.github.buildinprogresstech.expenses
 - scrollUntilVisible:
     element:
       id: "line-Utilities-2"
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "line-Utilities-2"
@@ -81,6 +85,7 @@ appId: io.github.buildinprogresstech.expenses
     direction: UP
     element:
       id: "unsplit-Utilities"
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: "unsplit-Utilities"

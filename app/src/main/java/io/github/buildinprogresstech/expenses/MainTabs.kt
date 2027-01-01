@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -166,7 +168,8 @@ private fun AddRow(icon: Int, title: String, subtitle: String, tag: String, onCl
 @Composable
 fun AddSheet(onScan: () -> Unit, onPick: () -> Unit, onType: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding()) {
+        // The sheet is its own window, so its tags need their own testTagsAsResourceId for Maestro.
+        Column(Modifier.navigationBarsPadding().semantics { testTagsAsResourceId = true }) {
             AddSheetContent(onScan, onPick, onType)
         }
     }

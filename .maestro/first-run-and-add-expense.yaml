@@ -40,7 +40,8 @@ appId: io.github.buildinprogresstech.expenses
     visible: "Added"
     timeout: 10000
 - tapOn: "OK"
-- assertNotVisible: "Add an expense"
+# Check the amount field, not "Add an expense": the bottom bar's Add button has that content description.
+- assertNotVisible: "Amount \\(CAD\\)"
 - scrollUntilVisible:
     element: "Test Cafe"
     timeout: 20000
