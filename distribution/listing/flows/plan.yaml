@@ -5,6 +5,17 @@ appId: io.github.buildinprogresstech.expenses
     timeout: 20000
 - tapOn: "Edit budget plan"
 - extendedWaitUntil:
+    visible:
+      id: "tab-planner"
+    timeout: 20000
+# The Planner tab keeps its scroll position (ADR 0032), so scroll back to the top.
+- scrollUntilVisible:
+    direction: UP
+    element: "Monthly take-home income"
+    timeout: 20000
+- swipe:
+    direction: DOWN
+- extendedWaitUntil:
     visible: "Plan summary"
     timeout: 20000
 - waitForAnimationToEnd
