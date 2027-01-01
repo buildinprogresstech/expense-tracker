@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Draws each Gallery item (the same ones the @Previews show) and compares it with the PNG in
  * app/src/test/screenshots/ (./gradlew verifyRoborazziDebug, run by CI). [recordGallery] draws Gallery.items in
- * an 800dp-tall window and [recordTallGallery] draws Gallery.tall in a 3200dp-tall window. Those references must
+ * an 800dp-tall window and [recordTallGallery] draws Gallery.tall in a 4000dp-tall window. Those references must
  * be recorded on Linux, because fonts differ between macOS and Linux: run the "Record screenshots" workflow and
  * copy its artifact into that folder. Plain `./gradlew test` neither records nor compares.
  */
@@ -36,7 +36,7 @@ class ScreenshotTest {
     fun recordGallery() = capture(Gallery.items)
 
     @Test
-    @Config(sdk = [36], qualifiers = "w360dp-h3200dp-normal-xxhdpi")
+    @Config(sdk = [36], qualifiers = "w360dp-h4000dp-normal-xxhdpi")
     fun recordTallGallery() = capture(Gallery.tall)
 
     private fun capture(items: List<Pair<String, @Composable () -> Unit>>) {
