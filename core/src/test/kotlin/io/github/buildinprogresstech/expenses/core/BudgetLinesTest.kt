@@ -582,4 +582,42 @@ class BudgetLinesTest {
         assertTrue(onlyAdj.lines.isEmpty())
         assertTrue(onlyAdj.plans.isEmpty())
     }
+
+    @Test
+    fun `addLineProblem and renameLineProblem match editLines refusals`() {
+        val full = (1..20).map { line("t$it", "Transport", "Line $it", 10.0, position = it - 1) }
+        val lines = listOf(
+            line("u1", "Utilities", "Hydro", 120.0, position = 0),
+            line("u2", "Utilities", "Water", 40.0, position = 1),
+            line("uadj", "Utilities", ADJUSTMENT_NAME, -10.0, kind = LineKind.ADJUSTMENT, position = 2),
+        ) + full
+
+        data class AddRefusal(val message: String, val category: String, val name: String, val amount: String)
+        val addRefusals = listOf(
+            AddRefusal("Type a name for the line", "Utilities", "  ", "10"),
+            AddRefusal("hydro is already a line in Utilities", "Utilities", "hydro", "10"),
+            AddRefusal("Adjustment is used by the budget review", "Utilities", "Adjustment", "10"),
+            AddRefusal("Line names can be at most 40 characters", "Utilities", "x".repeat(41), "10"),
+            AddRefusal("At most 20 lines in Transport", "Transport", "Gas", "10"),
+            AddRefusal("Utilities · Gas: not a number", "Utilities", "Gas", "abc"),
+            AddRefusal("Nope isn't a category", "Nope", "Gas", "10"),
+        )
+        for (r in addRefusals) {
+            assertEquals(r.message, addLineProblem(cats, lines, r.category, r.name, r.amount, "CAD"))
+            assertEquals(r.message, error(lines, LineEdit.Add(r.category, "new-1", r.name, r.amount, BudgetPeriod.MONTHLY)))
+        }
+        assertNull(addLineProblem(cats, lines, "Utilities", "Gas", "50", "CAD"))
+
+        val renameRefusals = listOf(
+            Triple("u2", "Hydro", "Hydro is already a line in Utilities"),
+            Triple("uadj", "Heating", "The adjustment can't be renamed; remove it instead"),
+            Triple("missing", "Heating", "That line no longer exists"),
+        )
+        for ((id, name, message) in renameRefusals) {
+            assertEquals(message, renameLineProblem(cats, lines, id, name))
+            assertEquals(message, error(lines, LineEdit.Rename(id, name)))
+        }
+        assertNull(renameLineProblem(cats, lines, "u1", "HYDRO"))
+        assertNull(error(lines, LineEdit.Rename("u1", "HYDRO")))
+    }
 }

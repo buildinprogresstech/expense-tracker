@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -435,5 +436,69 @@ class BudgetPlanContentTest {
         assertEquals("Other", assign.category)
         assertTrue(assign.splitId.isNotBlank())
         assertEquals(LineEdit.DeleteRemoved("Health"), edits[1])
+    }
+
+    @Test
+    fun refusedAddKeepsTheDialogAndInput() {
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = utilityLines()),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("add-line-Utilities").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("new-line-name").performTextInput("hydro")
+        compose.onNodeWithTag("new-line-amount").performTextInput("12")
+        clickText("Add")
+
+        assertTrue(edits.isEmpty())
+        val nameText = compose.onNodeWithTag("new-line-name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("hydro", nameText)
+        compose.onNodeWithTag("new-line-problem").assertTextEquals("hydro is already a line in Utilities")
+
+        compose.onNodeWithTag("new-line-name").performTextInput("2")
+        compose.onNodeWithTag("new-line-problem").assertDoesNotExist()
+        clickText("Add")
+
+        val add = edits.single() as LineEdit.Add
+        assertEquals("hydro2", add.name)
+        assertEquals("12", add.amountText)
+    }
+
+    @Test
+    fun addIsDisabledWhileBusy() {
+        val edits = mutableListOf<LineEdit>()
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(busy = true, lines = utilityLines()),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("add-line-Utilities").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithTag("new-line-name").performTextInput("Gas")
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+        assertTrue(edits.isEmpty())
+    }
+
+    @Test
+    fun refusedRenameKeepsTheDialogAndInput() {
+        val edits = mutableListOf<LineEdit>()
+        val lines = listOf(
+            BudgetLine("u-0", "Utilities", "Hydro", 120.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0),
+            BudgetLine("u-1", "Utilities", "Water", 40.0, BudgetPeriod.MONTHLY, LineKind.LINE, 1),
+        )
+        show(
+            baseState(categories = listOf("Utilities", "Other")).copy(lines = lines),
+            BudgetPlanActions(onLineEdit = { edits += it }),
+        )
+
+        compose.onNodeWithTag("line-menu-Utilities-1").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        clickText("Rename")
+        compose.onNodeWithTag("rename-line-input").performTextReplacement("Hydro")
+        compose.onNodeWithText("Rename").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertTrue(edits.isEmpty())
+        val renameText = compose.onNodeWithTag("rename-line-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("Hydro", renameText)
+        compose.onNodeWithTag("rename-line-problem").assertTextEquals("Hydro is already a line in Utilities")
     }
 }
