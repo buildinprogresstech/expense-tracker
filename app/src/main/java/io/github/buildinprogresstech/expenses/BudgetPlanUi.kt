@@ -381,7 +381,13 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
                                                     .padding(start = 8.dp),
                                             ) {
                                                 Text("Adjustment · from the review", fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                                Text(line.amount.money().replace("-", "−"), fontSize = 14.sp)
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    val suffix = if (line.period == BudgetPeriod.YEARLY) " a year" else ""
+                                                    Text(line.amount.money().replace("-", "−") + suffix, fontSize = 14.sp)
+                                                    if (line.period == BudgetPeriod.YEARLY) {
+                                                        Text("≈ ${(line.amount / 12).money().replace("-", "−")} a month", fontSize = 12.sp, color = Muted)
+                                                    }
+                                                }
                                                 IconButton(
                                                     onClick = { actions.onLineEdit(LineEdit.RemoveAdjustment(c)) },
                                                     modifier = Modifier.testTag("remove-adjustment-$c"),

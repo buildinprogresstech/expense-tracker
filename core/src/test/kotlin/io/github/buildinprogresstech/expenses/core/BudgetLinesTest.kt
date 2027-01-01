@@ -620,4 +620,46 @@ class BudgetLinesTest {
         assertNull(renameLineProblem(cats, lines, "u1", "HYDRO"))
         assertNull(error(lines, LineEdit.Rename("u1", "HYDRO")))
     }
+
+    @Test
+    fun `a yearly Adjustment doesn't decide the period (ADR 0031)`() {
+        val a = listOf(
+            line("t1", "Travel", "Big trip", 270.0, BudgetPeriod.MONTHLY, position = 0),
+            line("t2", "Travel", "Weekend trips", 80.0, BudgetPeriod.MONTHLY, position = 1),
+            line("adj", "Travel", ADJUSTMENT_NAME, -100.0, BudgetPeriod.YEARLY, kind = LineKind.ADJUSTMENT, position = 2),
+        )
+        assertEquals(BudgetPlan(341.67, BudgetPeriod.MONTHLY), derivedPlan(a))
+
+        val b = listOf(
+            line("t1", "Travel", "Big trip", 3240.0, BudgetPeriod.YEARLY, position = 0),
+            line("t2", "Travel", "Weekend trips", 80.0, BudgetPeriod.MONTHLY, position = 1),
+            line("adj", "Travel", ADJUSTMENT_NAME, -100.0, BudgetPeriod.YEARLY, kind = LineKind.ADJUSTMENT, position = 2),
+        )
+        assertEquals(BudgetPlan(4100.0, BudgetPeriod.YEARLY), derivedPlan(b))
+
+        val onlyAdj = listOf(
+            line("adj", "Travel", ADJUSTMENT_NAME, 1200.0, BudgetPeriod.YEARLY, kind = LineKind.ADJUSTMENT, position = 0),
+        )
+        assertEquals(BudgetPlan(100.0, BudgetPeriod.MONTHLY), derivedPlan(onlyAdj))
+
+        val start = listOf(
+            line("t1", "Travel", "Big trip", 3200.0, BudgetPeriod.YEARLY, position = 0),
+            line("t2", "Travel", "Weekend trips", 80.0, BudgetPeriod.MONTHLY, position = 1),
+            line("adj", "Travel", ADJUSTMENT_NAME, -100.0, BudgetPeriod.YEARLY, kind = LineKind.ADJUSTMENT, position = 2),
+        )
+        val edited = editLineAmounts(
+            cats, emptyMap(), start, mapOf("t1" to "270"), mapOf("t1" to BudgetPeriod.MONTHLY), "CAD",
+        ).getOrThrow()
+        assertEquals(BudgetPlan(341.67, BudgetPeriod.MONTHLY), edited.plans["Travel"])
+        val editedAdj = linesOf("Travel", edited.lines).single { it.kind == LineKind.ADJUSTMENT }
+        assertEquals(-100.0, editedAdj.amount)
+        assertEquals(BudgetPeriod.YEARLY, editedAdj.period)
+
+        val adjusted = adjustTo(cats, emptyMap(), a, mapOf("Travel" to 400.0)) { "new-adj" }
+        val newAdj = linesOf("Travel", adjusted.lines).single { it.kind == LineKind.ADJUSTMENT }
+        assertEquals("adj", newAdj.id)
+        assertEquals(50.0, newAdj.amount)
+        assertEquals(BudgetPeriod.MONTHLY, newAdj.period)
+        assertEquals(BudgetPlan(400.0, BudgetPeriod.MONTHLY), adjusted.plans["Travel"])
+    }
 }

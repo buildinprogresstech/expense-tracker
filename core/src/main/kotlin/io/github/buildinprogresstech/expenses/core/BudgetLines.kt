@@ -68,8 +68,11 @@ private fun ordinary(lines: List<BudgetLine>): List<BudgetLine> = lines.filter {
 private fun periodOf(lines: List<BudgetLine>): BudgetPeriod =
     if (lines.any { it.period == BudgetPeriod.YEARLY && it.amount != 0.0 }) BudgetPeriod.YEARLY else BudgetPeriod.MONTHLY
 
-private fun inPeriod(line: BudgetLine, p: BudgetPeriod): Double =
-    if (p == BudgetPeriod.YEARLY && line.period == BudgetPeriod.MONTHLY) line.amount * 12 else line.amount
+private fun inPeriod(line: BudgetLine, p: BudgetPeriod): Double = when {
+    p == BudgetPeriod.YEARLY && line.period == BudgetPeriod.MONTHLY -> line.amount * 12
+    p == BudgetPeriod.MONTHLY && line.period == BudgetPeriod.YEARLY -> line.amount / 12
+    else -> line.amount
+}
 
 private fun bucketKey(line: BudgetLine): String =
     if (line.category.isNotEmpty()) line.category.lowercase() else "\u0000" + line.removedFrom.lowercase()
@@ -150,13 +153,13 @@ private fun finish(
 }
 
 /**
- * The budget a set of lines adds up to: summed exactly and rounded once to the cent, YEARLY when any line has a
- * non-zero yearly amount (monthly lines count × 12 in a yearly total) and MONTHLY otherwise, including its
- * Adjustment. Null when there are no lines or the total is 0 or less.
+ * The budget a set of lines adds up to: YEARLY when any ordinary line has a non-zero yearly amount, otherwise
+ * MONTHLY; the Adjustment counts in that period (× 12 or ÷ 12), summed exactly and rounded once (ADR 0031).
+ * Null when there are no lines or the total is 0 or less.
  */
 fun derivedPlan(lines: List<BudgetLine>): BudgetPlan? {
     if (lines.isEmpty()) return null
-    val p = periodOf(lines)
+    val p = periodOf(ordinary(lines))
     val amt = r2(lines.sumOf { inPeriod(it, p) })
     return if (amt <= 0.0) null else BudgetPlan(amt, p)
 }
@@ -508,7 +511,7 @@ fun adjustTo(
         }
 
         val others = ordinary(lined)
-        val period = derivedPlan(lined)?.period ?: periodOf(others)
+        val period = periodOf(others)
         val adj = r2(t - others.sumOf { inPeriod(it, period) })
         val oldAdjustment = lined.firstOrNull { it.kind == LineKind.ADJUSTMENT }
         next = next.filterNot {

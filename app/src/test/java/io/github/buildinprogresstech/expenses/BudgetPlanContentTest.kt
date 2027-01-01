@@ -501,4 +501,18 @@ class BudgetPlanContentTest {
         assertEquals("Hydro", renameText)
         compose.onNodeWithTag("rename-line-problem").assertTextEquals("Hydro is already a line in Utilities")
     }
+
+    @Test
+    fun yearlyAdjustmentShowsAYearAndItsMonthlyAmount() {
+        val lines = listOf(
+            BudgetLine("t-0", "Travel", "Weekend trips", 80.0, BudgetPeriod.MONTHLY, LineKind.LINE, 0),
+            BudgetLine("adj", "Travel", ADJUSTMENT_NAME, -100.0, BudgetPeriod.YEARLY, LineKind.ADJUSTMENT, 1),
+        )
+        show(baseState(categories = listOf("Travel", "Other")).copy(lines = lines))
+
+        compose.onNodeWithText("−$100.00 a year").assertExists()
+        compose.onNodeWithText("≈ −$8.33 a month").assertExists()
+        // Both the group header and the Travel total show "$71.67 a month".
+        assertTrue(compose.onAllNodesWithText("$71.67 a month").fetchSemanticsNodes().isNotEmpty())
+    }
 }

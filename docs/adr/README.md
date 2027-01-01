@@ -45,4 +45,5 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0027](0027-listing-images-sent-for-review-held-by-managed-publishing.md) | Listing images are sent for review on upload and held by Managed publishing, which the owner confirms with `PLAY_MANAGED_PUBLISHING` | Superseded in part by 0028 |
 | [0028](0028-listing-images-upload-from-main-when-screens-match-the-last-tag.md) | Listing images upload from main after the listing build when the screens match the last release tag, from the main-only Listing environment | Accepted |
 | [0029](0029-budget-review.md) | Budget review: over-budget suggestions paid for from under-spent categories, a backed-up threshold, phone-only Keep | Accepted |
-| [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Accepted |
+| [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Superseded in part by 0031 |
+| [0031](0031-budget-line-period-from-ordinary-lines.md) | A lined budget's period comes from its ordinary lines; the Adjustment counts × 12 or ÷ 12 in that period | Accepted |
