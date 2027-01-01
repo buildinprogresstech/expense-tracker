@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Changing this file? Update docs/pipeline.md in the same PR (AGENTS.md, Rule 11).
 # Runs the Maestro flows N times on the emulator that is already running, one JUnit report per run,
 # never stopping at the first failure. Writes a per-flow pass/fail table to $GITHUB_STEP_SUMMARY and
 # exits 1 if any run failed. CI never retries a failed flow.

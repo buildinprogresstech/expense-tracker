@@ -1,3 +1,4 @@
+# Changing this file? Update docs/pipeline.md in the same PR (AGENTS.md, Rule 11).
 # Maestro soak: manual only. Runs the Maestro flows `repeats` x `shards` times on CI emulators (the R8 release APK,
 # same setup as CI's release-smoke) and lists, per flow, how often it failed and the first failing step.
 # Use it to measure a flaky flow instead of local loops. It never retries a failed flow.

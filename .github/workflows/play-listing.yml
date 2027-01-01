@@ -1,3 +1,4 @@
+# Changing this file? Update docs/pipeline.md in the same PR (AGENTS.md, Rule 11).
 name: Play listing images
 # Builds the Google Play listing images from made-up data on an emulator (distribution/listing/, ADR 0025).
 # On main they also replace the one-commit branch listing-images, which README.md's pictures link to and
