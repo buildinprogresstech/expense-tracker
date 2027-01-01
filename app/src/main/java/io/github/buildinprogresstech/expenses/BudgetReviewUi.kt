@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +34,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.KEEP_MONTHS
 import io.github.buildinprogresstech.expenses.core.REVIEW_MONTHS
@@ -45,8 +43,6 @@ import io.github.buildinprogresstech.expenses.core.ReviewChoice
 import io.github.buildinprogresstech.expenses.core.ReviewItem
 import io.github.buildinprogresstech.expenses.core.money
 import io.github.buildinprogresstech.expenses.core.planRaise
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 @Composable
 private fun NudgeCard(title: String, body: String, content: @Composable () -> Unit) {
@@ -266,24 +262,5 @@ fun ReviewThresholdContent(threshold: Int?, onPick: (Int?) -> Unit) {
             fontSize = 12.sp,
             color = Muted,
         )
-    }
-}
-
-/** Review threshold picker backed by the app; saves to meta and reports failures in a Status line. */
-@Composable
-fun ReviewThresholdEditor(app: ExpenseApp) {
-    val data by app.data.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-
-    Column {
-        ReviewThresholdContent(data.reviewThreshold) { t ->
-            scope.launch {
-                val result = runCatching { app.saveReviewThreshold(t) }
-                result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-                status = result.fold({ null }, { "⚠ ${it.message}" })
-            }
-        }
-        Status(status)
     }
 }

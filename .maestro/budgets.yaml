@@ -107,7 +107,8 @@ appId: io.github.buildinprogresstech.expenses
     visible: "✓ Added Housing"
     timeout: 10000
 - assertVisible: "✓ Added Housing"
-- tapOn: "←"
+- tapOn:
+    id: "tab-home"
 - waitForAnimationToEnd
 - scrollUntilVisible:
     element: "Edit budget plan"

@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -81,6 +82,34 @@ class BudgetPlanContentTest {
         compose.onNodeWithText("Save budgets").assertIsNotEnabled()
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
         compose.onNodeWithText("Save budgets").assertIsEnabled()
+    }
+
+    @Test
+    fun typedDraftsSurviveStateRestoration() {
+        val restore = StateRestorationTester(compose)
+        restore.setContent {
+            Box(Modifier.height(3000.dp)) { BudgetPlanContent(baseState(), BudgetPlanActions()) }
+        }
+        compose.onNodeWithTag("budget-Groceries").performTextInput("400")
+        compose.onNodeWithTag("income").performTextInput("5000")
+
+        restore.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag("budget-Groceries").assertTextEquals("400")
+        val incomeText = compose.onNodeWithTag("income").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals("5000", incomeText)
+        compose.onNodeWithText("Save budgets").assertIsEnabled()
+    }
+
+    @Test
+    fun thresholdCardPicksAThreshold() {
+        var picked: Int? = null
+        show(baseState(), BudgetPlanActions(onPickThreshold = { picked = it }))
+
+        compose.onNodeWithTag("review-threshold").performScrollTo().performClick()
+        compose.onNodeWithTag("review-threshold-25").performClick()
+
+        assertEquals(25, picked)
     }
 
     @Test

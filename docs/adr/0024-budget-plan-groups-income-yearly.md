@@ -1,6 +1,6 @@
 # 0024. Budget plan: groups, income, yearly amounts and household categories
 
-- Status: Accepted; superseded in part by 0030
+- Status: Accepted; superseded in part by 0030, 0032
 - Date: 2026-12-30
 - Supersedes: 0012
 

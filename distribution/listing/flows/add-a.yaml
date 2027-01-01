@@ -1,9 +1,17 @@
 appId: io.github.buildinprogresstech.expenses
 ---
-- scrollUntilVisible:
-    element: "＋  Add without receipt"
+- extendedWaitUntil:
+    visible:
+      id: "tab-add"
     timeout: 20000
-- tapOn: "＋  Add without receipt"
+- tapOn:
+    id: "tab-add"
+- extendedWaitUntil:
+    visible:
+      id: "add-type"
+    timeout: 10000
+- tapOn:
+    id: "add-type"
 - extendedWaitUntil:
     visible: "Amount.*CAD.*"
     timeout: 10000

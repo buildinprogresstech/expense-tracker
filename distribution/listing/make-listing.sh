@@ -60,7 +60,7 @@ flow set-budgets
 month; shot 1
 flow list; shot 2; flow back
 month; flow pie; shot 3; flow bars
-flow plan; shot 4; flow back
+flow plan; shot 4; flow home
 flow dark; month; shot 5
 
 python3 -I - "$out" <<'PY'

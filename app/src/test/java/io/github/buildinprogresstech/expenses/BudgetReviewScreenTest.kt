@@ -90,7 +90,7 @@ class BudgetReviewScreenTest {
         }
         assertEquals(500.0, data(app).budgets["Dining"] ?: 0.0, 0.0)
 
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.waitUntil(10_000) { hasTag("review-set-Dining") }
         compose.onNodeWithTag("review-set-Dining").performSemanticsAction(SemanticsActions.OnClick)
@@ -109,7 +109,7 @@ class BudgetReviewScreenTest {
     fun setRaisesDiningToSuggestionAndLowersTransport() {
         val app = app()
         seedOverBudgetDining(app)
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.waitUntil(10_000) { hasText("Raising it to") && hasTag("review-set-Dining") }
         compose.onNodeWithTag("review-set-Dining").performSemanticsAction(SemanticsActions.OnClick)
@@ -125,7 +125,7 @@ class BudgetReviewScreenTest {
     fun keepHidesTheCardAndRecordsItOnThePhone() {
         val app = app()
         seedOverBudgetDining(app)
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.waitUntil(10_000) { hasTag("review-keep-Dining") }
         compose.onNodeWithTag("review-keep-Dining").performSemanticsAction(SemanticsActions.OnClick)
@@ -138,7 +138,7 @@ class BudgetReviewScreenTest {
     fun turningTheThresholdOffRemovesTheCards() {
         val app = app()
         seedOverBudgetDining(app)
-        compose.setContent { ExpenseTheme { BudgetPlanScreen(app, onBack = {}) } }
+        compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
         compose.waitUntil(10_000) { hasTag("review-set-Dining") }
         runBlocking { app.saveReviewThreshold(null) }

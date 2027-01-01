@@ -97,9 +97,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** All settings on one screen: Gemini key, tax region, currency, categories, and a link to the budget plan. */
+/** All settings on one screen: Gemini key, tax region, currency, categories, backups, photos, appearance. */
 @Composable
-fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit, onBudgetPlan: () -> Unit = {}) {
+fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("←", fontSize = 20.sp) }
@@ -116,11 +116,6 @@ fun SettingsScreen(app: ExpenseApp, onBack: () -> Unit, onBudgetPlan: () -> Unit
             Section("Currency") { CurrencyEditor(app) }
             Section("Exchange rates") { FxEditor(app) }
             Section("Categories") { CategoryEditor(app) }
-            Section("Budgets") {
-                Text("Income, groups and amounts per category.", fontSize = 12.sp, color = Muted)
-                OutlinedButton(onClick = onBudgetPlan) { Text("Open budget plan") }
-                ReviewThresholdEditor(app)
-            }
             Section("Backups (Google Drive)") { BackupEditor(app) }
             Section("Receipt photos") { PhotoSettings(app) }
             Section("Appearance") { ThemeEditor(app) }
