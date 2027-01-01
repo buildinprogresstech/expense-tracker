@@ -5,9 +5,15 @@ appId: io.github.buildinprogresstech.expenses
     direction: UP
     element: "‹"
     timeout: 20000
+# Each pass first gives the title a moment to appear: right after Back from another screen it can be
+# missing for an instant, and tapping ‹ then would go past the month.
 - repeat:
     times: 3
     commands:
+      - extendedWaitUntil:
+          visible: "${MONTH_TITLE}"
+          timeout: 3000
+          optional: true
       - runFlow:
           when:
             notVisible: "${MONTH_TITLE}"
