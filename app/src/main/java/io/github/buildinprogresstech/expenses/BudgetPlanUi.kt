@@ -856,12 +856,14 @@ internal fun AddLineForm(
                         selected = period == BudgetPeriod.MONTHLY,
                         onClick = { period = BudgetPeriod.MONTHLY },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        icon = {}, // no ✓: it leaves too little room for "Monthly"
                         modifier = Modifier.testTag("new-line-period-monthly"),
                     ) { Text("Monthly", fontSize = 12.sp) }
                     SegmentedButton(
                         selected = period == BudgetPeriod.YEARLY,
                         onClick = { period = BudgetPeriod.YEARLY },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        icon = {}, // no ✓: it leaves too little room for "Monthly"
                         modifier = Modifier.testTag("new-line-period-yearly"),
                     ) { Text("Yearly", fontSize = 12.sp) }
                 }

@@ -466,12 +466,14 @@ private fun PeriodToggle(
             selected = period == BudgetPeriod.MONTHLY,
             onClick = { onPick(BudgetPeriod.MONTHLY) },
             shape = SegmentedButtonDefaults.itemShape(0, 2),
+            icon = {}, // no ✓: it leaves too little room for "Monthly"
             modifier = Modifier.testTag(monthlyTag),
         ) { Text("Monthly", fontSize = 12.sp, maxLines = 1, softWrap = false) }
         SegmentedButton(
             selected = period == BudgetPeriod.YEARLY,
             onClick = { onPick(BudgetPeriod.YEARLY) },
             shape = SegmentedButtonDefaults.itemShape(1, 2),
+            icon = {}, // no ✓: it leaves too little room for "Monthly"
             modifier = Modifier.testTag(yearlyTag),
         ) { Text("Yearly", fontSize = 12.sp, maxLines = 1, softWrap = false) }
     }
