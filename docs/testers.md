@@ -52,11 +52,13 @@ You don't need any key for this. It is enough on its own.
 1. Open Sumslip. Skip the Gemini key (the app says "You can also add it later in Settings").
 2. Pick your tax region, currency and categories.
 3. Add an expense by hand.
-4. Set your income and budgets on **Budget plan** (dashboard → Edit budget plan, or Settings → Budgets).
-   After three months, the dashboard may suggest raising a budget that's always over; it offers to take the
-   money from a category you under-spend. Settings → Budgets sets how far over counts, or turns it off.
-   Tap Split into lines on a category to build its budget from lines like Hydro, Water and Phone; change a line
-   any time and the budget follows.
+4. Set your income and budgets on the **Planner** tab: tap the summary to add your income, and tap a category
+   to set its budget, then Save. Each category shows last month's spending against its budget (the last 12
+   months for a yearly budget). After three months, the Planner and the dashboard may suggest raising a
+   budget that's always over; it offers to take the money from a category you under-spend. The Budget review
+   card at the bottom of the Planner sets how far over counts, or turns it off. In a category's sheet, tap
+   **Break down** to build its budget from items like Hydro, Water and Phone; change an item any time and
+   the budget follows.
 5. Try the dark theme in **Settings → Appearance**.
 
 Then open the app a few times a week for the 14 days.

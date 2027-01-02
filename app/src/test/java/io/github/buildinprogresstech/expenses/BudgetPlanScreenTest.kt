@@ -3,6 +3,11 @@ package io.github.buildinprogresstech.expenses
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,21 +45,34 @@ class BudgetPlanScreenTest {
         }
     }
 
-    private fun save() = compose.onNodeWithText("Save budgets").performSemanticsAction(SemanticsActions.OnClick)
+    private fun openRow(category: String) {
+        compose.onNodeWithTag("plan-row-$category").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun tapSheetSave() = compose.onNodeWithTag("sheet-save").performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun assertSheetStatus(text: String) = eventually {
+        compose.onNode(
+            hasText(text) and hasAnyAncestor(hasTestTag("sheet-status")),
+            useUnmergedTree = true,
+        ).assertExists()
+    }
 
     @Test
     fun anAmountIsTypedAndSaved() {
         val app = app()
         compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
-        compose.onNodeWithText("Save budgets").assertIsNotEnabled()
+        openRow("Groceries")
+        compose.onNodeWithTag("sheet-save").assertIsNotEnabled()
         compose.onNodeWithTag("budget-Groceries").performTextInput("400")
-        compose.onNodeWithText("Save budgets").assertIsEnabled()
-        save()
+        compose.onNodeWithTag("sheet-save").assertIsEnabled()
+        tapSheetSave()
 
         eventually { compose.onNodeWithText("✓ Saved").assertExists() }
         assertEquals(mapOf("Groceries" to 400.0), data(app).budgets)
-        eventually { compose.onNodeWithText("Save budgets").assertIsNotEnabled() }
+        eventually { compose.onNodeWithTag("sheet-save").assertDoesNotExist() }
         compose.onNodeWithText("Total: $400.00 a month").assertExists()
     }
 
@@ -63,11 +81,13 @@ class BudgetPlanScreenTest {
         val app = app()
         compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
-        compose.onNodeWithTag("budget-Groceries").performTextInput("400")
+        openRow("Dining")
         compose.onNodeWithTag("budget-Dining").performTextInput("abc")
-        save()
+        tapSheetSave()
 
-        eventually { compose.onNodeWithText("⚠ Dining: not a number").assertExists() }
+        assertSheetStatus("⚠ Dining: not a number")
+        compose.onNodeWithTag("sheet-save").assertExists()
+        compose.onNodeWithTag("budget-Dining").assertTextEquals("abc")
         assertEquals(emptyMap<String, Double>(), data(app).budgets)
     }
 
@@ -76,16 +96,18 @@ class BudgetPlanScreenTest {
         val app = app()
         compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
-        compose.onNodeWithTag("split-Utilities").performSemanticsAction(SemanticsActions.OnClick)
-        eventually { compose.onNodeWithText("✓ Split Utilities into lines").assertExists() }
+        openRow("Utilities")
+        compose.onNodeWithTag("split-Utilities").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        assertSheetStatus("✓ Broke Utilities down into items")
         eventually { compose.onNodeWithTag("line-Utilities-0").assertExists() }
 
-        compose.onNodeWithTag("line-Utilities-0").performTextInput("120")
-        compose.onNodeWithText("Save budgets").assertIsEnabled()
-        save()
+        compose.onNodeWithTag("line-Utilities-0").performScrollTo().performTextInput("120")
+        compose.onNodeWithTag("sheet-save").assertIsEnabled()
+        tapSheetSave()
 
         eventually { compose.onNodeWithText("✓ Saved").assertExists() }
         assertEquals(mapOf("Utilities" to 120.0), data(app).budgets)
+        eventually { compose.onNodeWithTag("sheet-save").assertDoesNotExist() }
         eventually { compose.onNodeWithText("Total: $120.00 a month").assertExists() }
     }
 
@@ -94,13 +116,15 @@ class BudgetPlanScreenTest {
         val app = app()
         compose.setContent { ExpenseTheme { BudgetPlanScreen(app) } }
 
+        compose.onNodeWithTag("edit-income").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Monthly income").assertExists()
         compose.onNodeWithTag("income").performTextInput("5200")
-        compose.onNodeWithText("Save income").assertIsEnabled()
-        compose.onNodeWithText("Save income").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasText("Save income") and hasAnyAncestor(isDialog())).performClick()
 
         eventually { compose.onNodeWithText("✓ Saved").assertExists() }
         assertEquals(5200.0, data(app).income)
         eventually { compose.onNodeWithText("Income $5,200.00").assertExists() }
+        compose.onNodeWithTag("income").assertDoesNotExist()
     }
 
     @Test

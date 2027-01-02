@@ -93,6 +93,11 @@ object Gallery {
         "add-sheet" to { AddSheetContent({}, {}, {}) },
         "add-sheet-dark" to { Dark { AddSheetContent({}, {}, {}) } },
         "budget-plan-threshold" to { Column { ReviewThresholdContent(null) {} } },
+        "category-sheet" to { Column(Modifier.height(560.dp)) { CategorySheetContent(SampleData.categorySheetPlain, CategorySheetActions()) } },
+        "category-sheet-items" to { Column(Modifier.height(720.dp)) { CategorySheetContent(SampleData.categorySheetItems, CategorySheetActions()) } },
+        "category-sheet-refused" to { Column(Modifier.height(560.dp)) { CategorySheetContent(SampleData.categorySheetRefused, CategorySheetActions()) } },
+        "category-sheet-dark" to { Dark { Column(Modifier.height(720.dp)) { CategorySheetContent(SampleData.categorySheetItems, CategorySheetActions()) } } },
+        "income-dialog" to { IncomeForm("5200.00", "CAD", false, {}, {}, {}) },
     )
 
     /** The lined Budget plan pages, too tall for the regular Gallery window. */
@@ -157,3 +162,8 @@ private fun Framed(content: @Composable () -> Unit) = ExpenseTheme { Surface { C
 @Preview(name = "Bottom bar: Home", showBackground = true) @Composable fun BottomBarHomePreview() = Framed(Gallery.items.first { it.first == "bottom-bar-home" }.second)
 @Preview(name = "Bottom bar: Planner (dark)", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun BottomBarPlannerDarkPreview() = Framed(Gallery.items.first { it.first == "bottom-bar-planner" }.second)
 @Preview(name = "Add sheet", showBackground = true) @Composable fun AddSheetPreview() = Framed(Gallery.items.first { it.first == "add-sheet" }.second)
+@Preview(name = "Category sheet", showBackground = true) @Composable fun CategorySheetPreview() = Framed(Gallery.items.first { it.first == "category-sheet" }.second)
+@Preview(name = "Category sheet: items", showBackground = true) @Composable fun CategorySheetItemsPreview() = Framed(Gallery.items.first { it.first == "category-sheet-items" }.second)
+@Preview(name = "Category sheet: refused", showBackground = true) @Composable fun CategorySheetRefusedPreview() = Framed(Gallery.items.first { it.first == "category-sheet-refused" }.second)
+@Preview(name = "Category sheet: dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES) @Composable fun CategorySheetDarkPreview() = Framed(Gallery.items.first { it.first == "category-sheet-dark" }.second)
+@Preview(name = "Income dialog", showBackground = true) @Composable fun IncomeDialogPreview() = Framed(Gallery.items.first { it.first == "income-dialog" }.second)

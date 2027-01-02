@@ -11,7 +11,7 @@ appId: io.github.buildinprogresstech.expenses
 # The Planner tab keeps its scroll position (ADR 0032), so scroll back to the top.
 - scrollUntilVisible:
     direction: UP
-    element: "Monthly take-home income"
+    element: "Plan summary"
     timeout: 20000
 - swipe:
     direction: DOWN

@@ -1,6 +1,6 @@
-# Budget lines: split Utilities into starter lines, set two amounts and save ($160 a month); a bad line amount is
-# refused with the line's name; "Use one amount" removes the split. Run on an emulator (clearState wipes the app).
-# Tagged fields are matched by resource id (testTags are exposed as resource ids in MainActivity).
+# Budget items: break Utilities down into starter items, set two amounts and save ($160 a month); a bad item amount
+# is refused with the item's name; "Back to one amount" removes the breakdown. Run on an emulator (clearState wipes
+# the app). Tagged fields are matched by resource id (testTagsAsResourceId in the sheet's and dialogs' windows).
 appId: io.github.buildinprogresstech.expenses
 tags:
   - smoke-2
@@ -20,17 +20,24 @@ tags:
 - assertVisible: "Set up budget plan"
 - tapOn: "Set up budget plan"
 - extendedWaitUntil:
-    visible: "Monthly take-home income"
+    visible: "Plan summary"
     timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "plan-row-Utilities"
+    centerElement: true
+    timeout: 30000
+- tapOn:
+    id: "plan-row-Utilities"
 - scrollUntilVisible:
     element:
       id: "split-Utilities"
     centerElement: true
-    timeout: 30000
+    timeout: 15000
 - tapOn:
     id: "split-Utilities"
 - extendedWaitUntil:
-    visible: "✓ Split Utilities into lines"
+    visible: "✓ Broke Utilities down into items"
     timeout: 10000
 - scrollUntilVisible:
     element:
@@ -52,18 +59,30 @@ tags:
 - inputText: "40"
 - hideKeyboard
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save budgets"
-    timeout: 30000
-- tapOn: "Save budgets"
+- tapOn:
+    id: "sheet-save"
 - extendedWaitUntil:
     visible: "✓ Saved"
     timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      id: "sheet-save"
+    timeout: 10000
 - scrollUntilVisible:
-    direction: UP
     element: "\\$160.00 a month"
     timeout: 15000
 - assertVisible: "\\$160.00 a month"
+- scrollUntilVisible:
+    element: "Hydro"
+    timeout: 15000
+- assertVisible: "Hydro"
+- scrollUntilVisible:
+    element:
+      id: "plan-row-Utilities"
+    centerElement: true
+    timeout: 30000
+- tapOn:
+    id: "plan-row-Utilities"
 - scrollUntilVisible:
     element:
       id: "line-Utilities-2"
@@ -73,18 +92,13 @@ tags:
     id: "line-Utilities-2"
 - eraseText
 - inputText: "abc"
-- hideKeyboard
-- waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save budgets"
-    timeout: 30000
-- tapOn: "Save budgets"
+- tapOn:
+    id: "sheet-save"
 - extendedWaitUntil:
     visible: ".*Water: not a number.*"
     timeout: 10000
 - assertVisible: ".*Water: not a number.*"
 - scrollUntilVisible:
-    direction: UP
     element:
       id: "unsplit-Utilities"
     centerElement: true
@@ -92,10 +106,10 @@ tags:
 - tapOn:
     id: "unsplit-Utilities"
 - extendedWaitUntil:
-    visible: "Use one amount for Utilities\\?"
+    visible: "Back to one amount for Utilities\\?"
     timeout: 10000
 # While the dialog is open only its window is visible, so its confirm button is the only match.
-- tapOn: "Use one amount"
+- tapOn: "Back to one amount"
 - extendedWaitUntil:
     visible: "✓ Utilities uses one amount"
     timeout: 10000

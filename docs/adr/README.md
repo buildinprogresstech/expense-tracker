@@ -45,9 +45,10 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0027](0027-listing-images-sent-for-review-held-by-managed-publishing.md) | Listing images are sent for review on upload and held by Managed publishing, which the owner confirms with `PLAY_MANAGED_PUBLISHING` | Superseded in part by 0028 |
 | [0028](0028-listing-images-upload-from-main-when-screens-match-the-last-tag.md) | Listing images upload from main after the listing build when the screens match the last release tag, from the main-only Listing environment | Accepted |
 | [0029](0029-budget-review.md) | Budget review: over-budget suggestions paid for from under-spent categories, a backed-up threshold, phone-only Keep | Accepted |
-| [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Superseded in part by 0031 |
+| [0030](0030-budget-lines.md) | Budget lines: a category's budget can be split into monthly or yearly lines; the review adjusts it with an Adjustment line | Superseded in part by 0031, 0036 |
 | [0031](0031-budget-line-period-from-ordinary-lines.md) | A lined budget's period comes from its ordinary lines; the Adjustment counts × 12 or ÷ 12 in that period | Accepted |
-| [0032](0032-bottom-bar-home-and-planner-tabs.md) | Bottom bar: Home and Planner tabs, a raised ＋ Add with the Add sheet, kept tab state, threshold on the Planner | Accepted |
+| [0032](0032-bottom-bar-home-and-planner-tabs.md) | Bottom bar: Home and Planner tabs, a raised ＋ Add with the Add sheet, kept tab state, threshold on the Planner | Superseded in part by 0036 |
 | [0033](0033-settings-as-a-list-of-pages.md) | Settings is a grouped list of rows with summaries, each opening its own page | Accepted |
 | [0034](0034-backup-to-a-file.md) | Backups can also be saved to and restored from a file the user picks; the listing data is seeded this way | Accepted |
 | [0035](0035-release-smoke-in-two-shards.md) | CI's release smoke test runs the Maestro flows in two parallel shards picked by a tag in each flow | Accepted |
+| [0036](0036-planner-read-first-with-category-sheet.md) | Planner: a plan you read, edited per category in a sheet; lines are called items | Accepted |

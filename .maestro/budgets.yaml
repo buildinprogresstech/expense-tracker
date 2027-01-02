@@ -1,6 +1,6 @@
-# Budget plan: set income, monthly amounts and see the total and what's left to save; a bad amount is refused and
-# nothing changes; a household category can be added. Run on an emulator (clearState wipes the app).
-# Each tap waits for the screen to stop moving (after a screen change or the keyboard closing) and for its target.
+# Budget plan: set income and category budgets in their sheets, see the total and what's left to save; a bad amount
+# is refused in its sheet and unsaved changes are discarded on confirm; a household category can be added.
+# Run on an emulator (clearState wipes the app). Sheets and dialogs are their own windows with testTagsAsResourceId.
 appId: io.github.buildinprogresstech.expenses
 tags:
   - smoke-1
@@ -20,49 +20,63 @@ tags:
 - assertVisible: "Set up budget plan"
 - tapOn: "Set up budget plan"
 - extendedWaitUntil:
-    visible: "Monthly take-home income"
+    visible: "Plan summary"
     timeout: 15000
+- tapOn:
+    id: "edit-income"
+- extendedWaitUntil:
+    visible: "Monthly take-home income"
+    timeout: 10000
 - tapOn: "Monthly take-home income"
 - inputText: "5000"
 - hideKeyboard
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save income"
-    timeout: 15000
 - tapOn: "Save income"
 - extendedWaitUntil:
     visible: "✓ Saved"
     timeout: 10000
 - scrollUntilVisible:
     element:
-      text: "No budget"
-      index: 0
+      id: "plan-row-Groceries"
+    centerElement: true
     timeout: 30000
 - tapOn:
-    text: "No budget"
-    index: 0
+    id: "plan-row-Groceries"
+- tapOn:
+    id: "budget-Groceries"
 - inputText: "400"
 - hideKeyboard
 - waitForAnimationToEnd
+- tapOn:
+    id: "sheet-save"
+- extendedWaitUntil:
+    visible: "✓ Saved"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      id: "sheet-save"
+    timeout: 10000
+# Saving a budget moves the category into its group's budgeted rows, so find Dining by id again.
 - scrollUntilVisible:
     element:
-      text: "No budget"
-      below:
-        text: ".*Dining"
+      id: "plan-row-Dining"
+    centerElement: true
     timeout: 30000
 - tapOn:
-    text: "No budget"
-    below:
-      text: ".*Dining"
+    id: "plan-row-Dining"
+- tapOn:
+    id: "budget-Dining"
 - inputText: "150"
 - hideKeyboard
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save budgets"
-    timeout: 30000
-- tapOn: "Save budgets"
+- tapOn:
+    id: "sheet-save"
 - extendedWaitUntil:
     visible: "✓ Saved"
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible:
+      id: "sheet-save"
     timeout: 10000
 - scrollUntilVisible:
     element: "Total: \\$550.00 a month"
@@ -74,22 +88,43 @@ tags:
     timeout: 15000
 - assertVisible: "Left to save.*"
 - scrollUntilVisible:
-    direction: DOWN
-    element: "150"
+    element:
+      id: "plan-row-Dining"
+    centerElement: true
     timeout: 30000
-- tapOn: "150"
+- tapOn:
+    id: "plan-row-Dining"
+- tapOn:
+    id: "budget-Dining"
 - eraseText
 - inputText: "abc"
 - hideKeyboard
 - waitForAnimationToEnd
-- scrollUntilVisible:
-    element: "Save budgets"
-    timeout: 30000
-- tapOn: "Save budgets"
+- tapOn:
+    id: "sheet-save"
 - extendedWaitUntil:
     visible: ".*not a number.*"
     timeout: 10000
 - assertVisible: ".*not a number.*"
+# If the keyboard is still open, the first Back only closes it and leaves the dirty sheet open.
+- back
+- extendedWaitUntil:
+    visible: "Discard changes to Dining\\?"
+    timeout: 3000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "Discard changes to Dining\\?"
+    commands:
+      - back
+- extendedWaitUntil:
+    visible: "Discard changes to Dining\\?"
+    timeout: 10000
+- tapOn: "Discard"
+- extendedWaitUntil:
+    notVisible:
+      id: "sheet-save"
+    timeout: 10000
 - scrollUntilVisible:
     element: "Total: \\$550.00 a month"
     timeout: 15000
