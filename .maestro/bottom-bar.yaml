@@ -1,6 +1,8 @@
 # Bottom bar: switch to the Planner tab, Back returns to Home, a typed income is kept across a tab switch, and the
 # Add sheet opens with its Scan row opening the camera. Run on an emulator (clearState wipes the app).
 appId: io.github.buildinprogresstech.expenses
+tags:
+  - smoke-2
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
 - retry:

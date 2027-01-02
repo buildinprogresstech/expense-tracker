@@ -50,6 +50,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Play listing images are built on CI from made-up data by `distribution/listing/` (`play-listing.yml`, after a merge that changes screenshot references, the launcher icon or the tool) into the `play-listing` artifact; on `main` they replace the one-commit branch `listing-images` (with `SOURCE`), which the README's pictures link to; nothing is committed to `main` (ADR 0025).
 - A `v*.*.*` tag's `play-images` job uploads changed listing images from `listing-images` to Play only when the screenshot references and launcher icon match the tag, committed without `changesNotSentForReview` (so they go into review) and with `changesInReviewBehavior=ERROR_IF_IN_REVIEW`, only when the `Prod` variable `PLAY_MANAGED_PUBLISHING` is `on`, so Managed publishing holds them until the owner publishes; it catches up on images `main` didn't upload; never re-run `play` for images (ADR 0026, ADR 0027).
 - After `publish` on `main`, `play-listing.yml`'s `upload` job (environment `Listing`, `main` only, the same key and `PLAY_MANAGED_PUBLISHING`) uploads changed images the same way, only when the screenshot references and launcher icon match the latest `v*.*.*` tag; it fails when Play has changes in review and is re-run only on the newest run; `publish` keeps the previous bytes for PNGs differing by ≤ 64 pixels (ADR 0028).
+- CI's `release-smoke` runs the `.maestro` flows in 2 parallel shards on separate runners with the same emulator settings; each flow's header has exactly one `smoke-N` tag, checked by `.github/scripts/check-smoke-shards.sh` in `test-and-build`; local runs and the Maestro soak run every flow (ADR 0035).
 
 ## Layout
 
@@ -156,6 +157,8 @@ adb wait-for-device   # then wait until `adb shell getprop sys.boot_completed` p
 adb push core/src/test/resources/backup-v5-seed.json.gz /sdcard/Download/sumslip-backup-test.json.gz   # for restore-from-file.yaml
 ./gradlew installDebug && maestro --device emulator-5554 test .maestro
 ```
+
+Each flow's header has one shard tag (`smoke-1` or `smoke-2`) that picks which `release-smoke` shard runs it; `test-and-build` fails without it. Put a new flow in the shard with less total time (see the JUnit times in `maestro-output-*`).
 
 "Maestro soak" (Actions tab, manual; `maestro-soak.yml`) runs the suite `repeats` × `shards` times on CI emulators and tabulates failures per flow in the job summary. Use it to check a flaky flow instead of local loops. CI never retries a failed flow: a failure is fixed in the flow or the app.
 

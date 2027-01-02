@@ -22,7 +22,7 @@ same pull request ([AGENTS.md](../AGENTS.md), Rule 11).
 ```mermaid
 flowchart LR
   branch["Commits on a branch"] --> pr["Pull request"]
-  pr --> ci["ci.yml<br/>test-and-build (required)<br/>release-smoke"]
+  pr --> ci["ci.yml<br/>test-and-build (required)<br/>release-smoke ×2 shards"]
   pr -->|"touches app, core or gradle files"| rec["record-screenshots.yml<br/>record: screenshot-references artifact"]
   rec -.->|"screen changed on purpose: copy the PNGs<br/>into app/src/test/screenshots/ and commit"| pr
   ci -->|"test-and-build green"| merge["Merge to main<br/>(protected: PRs only)"]
@@ -31,12 +31,15 @@ flowchart LR
 
 - `main` changes only through a pull request with `test-and-build` green: no force-push, no bypass
   ([ADR 0013](adr/0013-pr-only-main-and-release-environment.md)). `release-smoke` runs alongside it.
-- **`test-and-build`**: `./gradlew test`, the debug APK, the release APK with R8 (unsigned), the Room schema
-  unchanged (`git diff --exit-code app/schemas`), and the screens compared with `app/src/test/screenshots/`
-  (`verifyRoborazziDebug`). On failure it uploads `screenshot-differences` and `test-reports`.
-- **`release-smoke`**: the R8 release APK signed with a throwaway key, driven once by the Maestro flows in
-  `.maestro/` on an API 34 `pixel_6` emulator. It has no secrets, so Gemini, Drive and rate calls aren't exercised.
-  It uploads `maestro-output`.
+- **`test-and-build`**: the smoke shard-tag check (`.github/scripts/check-smoke-shards.sh`), `./gradlew test`, the
+  debug APK, the release APK with R8 (unsigned), the Room schema unchanged (`git diff --exit-code app/schemas`),
+  and the screens compared with `app/src/test/screenshots/` (`verifyRoborazziDebug`). On failure it uploads
+  `screenshot-differences` and `test-reports`.
+- **`release-smoke`**: 2 parallel shards (`smoke-1`, `smoke-2`) on separate runners with `fail-fast: false`. Each
+  runs the R8 release APK signed with a throwaway key on an API 34 `pixel_6` emulator against the flows carrying
+  its `smoke-N` tag (each flow in `.maestro/` has exactly one `smoke-N` tag in its header). It has no secrets, so
+  Gemini, Drive and rate calls aren't exercised. Each shard uploads `maestro-output-smoke-1` or
+  `maestro-output-smoke-2` ([ADR 0035](adr/0035-release-smoke-in-two-shards.md)).
 - **`record`**: records the screenshot references on Linux and uploads them as `screenshot-references`. It never
   commits, because a push made with the workflow token wouldn't start CI again.
 - A newer push to the same branch cancels the CI run in progress.
@@ -116,7 +119,7 @@ flowchart TD
 | Workflow → job | Trigger | Environment and secrets | Output | ADR |
 |---|---|---|---|---|
 | CI → `test-and-build` | every PR, push to `main` | none | tests, debug and R8 builds, schema and screenshot checks (required check) | [0013](adr/0013-pr-only-main-and-release-environment.md) |
-| CI → `release-smoke` | every PR, push to `main` | none (throwaway key) | Maestro flows on the R8 APK; `maestro-output` | |
+| CI → `release-smoke` | every PR, push to `main` | none (throwaway key) | Maestro flows on the R8 APK, 2 shards (smoke-1, smoke-2); `maestro-output-smoke-N` | [0035](adr/0035-release-smoke-in-two-shards.md) |
 | Record screenshots → `record` | PRs touching app, core or gradle files; by hand | none | `screenshot-references` artifact | |
 | Maestro soak → `soak` | by hand (`repeats`, `shards` 1/3/5, `flows`) | none | failures per flow in the summary; `maestro-soak-N` | |
 | Release → `release` | `v*.*.*` tag | `Prod`: `RELEASE_*` | GitHub Release: APK, AAB, `.sha256`, mapping | [0013](adr/0013-pr-only-main-and-release-environment.md), [0017](adr/0017-google-play-distribution.md) |
@@ -140,8 +143,12 @@ flowchart TD
   throwaway key, installs Maestro and enables KVM. Used by `release-smoke`, `soak` and `images`; keep their emulator
   settings the same (API 34, `pixel_6`).
 - [`.github/scripts/maestro-repeat.sh`](../.github/scripts/maestro-repeat.sh): runs the flows N times and tabulates
-  failures; pushes the backup fixture that `restore-from-file.yaml` restores (ADR 0034). CI never retries a failed
-  flow.
+  failures; pushes the backup fixture that `restore-from-file.yaml` restores (ADR 0034). An optional 4th argument
+  (`smoke-N`) passes `--include-tags` to Maestro so only that shard's flows run (used by `release-smoke`; omitted
+  by the soak, which runs all flows). CI never retries a failed flow.
+- [`.github/scripts/check-smoke-shards.sh`](../.github/scripts/check-smoke-shards.sh): checks that every top-level
+  `.maestro/*.yaml` has exactly one `smoke-N` tag within the shard count and that no shard is empty. Runs in
+  `test-and-build` (with 2 shards).
 - [`.github/scripts/release-version.sh`](../.github/scripts/release-version.sh): tag to versionName and versionCode.
 - [`.github/scripts/play-listing-images.py`](../.github/scripts/play-listing-images.py): uploads changed listing
   images to Play (used by `play-images` and `upload`).

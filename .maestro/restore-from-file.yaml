@@ -1,5 +1,7 @@
 # First run: restores the fixture pushed by maestro-repeat.sh to Download/. Run on an emulator.
 appId: io.github.buildinprogresstech.expenses
+tags:
+  - smoke-2
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
 - retry:

@@ -50,3 +50,4 @@ same commit add a row below and a line to "Lasting decisions" in AGENTS.md.
 | [0032](0032-bottom-bar-home-and-planner-tabs.md) | Bottom bar: Home and Planner tabs, a raised ＋ Add with the Add sheet, kept tab state, threshold on the Planner | Accepted |
 | [0033](0033-settings-as-a-list-of-pages.md) | Settings is a grouped list of rows with summaries, each opening its own page | Accepted |
 | [0034](0034-backup-to-a-file.md) | Backups can also be saved to and restored from a file the user picks; the listing data is seeded this way | Accepted |
+| [0035](0035-release-smoke-in-two-shards.md) | CI's release smoke test runs the Maestro flows in two parallel shards picked by a tag in each flow | Accepted |

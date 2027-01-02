@@ -1,5 +1,7 @@
 # Settings lists Backups; its page offers Google Drive. Does not sign in. Run on an emulator.
 appId: io.github.buildinprogresstech.expenses
+tags:
+  - smoke-1
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
 - retry:
