@@ -4,7 +4,7 @@
 14.75|Birch Street Cafe|Dining|27
 48.20|Harbour Thai Kitchen|Dining|20
 32.60|Lakeside Pizza|Dining|08
-120.00|City Transit|Transport|03
+120.00|City Transit|Transport|01
 61.35|Metro Gas|Transport|15
 94.80|Northline Hydro|Utilities|10
 129.99|Bright Gadgets|Shopping|18
