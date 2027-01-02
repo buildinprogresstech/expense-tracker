@@ -1092,7 +1092,9 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
         if (uri == null) return@rememberLauncherForActivityResult
         app.scope.launch {
             busy = true; fileSaved = false; fileStatus = "Saving…"
-            fileStatus = runCatching { app.saveBackupFile(uri) }.fold(
+            val result = runCatching { app.saveBackupFile(uri) }
+            result.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) { busy = false; fileStatus = null; throw it } }
+            fileStatus = result.fold(
                 { (name, s) -> fileSaved = true; "✓ Saved $name (${s.expenses} expenses)" },
                 { if (it.message == BackupRunner.NOTHING_TO_SAVE) it.message!! else "✗ Couldn't save the file: ${it.message ?: it.javaClass.simpleName}" },
             )
@@ -1104,7 +1106,9 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
         if (uri == null) return@rememberLauncherForActivityResult
         app.scope.launch {
             busy = true; fileStatus = "Reading the file…"; fileSaved = false
-            runCatching { app.readBackupFile(uri) }.fold(
+            val result = runCatching { app.readBackupFile(uri) }
+            result.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) { busy = false; fileStatus = null; throw it } }
+            result.fold(
                 { fileStatus = null; pendingFile = it },
                 { fileStatus = "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
             )

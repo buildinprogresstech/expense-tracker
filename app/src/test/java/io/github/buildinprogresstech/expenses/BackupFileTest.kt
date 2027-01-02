@@ -9,6 +9,7 @@ import io.github.buildinprogresstech.expenses.core.MAX_BACKUP_FILE_BYTES
 import io.github.buildinprogresstech.expenses.core.META_INCOME
 import io.github.buildinprogresstech.expenses.core.SaveRequest
 import io.github.buildinprogresstech.expenses.core.decodeBackup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -244,5 +245,34 @@ class BackupFileTest {
         assertEquals(BackupRunner.NOTHING_TO_SAVE, e?.message)
         assertEquals(0, buffer.size())
         assertTrue(TestBackupProvider.calls.isEmpty())
+    }
+
+    @Test
+    fun aCancellationWhileReadingABackupIsNotSwallowed() = runBlocking {
+        val uri = Uri.parse("content://test.backupfile/no-size")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) {
+            object : InputStream() {
+                override fun read(): Int = throw CancellationException("stopped")
+                override fun read(b: ByteArray, off: Int, len: Int): Int = throw CancellationException("stopped")
+            }
+        }
+
+        val e = runCatching { app.readBackupFile(uri) }.exceptionOrNull()
+        assertTrue("expected a CancellationException, got $e", e is CancellationException)
+        assertFalse(e is IOException)
+    }
+
+    @Test
+    fun aCancellationWhileWritingABackupStillDeletesAndIsRethrown() = runBlocking {
+        setUpWithOneExpense()
+        val uri = Uri.parse("content://test.backupfile/out")
+        shadowOf(app.contentResolver).registerOutputStream(uri, object : OutputStream() {
+            override fun write(b: Int): Unit = throw CancellationException("stopped")
+            override fun write(b: ByteArray, off: Int, len: Int): Unit = throw CancellationException("stopped")
+        })
+
+        val e = runCatching { app.saveBackupFile(uri) }.exceptionOrNull()
+        assertTrue("expected a CancellationException, got $e", e is CancellationException)
+        assertEquals(listOf("android:deleteDocument"), TestBackupProvider.calls)
     }
 }

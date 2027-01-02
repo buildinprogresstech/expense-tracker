@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.work.Configuration
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -304,12 +305,14 @@ class ExpenseApp : Application(), Configuration.Provider {
         val out = try {
             contentResolver.openOutputStream(uri, "wt")
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             throw IOException(CANT_WRITE, e)
         } ?: throw IOException(CANT_WRITE)
         try {
             out.use { it.write(bytes) } // close() can report the provider's failure too
         } catch (e: Exception) {
             runCatching { DocumentsContract.deleteDocument(contentResolver, uri) } // don't leave a cut-off file behind
+            if (e is CancellationException) throw e
             throw IOException(CANT_WRITE, e)
         }
         val name = contentResolver.pickedFileInfo(uri).name ?: backupSaveName(LocalDate.now())
@@ -322,6 +325,7 @@ class ExpenseApp : Application(), Configuration.Provider {
         val owner = try {
             bareAuthority(uri.authority)?.let { packageManager.resolveContentProvider(it, 0)?.packageName }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             throw IOException(CANT_OPEN, e)
         }
         if (!isShareableSource(uri.scheme, uri.authority, owner, packageName)) throw IOException(CANT_OPEN)
@@ -332,11 +336,13 @@ class ExpenseApp : Application(), Configuration.Provider {
         val input = try {
             contentResolver.openInputStream(uri)
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             throw IOException(CANT_OPEN, e)
         } ?: throw IOException(CANT_OPEN)
         val bytes = try {
             input.use { readAtMost(it, MAX_BACKUP_FILE_BYTES) }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             throw IOException(CANT_READ, e)
         } ?: throw IOException(BACKUP_TOO_LARGE)
         // 4. Bounded unzip and every check; only a fully decoded backup leaves this function.
