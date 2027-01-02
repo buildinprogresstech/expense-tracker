@@ -53,6 +53,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
@@ -232,7 +234,7 @@ fun BudgetPlanContent(state: BudgetPlanState, actions: BudgetPlanActions) {
             Box(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = openIncome)
+                    .clickable(role = Role.Button, onClickLabel = "Edit income", onClick = openIncome)
                     .testTag("plan-summary"),
             ) {
                 SectionCard("Plan summary") {
@@ -670,7 +672,7 @@ internal fun PlanCategoryRow(
     onOpen: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Edit $category", onClick = onOpen)
             .testTag("plan-row-$category").padding(vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -686,7 +688,7 @@ internal fun PlanCategoryRow(
                 }
             }
             Spacer(Modifier.width(4.dp))
-            Text("›", fontSize = 18.sp, color = Muted)
+            Text("›", fontSize = 18.sp, color = Muted, modifier = Modifier.clearAndSetSemantics {})
         }
         if (progress != null && progress.full) {
             Box(

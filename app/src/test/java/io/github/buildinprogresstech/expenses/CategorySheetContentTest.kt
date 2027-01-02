@@ -261,6 +261,46 @@ class CategorySheetContentTest {
     }
 
     @Test
+    fun moveToMenuItemIsEnabledWithNoDraft() {
+        show(itemsSheet())
+
+        compose.onNodeWithTag("line-menu-Groceries-0").performScrollTo().tap()
+        compose.onNodeWithText("Move to…").assertIsEnabled()
+        compose.onNodeWithText("Move to… (save first)").assertDoesNotExist()
+    }
+
+    @Test
+    fun moveToMenuItemIsDisabledWithSaveFirstOnlyForTheItemWithADraft() {
+        var state by mutableStateOf(itemsSheet().copy(lineTyped = mapOf("g-0" to "610")))
+        compose.setContent {
+            Box(Modifier.height(760.dp)) { CategorySheetContent(state, CategorySheetActions()) }
+        }
+
+        // Typed amount draft on item 0 disables its Move to…; item 1's stays enabled.
+        compose.onNodeWithTag("line-menu-Groceries-0").performScrollTo().tap()
+        compose.onNodeWithText("Move to… (save first)").assertIsNotEnabled()
+        compose.onNodeWithText("Move to…").assertDoesNotExist()
+        compose.onNodeWithText("Rename").tap() // close the menu (Rename itself stays enabled)
+
+        compose.onNodeWithTag("line-menu-Groceries-1").performScrollTo().tap()
+        compose.onNodeWithText("Move to…").assertIsEnabled()
+        compose.onNodeWithText("Move to… (save first)").assertDoesNotExist()
+        compose.onNodeWithText("Rename").tap()
+
+        // Period draft on item 0 disables it too.
+        state = itemsSheet().copy(linePeriods = mapOf("g-0" to BudgetPeriod.YEARLY))
+        compose.onNodeWithTag("line-menu-Groceries-0").performScrollTo().tap()
+        compose.onNodeWithText("Move to… (save first)").assertIsNotEnabled()
+        compose.onNodeWithText("Move to…").assertDoesNotExist()
+        compose.onNodeWithText("Rename").tap()
+
+        // A period draft matching the saved period is not an unsaved change.
+        state = itemsSheet().copy(linePeriods = mapOf("g-0" to BudgetPeriod.MONTHLY))
+        compose.onNodeWithTag("line-menu-Groceries-0").performScrollTo().tap()
+        compose.onNodeWithText("Move to…").assertIsEnabled()
+    }
+
+    @Test
     fun itemPeriodReturningToSavedPassesNullToDropDraft() {
         val periodCalls = mutableListOf<Pair<String, BudgetPeriod?>>()
         show(

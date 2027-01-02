@@ -286,6 +286,8 @@ fun CategorySheetContent(state: CategorySheetState, actions: CategorySheetAction
                                     val linePeriod = state.linePeriods[line.id] ?: line.period
                                     val savedLineText = budgetText(line.amount, state.currency)
                                     val shownLineText = state.lineTyped[line.id] ?: savedLineText
+                                    val lineHasDraft = state.lineTyped.containsKey(line.id) ||
+                                        (state.linePeriods[line.id]?.let { it != line.period } == true)
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         var lineMenuOpen by remember { mutableStateOf(false) }
                                         Box {
@@ -303,7 +305,8 @@ fun CategorySheetContent(state: CategorySheetState, actions: CategorySheetAction
                                                     onClick = { lineMenuOpen = false; actions.onRenameItem(line) },
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Move to…") },
+                                                    text = { Text(if (lineHasDraft) "Move to… (save first)" else "Move to…") },
+                                                    enabled = !lineHasDraft,
                                                     onClick = { lineMenuOpen = false; actions.onMoveItem(line) },
                                                 )
                                                 DropdownMenuItem(
