@@ -1,0 +1,11 @@
+# Text files are checked out with LF on every OS. Git for Windows otherwise turns them into CRLF, which
+# breaks the tests that compare the Gemini prompts word for word.
+* text=auto eol=lf
+
+# Windows batch files need CRLF; gradlew.bat is stored that way, so leave it as it is.
+*.bat -text
+
+*.gz binary
+*.jar binary
+*.png binary
+*.webp binary
