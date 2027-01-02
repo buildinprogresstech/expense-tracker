@@ -2,6 +2,10 @@ package io.github.buildinprogresstech.expenses
 
 import android.app.Application
 import android.app.UiModeManager
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.work.Configuration
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +18,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import io.github.buildinprogresstech.expenses.core.AppSettings
+import io.github.buildinprogresstech.expenses.core.Backup
+import io.github.buildinprogresstech.expenses.core.BackupSummary
+import io.github.buildinprogresstech.expenses.core.BACKUP_TOO_LARGE
 import io.github.buildinprogresstech.expenses.core.CategoryEdit
+import io.github.buildinprogresstech.expenses.core.MAX_BACKUP_FILE_BYTES
+import io.github.buildinprogresstech.expenses.core.backupSaveName
+import io.github.buildinprogresstech.expenses.core.bareAuthority
+import io.github.buildinprogresstech.expenses.core.decodeBackup
+import io.github.buildinprogresstech.expenses.core.isShareableSource
+import io.github.buildinprogresstech.expenses.core.readAtMost
+import io.github.buildinprogresstech.expenses.core.summary
 import io.github.buildinprogresstech.expenses.core.BudgetPeriod
 import io.github.buildinprogresstech.expenses.core.GroupEdit
 import io.github.buildinprogresstech.expenses.core.LineEdit
@@ -272,10 +286,68 @@ class ExpenseApp : Application(), Configuration.Provider {
      */
     suspend fun restoreBackup(name: String, keepSetup: Boolean = false) = withContext(Dispatchers.IO) {
         val summary = backups.restore(name)
+        afterRestore(keepSetup)
+        summary
+    }
+
+    /** After any restore: set-up state, rates for restored foreign expenses, and the rate worker. */
+    private suspend fun afterRestore(keepSetup: Boolean) {
         if (!keepSetup) _setUp.value = expenses.isSetUp() || _setUp.value == true
         // The waiting-count watcher only fires when the count changes; a restore can bring back the same number.
         runCatching { expenses.fillRates(null) }
-        FxWorker.enqueue(this@ExpenseApp)
+        FxWorker.enqueue(this)
+    }
+
+    /** Writes a backup to a document the user just created (ADR 0034). Returns its name and what it holds. */
+    suspend fun saveBackupFile(uri: Uri): Pair<String, BackupSummary> = withContext(Dispatchers.IO) {
+        val (bytes, summary) = backups.fileBackup() // NOTHING_TO_SAVE etc. fail here, before the file is touched
+        val out = try {
+            contentResolver.openOutputStream(uri, "wt")
+        } catch (e: Exception) {
+            throw IOException(CANT_WRITE, e)
+        } ?: throw IOException(CANT_WRITE)
+        try {
+            out.use { it.write(bytes) } // close() can report the provider's failure too
+        } catch (e: Exception) {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, uri) } // don't leave a cut-off file behind
+            throw IOException(CANT_WRITE, e)
+        }
+        val name = contentResolver.pickedFileInfo(uri).name ?: backupSaveName(LocalDate.now())
+        name to summary
+    }
+
+    /** Reads and checks a backup file the user picked; nothing on the phone changes (ADR 0008 for the uri). */
+    suspend fun readBackupFile(uri: Uri): PickedBackup = withContext(Dispatchers.IO) {
+        // 1. Only content from other apps (as importUri). Fail closed if the owner can't be looked up.
+        val owner = try {
+            bareAuthority(uri.authority)?.let { packageManager.resolveContentProvider(it, 0)?.packageName }
+        } catch (e: Exception) {
+            throw IOException(CANT_OPEN, e)
+        }
+        if (!isShareableSource(uri.scheme, uri.authority, owner, packageName)) throw IOException(CANT_OPEN)
+        // 2. The size, when the provider says.
+        val info = contentResolver.pickedFileInfo(uri)
+        if (info.size != null && info.size > MAX_BACKUP_FILE_BYTES) throw IOException(BACKUP_TOO_LARGE)
+        // 3. At most MAX_BACKUP_FILE_BYTES, whatever SIZE said.
+        val input = try {
+            contentResolver.openInputStream(uri)
+        } catch (e: Exception) {
+            throw IOException(CANT_OPEN, e)
+        } ?: throw IOException(CANT_OPEN)
+        val bytes = try {
+            input.use { readAtMost(it, MAX_BACKUP_FILE_BYTES) }
+        } catch (e: Exception) {
+            throw IOException(CANT_READ, e)
+        } ?: throw IOException(BACKUP_TOO_LARGE)
+        // 4. Bounded unzip and every check; only a fully decoded backup leaves this function.
+        val b = decodeBackup(bytes).getOrElse { throw IOException(it.message ?: "The backup file is damaged and can't be read", it) }
+        PickedBackup(info.name ?: "the file", b, b.summary())
+    }
+
+    /** Replaces this phone's data with a picked backup already checked by [readBackupFile]; see [restoreBackup] for [keepSetup]. */
+    suspend fun restoreBackupFile(b: Backup, keepSetup: Boolean = false): BackupSummary = withContext(Dispatchers.IO) {
+        val summary = backups.restoreFrom(b)
+        afterRestore(keepSetup)
         summary
     }
 
@@ -426,4 +498,25 @@ class ExpenseApp : Application(), Configuration.Provider {
         store.copy(file, f)
         f to (if (file.pdf) PDF else "image/*")
     }
+}
+
+private const val CANT_OPEN = "This file can't be opened"
+private const val CANT_READ = "The file couldn't be read"
+private const val CANT_WRITE = "The file couldn't be written"
+
+/** A picked document's name and size, each null when the provider doesn't say (or fails to). */
+private data class PickedFileInfo(val name: String?, val size: Long?)
+
+private fun ContentResolver.pickedFileInfo(uri: Uri): PickedFileInfo = try {
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (!c.moveToFirst()) return@use PickedFileInfo(null, null)
+        val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        val si = c.getColumnIndex(OpenableColumns.SIZE)
+        val name = runCatching { if (ni >= 0 && !c.isNull(ni)) c.getString(ni) else null }.getOrNull()
+            ?.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ")?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
+        val size = runCatching { if (si >= 0 && !c.isNull(si)) c.getLong(si) else null }.getOrNull()?.takeIf { it > 0 }
+        PickedFileInfo(name, size)
+    } ?: PickedFileInfo(null, null)
+} catch (e: RuntimeException) {
+    PickedFileInfo(null, null) // the name and size are only hints; reading still applies the limit
 }

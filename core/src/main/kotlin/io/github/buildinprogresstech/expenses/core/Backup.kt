@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -156,6 +157,29 @@ const val BACKUP_VERSION = 5
 /** How many backups are kept in the user's Drive; older ones are deleted after a new one is uploaded. */
 const val BACKUPS_KEPT = 7
 
+/** Most bytes a backup file picked by the user may have (10 MB compressed). */
+const val MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024
+
+/** Most JSON bytes a backup file may unpack to (50 MB), so a small gzip can't fill the phone's memory. */
+const val MAX_BACKUP_JSON_BYTES = 50 * 1024 * 1024
+
+const val BACKUP_TOO_LARGE = "This file is too large to be a backup"
+
+/** Reads [input] in 64 KiB chunks and returns its bytes, or null as soon as the total exceeds [max]. */
+fun readAtMost(input: InputStream, max: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(64 * 1024)
+    var total = 0
+    while (true) {
+        val n = input.read(chunk)
+        if (n < 0) break
+        total += n
+        if (total > max) return null
+        out.write(chunk, 0, n)
+    }
+    return out.toByteArray()
+}
+
 /** Meta keys about the backups themselves (last run, last error) are this phone's, not part of a backup. */
 const val BACKUP_META_PREFIX = "backup."
 
@@ -184,12 +208,14 @@ fun encodeBackup(b: Backup): ByteArray {
     return out.toByteArray()
 }
 
-/** Reads and checks a backup file. Fails with a message the user can read; nothing is restored from a bad file. */
-fun decodeBackup(bytes: ByteArray): Result<Backup> = runCatching {
+/** Reads and checks a backup file, unpacking at most [maxJson] bytes of JSON. Fails with a message the user can read; nothing is restored from a bad file. */
+fun decodeBackup(bytes: ByteArray, maxJson: Int = MAX_BACKUP_JSON_BYTES): Result<Backup> = runCatching {
     // gzip files start with 1f 8b; anything else was never a backup.
     require(bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) { "This isn't a backup file from this app" }
     val text = try {
-        GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }.toString(Charsets.UTF_8)
+        val unpacked = GZIPInputStream(ByteArrayInputStream(bytes)).use { readAtMost(it, maxJson) }
+            ?: throw IllegalArgumentException(BACKUP_TOO_LARGE)
+        unpacked.toString(Charsets.UTF_8)
     } catch (e: java.io.IOException) {
         throw IllegalArgumentException("The backup file is damaged and can't be read")
     }
@@ -305,6 +331,9 @@ private val NAME = Regex("""^expenses-backup-(\d{4}-\d{2}-\d{2}T\d{6}Z)\.json\.g
 
 /** "expenses-backup-2026-12-04T031500Z.json.gz": sorts by time, and says when it was made. */
 fun backupFileName(at: Instant): String = "expenses-backup-${NAME_TIME.format(at)}.json.gz"
+
+/** Suggested name when the user saves a backup to a file. Drive's `backupTime` doesn't match it, which is fine. */
+fun backupSaveName(date: LocalDate): String = "sumslip-backup-$date.json.gz"
 
 /** When a backup file was made, from its name; null for any other file. */
 fun backupTime(name: String): Instant? =

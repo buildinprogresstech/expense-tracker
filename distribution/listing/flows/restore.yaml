@@ -1,0 +1,44 @@
+# First run: restores the seed backup make-listing.sh pushed to Download/ (ADR 0034). Emulator only.
+appId: io.github.buildinprogresstech.expenses
+---
+# Android can kill the new process while it removes the cleared task, so retry the launch.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+      - extendedWaitUntil:
+          visible: "Next"
+          timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "backup-restore-file"
+- tapOn:
+    id: "backup-restore-file"
+- extendedWaitUntil:
+    visible: "sumslip-backup-listing.*"
+    timeout: 10000
+    optional: true
+- runFlow:
+    when:
+      notVisible: "sumslip-backup-listing.*"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+      - extendedWaitUntil:
+          visible: "sumslip-backup-listing.*"
+          timeout: 10000
+- tapOn: "sumslip-backup-listing.*"
+- extendedWaitUntil:
+    visible: "Restore this file?"
+    timeout: 20000
+- tapOn: "Replace"
+- extendedWaitUntil:
+    visible: "Backup restored"
+    timeout: 20000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible:
+      id: "tab-home"
+    timeout: 20000
+- waitForAnimationToEnd

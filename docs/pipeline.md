@@ -78,7 +78,8 @@ flowchart LR
 
 - **`images`** builds five screenshots, the icon and the feature graphic from made-up data
   (`distribution/listing/`) into the `play-listing` artifact
-  ([ADR 0025](adr/0025-play-listing-images-built-by-ci.md)). On a pull request only this job runs.
+  ([ADR 0025](adr/0025-play-listing-images-built-by-ci.md)). On a pull request only this job runs. The made-up data
+  is restored from a seed backup made by `distribution/listing/make_seed.py` (ADR 0034).
 - **`publish`** (`main` only) keeps the previous bytes of a PNG that differs by 64 pixels or less, then replaces the
   one-commit branch `listing-images` with a `SOURCE` file holding the `main` commit. The README's pictures link
   to that branch. Never edit or protect it.
@@ -138,8 +139,9 @@ flowchart TD
 - [`.github/actions/smoke-apk`](../.github/actions/smoke-apk/action.yml): builds the R8 release APK, signs it with a
   throwaway key, installs Maestro and enables KVM. Used by `release-smoke`, `soak` and `images`; keep their emulator
   settings the same (API 34, `pixel_6`).
-- [`.github/scripts/maestro-repeat.sh`](../.github/scripts/maestro-repeat.sh): runs the flows N times and tabulates failures.
-  CI never retries a failed flow.
+- [`.github/scripts/maestro-repeat.sh`](../.github/scripts/maestro-repeat.sh): runs the flows N times and tabulates
+  failures; pushes the backup fixture that `restore-from-file.yaml` restores (ADR 0034). CI never retries a failed
+  flow.
 - [`.github/scripts/release-version.sh`](../.github/scripts/release-version.sh): tag to versionName and versionCode.
 - [`.github/scripts/play-listing-images.py`](../.github/scripts/play-listing-images.py): uploads changed listing
   images to Play (used by `play-images` and `upload`).

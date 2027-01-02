@@ -24,6 +24,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 - Receipts are read with the user's own Gemini key, encrypted with an Android Keystore key and never backed up; Ontario's items prompt stays word for word (ADR 0002).
 - Receipt files stay in the gallery as `receipt-<fileId>.jpg|pdf`, are cleaned up after `photoDays` unless kept, and are never backed up; handle files from before a reinstall (ADR 0003).
 - Backups are `core/Backup.kt`'s versioned gzipped JSON on the user's Drive (`drive.file`), 7 kept; no key, no receipt files, no rate cache; restore is one transaction (ADR 0004).
+- Backups can also be saved to and restored from a file the user picks (`sumslip-backup-YYYY-MM-DD.json.gz`): the same `core/Backup.kt` format and contents as Drive, not encrypted (said after saving), read only from another app's `content://` (`isShareableSource`), at most 10 MiB (50 MiB unzipped), restored in one transaction after a confirmation, never touching Drive's status; the Play listing and `.maestro/restore-from-file.yaml` seed their data this way (ADR 0034, extends 0004).
 - Google sign-in uses Play services' authorization API with no secret in the app; never change the applicationId or the release key (ADR 0005).
 - Foreign expenses keep their own amount and currency; totals use a home amount from frankfurter.dev, a typed rate or a typed statement amount (ADR 0006).
 - Tax region, currency and categories are settings; the time zone is the phone's (ADR 0007).
@@ -53,7 +54,7 @@ Follow these. Read the ADR before changing code in its area; going against one n
 ## Layout
 
 - `core/`: pure Kotlin/JVM, no Android. Split and tax maths (`Split.kt`), save/delete rules
-  (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), category emoji and hints (`CategoryStyles.kt`), the backup format (`Backup.kt`),
+  (`ExpenseRules.kt`), settings and tax regions (`Settings.kt`), category emoji and hints (`CategoryStyles.kt`), the backup format, file limits and the save name (`Backup.kt`),
   receipt file names, linking and the photo clean-up rule (`ReceiptFiles.kt`), which shared URIs may be copied (`ShareRules.kt`), home amounts for foreign expenses (`Fx.kt`), receipt date checks and returns (`ReceiptRead.kt`), Gemini prompts, requests, answer
   parsing, error kinds and the model list (`GeminiRequests.kt`, `GeminiItems.kt`), usage counting and the Pacific quota day (`GeminiUsage.kt`), what the reader does after each failure (`ReadFailure.kt`), the expense model and money formatting (`Expense.kt`, `Money.kt`), tax kinds (`Tax.kt`), the Support link rule (`Support.kt`), budget groups, income and summary (`BudgetPlan.kt`), household starter categories (`HouseholdCategories.kt`), budget review, planner nudge and last-month hint (`BudgetReview.kt`), budget lines (`BudgetLines.kt`). Package `io.github.buildinprogresstech.expenses.core`.
 - `app/`: the Android app. Package and applicationId `io.github.buildinprogresstech.expenses` (never change it:
@@ -136,6 +137,7 @@ when a committed schema file changes, which means the database changed without a
 14. ~~Budget review: over-budget suggestions, rebalancing, threshold, planner nudge (ADR 0029)~~
 15. ~~Budget lines: split a category into lines (ADR 0030)~~
 16. ~~Bottom bar and a shorter Settings (ADR 0032, ADR 0033)~~
+17. Backup file: save and restore without Google Drive (ADR 0034)
 
 The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
 
@@ -151,6 +153,7 @@ adb wait-for-device   # then wait until `adb shell getprop sys.boot_completed` p
 ```
 
 ```bash
+adb push core/src/test/resources/backup-v5-seed.json.gz /sdcard/Download/sumslip-backup-test.json.gz   # for restore-from-file.yaml
 ./gradlew installDebug && maestro --device emulator-5554 test .maestro
 ```
 

@@ -31,6 +31,7 @@ The app contacts these services directly from your phone. We run none of them an
   using the `drive.file` permission (the app can only see files it created). The backup holds your expenses,
   categories, budgets and any lines you split them into, your monthly income if you entered it, and settings. It never holds receipt files or your Gemini key. You can delete the backups from
   your Drive at any time, and disconnect in Settings → Backups.
+- **Backup files**: if you choose Save to a file in Settings → Backups, the app writes the same backup (no receipt files, no Gemini key) to the place you pick. The file isn't encrypted and isn't sent anywhere by the app; keep it private and delete it when you no longer need it.
 - **frankfurter.dev**: for foreign-currency receipts the app asks for an exchange rate. The request contains only
   currency codes and a date.
 

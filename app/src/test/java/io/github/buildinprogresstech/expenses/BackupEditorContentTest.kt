@@ -1,9 +1,11 @@
 package io.github.buildinprogresstech.expenses
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -28,13 +30,14 @@ class BackupEditorContentTest {
     private val actions = BackupActions(
         onConnect = { fired += "connect" }, onReconnect = { fired += "reconnect" }, onBackUp = { fired += "backUp" },
         onRestore = { fired += "restore" }, onDisconnect = { fired += "disconnect" },
+        onSaveFile = { fired += "saveFile" }, onRestoreFile = { fired += "restoreFile" },
         onReplace = { fired += "replace" }, onCancelRestore = { fired += "cancel" },
     )
 
     /** Clicks by the semantics action: at the test window's size, a tap at a button's position can land on a neighbour. */
     private fun SemanticsNodeInteraction.tap() = performSemanticsAction(SemanticsActions.OnClick)
 
-    private fun show(ui: BackupUi) = compose.setContent { BackupEditorContent(ui, actions) }
+    private fun show(ui: BackupUi) = compose.setContent { Column { BackupEditorContent(ui, actions) } }
 
     @Test
     fun notConnectedOffersOnlyConnect() {
@@ -93,5 +96,57 @@ class BackupEditorContentTest {
         show(BackupUi(connected = true))
 
         compose.onNodeWithText("Restore this backup?").assertDoesNotExist()
+    }
+
+    @Test
+    fun notConnectedShowsDriveAndFileSectionsAndTheFileButtonsFireTheirCallbacks() {
+        show(BackupUi(connected = false))
+
+        compose.onNodeWithText("Google Drive").assertIsDisplayed()
+        compose.onNodeWithText("Backup file").assertExists()
+        compose.onNodeWithTag("backup-save-file").tap()
+        compose.onNodeWithTag("backup-restore-file").tap()
+        assertEquals(listOf("saveFile", "restoreFile"), fired)
+    }
+
+    @Test
+    fun whileBusyBothFileButtonsAreOff() {
+        show(BackupUi(connected = false, busy = true))
+
+        compose.onNodeWithTag("backup-save-file").assertIsNotEnabled()
+        compose.onNodeWithTag("backup-restore-file").assertIsNotEnabled()
+    }
+
+    @Test
+    fun afterAFileWasSavedTheUnencryptedWarningShows() {
+        show(BackupUi(connected = false, fileSaved = true))
+        compose.onNodeWithText("This file isn't encrypted: keep it somewhere private.").assertExists()
+    }
+
+    @Test
+    fun withoutASavedFileTheUnencryptedWarningDoesNotShow() {
+        show(BackupUi(connected = false, fileSaved = false))
+        compose.onNodeWithText("This file isn't encrypted: keep it somewhere private.").assertDoesNotExist()
+    }
+
+    @Test
+    fun theFileRestoreQuestionNamesTheFile() {
+        val summary = BackupSummary(Instant.parse("2026-11-20T14:00:00Z"), 12, LocalDate.of(2026, 11, 18), LocalDate.of(2026, 3, 2))
+        show(BackupUi(connected = false, restore = summary, restoreFile = "sumslip-backup-2026-12-01.json.gz"))
+
+        compose.onNodeWithText("Restore this file?").assertIsDisplayed()
+        compose.onNodeWithText("Restore this backup?").assertDoesNotExist()
+        compose.onNodeWithText("sumslip-backup-2026-12-01.json.gz", substring = true).assertExists()
+    }
+
+    @Test
+    fun firstRunOffersFileRestoreButNoFileSaveOrFileSection() {
+        show(BackupUi(connected = false, firstRun = true))
+
+        compose.onNodeWithText("Restore from a file…").assertExists()
+        compose.onNodeWithTag("backup-restore-file").assertExists()
+        compose.onNodeWithText("Save to a file…").assertDoesNotExist()
+        compose.onNodeWithTag("backup-save-file").assertDoesNotExist()
+        compose.onNodeWithText("Backup file").assertDoesNotExist()
     }
 }

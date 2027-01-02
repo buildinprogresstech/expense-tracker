@@ -38,24 +38,17 @@ demo battery -e level 100 -e plugged false
 demo network -e wifi show -e level 4 -e mobile hide
 demo notifications -e visible false
 
-read -r ym title < <(python3 -I -c 'import datetime as d; t=d.date.today().replace(day=1)-d.timedelta(days=1); print(t.strftime("%Y-%m"), t.strftime("%B %Y"))')
+read -r title < <(python3 -I -c 'import datetime as d; t=d.date.today().replace(day=1)-d.timedelta(days=1); print(t.strftime("%B %Y"))')
 maestro_run() { maestro test --device "$ANDROID_SERIAL" "$@" </dev/null; }
 flow() { maestro_run "$here/flows/$1.yaml"; }
 shot() { adb exec-out screencap -p > "$out/screenshot-$1.png"; }
 month() { maestro_run -e MONTH_TITLE="$title" "$here/flows/month.yaml"; }
 
-flow setup
-
-while IFS='|' read -r amount merchant cat day; do
-  case "$amount" in ''|'#'*) continue ;; esac
-  maestro_run -e AMOUNT="$amount" -e MERCHANT="$merchant" -e CAT="$cat" "$here/flows/add-a.yaml"
-  adb shell -n input keyevent 123
-  for _ in $(seq 14); do adb shell -n input keyevent 67; done
-  adb shell -n input text "$ym-$day"
-  flow add-b
-done < "$here/expenses.txt"
-
-flow set-budgets
+seed="$(mktemp -d)/sumslip-backup-listing.json.gz"
+python3 -I "$here/make_seed.py" "$here/expenses.txt" "$seed"
+adb push "$seed" /sdcard/Download/sumslip-backup-listing.json.gz
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/sumslip-backup-listing.json.gz >/dev/null || true
+flow restore
 
 month; shot 1
 flow list; shot 2; flow back
