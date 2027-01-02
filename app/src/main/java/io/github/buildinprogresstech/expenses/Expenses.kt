@@ -358,7 +358,7 @@ class ExpenseRepo(private val db: AppDatabase, private val today: () -> LocalDat
         for (key in (typed.keys + periods.keys).distinct()) {
             val cat = listedCategory(cats, key)
             if (cat != null && cat in lined) {
-                problems += "$cat has lines: change them instead"
+                problems += "$cat is broken down into items: change them instead"
                 plainTyped.remove(key)
                 plainPeriods.remove(key)
             }

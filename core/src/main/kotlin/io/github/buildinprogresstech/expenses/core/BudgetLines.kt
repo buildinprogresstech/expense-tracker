@@ -100,10 +100,10 @@ private fun nameProblem(
 ): Pair<String?, String> {
     val name = raw.clean()
     val problem = when {
-        name.isEmpty() -> "Type a name for the line"
-        name.length > MAX_LINE_NAME -> "Line names can be at most $MAX_LINE_NAME characters"
+        name.isEmpty() -> "Type a name for the item"
+        name.length > MAX_LINE_NAME -> "Item names can be at most $MAX_LINE_NAME characters"
         name.equals(ADJUSTMENT_NAME, ignoreCase = true) -> "Adjustment is used by the budget review"
-        siblings.any { it.id != exceptId && it.name.equals(name, ignoreCase = true) } -> "$name is already a line in $owner"
+        siblings.any { it.id != exceptId && it.name.equals(name, ignoreCase = true) } -> "$name is already an item in $owner"
         else -> null
     }
     return problem to name
@@ -123,7 +123,7 @@ private fun amountProblem(text: String, currency: String, label: String): Pair<S
 }
 
 private fun requireNewId(id: String, lines: List<BudgetLine>) {
-    require(id.isNotBlank() && lines.none { it.id == id }) { "That line already exists" }
+    require(id.isNotBlank() && lines.none { it.id == id }) { "That item already exists" }
 }
 
 private fun maxOrdinaryPosition(lines: List<BudgetLine>): Int = ordinary(lines).maxOfOrNull { it.position } ?: -1
@@ -260,17 +260,17 @@ fun addLineProblem(
     val cur = normalized(categories, lines)
     val cat = listed(category, categories) ?: return "${category.clean()} isn't a category"
     val sibs = linesOf(cat, cur)
-    if (sibs.isEmpty()) return "$cat has no lines"
+    if (sibs.isEmpty()) return "$cat isn't broken down into items"
     val (nameErr, cleanedName) = nameProblem(name, sibs, null, cat)
     if (nameErr != null) return nameErr
-    if (ordinary(sibs).size >= MAX_LINES_PER_CATEGORY) return "At most $MAX_LINES_PER_CATEGORY lines in $cat"
+    if (ordinary(sibs).size >= MAX_LINES_PER_CATEGORY) return "At most $MAX_LINES_PER_CATEGORY items in $cat"
     return amountProblem(amountText, currency, "$cat · $cleanedName").first
 }
 
 /** The first problem with renaming line [id] to [name], matching [editLines]' refusals. */
 fun renameLineProblem(categories: List<String>, lines: List<BudgetLine>, id: String, name: String): String? {
     val cur = normalized(categories, lines)
-    val line = cur.firstOrNull { it.id == id } ?: return "That line no longer exists"
+    val line = cur.firstOrNull { it.id == id } ?: return "That item no longer exists"
     if (line.kind == LineKind.ADJUSTMENT) return "The adjustment can't be renamed; remove it instead"
     val owner = line.category.ifEmpty { line.removedFrom }
     return nameProblem(name, bucketOf(line, cur), line.id, owner).first
@@ -295,7 +295,7 @@ fun editLines(
         listed(name, categories) ?: throw IllegalArgumentException("${name.clean()} isn't a category")
 
     fun find(id: String): BudgetLine =
-        cur.firstOrNull { it.id == id } ?: throw IllegalArgumentException("That line no longer exists")
+        cur.firstOrNull { it.id == id } ?: throw IllegalArgumentException("That item no longer exists")
 
     fun addBudgetSoFar(target: String, splitId: String, working: List<BudgetLine>): Pair<List<BudgetLine>, List<BudgetLine>> {
         val existing = linesOf(target, working)
@@ -310,7 +310,7 @@ fun editLines(
     when (edit) {
         is LineEdit.Split -> {
             val cat = requireCategory(edit.category)
-            require(linesOf(cat, cur).isEmpty()) { "$cat already has lines" }
+            require(linesOf(cat, cur).isEmpty()) { "$cat is already broken down" }
             val plan = planOf(cat, plans)?.takeIf { it.amount > 0.0 }
             val starters = starterLines(cat, region)
             var specs = (if (plan != null) listOf(Triple(BUDGET_SO_FAR, plan.period, plan.amount)) else emptyList()) +
@@ -333,7 +333,7 @@ fun editLines(
         is LineEdit.UseOneAmount -> {
             val cat = requireCategory(edit.category)
             val own = linesOf(cat, cur)
-            require(own.isNotEmpty()) { "$cat has no lines" }
+            require(own.isNotEmpty()) { "$cat isn't broken down into items" }
             val derived = derivedPlan(own)
             val next = cur.filterNot { it.category.isNotEmpty() && it.category.equals(cat, ignoreCase = true) }
             finish(categories, plans, cur, next, mapOf(cat to derived))
@@ -368,7 +368,7 @@ fun editLines(
             val (working, tgtLines) = addBudgetSoFar(target, edit.splitId, cur)
             val (nameErr, _) = nameProblem(line.name, tgtLines, line.id, target)
             require(nameErr == null) { nameErr.orEmpty() }
-            require(ordinary(tgtLines).size + 1 <= MAX_LINES_PER_CATEGORY) { "At most $MAX_LINES_PER_CATEGORY lines in $target" }
+            require(ordinary(tgtLines).size + 1 <= MAX_LINES_PER_CATEGORY) { "At most $MAX_LINES_PER_CATEGORY items in $target" }
             val moved = line.copy(category = target, removedFrom = "", position = maxOrdinaryPosition(tgtLines) + 1)
             val next = working.map { if (it.id == line.id) moved else it }
             finish(categories, plans, cur, next)
@@ -388,7 +388,7 @@ fun editLines(
             val group = cur.filter {
                 it.category.isEmpty() && it.removedFrom.equals(edit.removedFrom.clean(), ignoreCase = true)
             }
-            require(group.isNotEmpty()) { "That line no longer exists" }
+            require(group.isNotEmpty()) { "That item no longer exists" }
             val target = requireCategory(edit.category)
             val moved = group.filter { it.kind != LineKind.ADJUSTMENT }
                 .sortedWith(compareBy<BudgetLine> { it.position })
@@ -402,7 +402,7 @@ fun editLines(
                 checkSibs += m.copy(category = target)
             }
             require(ordinary(tgtLines).size + moved.size <= MAX_LINES_PER_CATEGORY) {
-                "At most $MAX_LINES_PER_CATEGORY lines in $target"
+                "At most $MAX_LINES_PER_CATEGORY items in $target"
             }
             var pos = maxOrdinaryPosition(tgtLines)
             val appended = moved.map { m ->
@@ -415,15 +415,15 @@ fun editLines(
             val group = cur.filter {
                 it.category.isEmpty() && it.removedFrom.equals(edit.removedFrom.clean(), ignoreCase = true)
             }
-            require(group.isNotEmpty()) { "That line no longer exists" }
+            require(group.isNotEmpty()) { "That item no longer exists" }
             val groupIds = group.mapTo(mutableSetOf()) { it.id }
             finish(categories, plans, cur, cur.filterNot { it.id in groupIds })
         }
         is LineEdit.RemoveAdjustment -> {
             val cat = requireCategory(edit.category)
             val sibs = linesOf(cat, cur)
-            require(sibs.isNotEmpty()) { "$cat has no lines" }
-            require(sibs.any { it.kind == LineKind.ADJUSTMENT }) { "That line no longer exists" }
+            require(sibs.isNotEmpty()) { "$cat isn't broken down into items" }
+            require(sibs.any { it.kind == LineKind.ADJUSTMENT }) { "That item no longer exists" }
             val next = cur.filterNot {
                 it.category.isNotEmpty() && it.category.equals(cat, ignoreCase = true) && it.kind == LineKind.ADJUSTMENT
             }
@@ -435,7 +435,7 @@ fun editLines(
 /**
  * The lines and budgets after typing amounts ([typed]) and periods ([periods]) into line fields (keyed by line id),
  * read like prices in [currency]. A blank amount is 0 and keeps the line; categories keep their derived budgets.
- * Every problem is reported together ("<category> · <line>: …", unknown ids as "That line no longer exists", and
+ * Every problem is reported together ("<category> · <line>: …", unknown ids as "That item no longer exists", and
  * Adjustment lines refused) and on failure nothing is changed.
  */
 fun editLineAmounts(
@@ -477,7 +477,7 @@ fun editLineAmounts(
             }
         }
     }
-    if (keys.any { it !in matchedIds }) problems += "That line no longer exists"
+    if (keys.any { it !in matchedIds }) problems += "That item no longer exists"
     require(problems.isEmpty()) { problems.joinToString("\n") }
     finish(categories, plans, cur, next)
 }

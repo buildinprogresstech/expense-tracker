@@ -483,7 +483,7 @@ class BudgetPlanContentTest {
         assertTrue(edits.isEmpty())
         val nameText = compose.onNodeWithTag("new-line-name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         assertEquals("hydro", nameText)
-        compose.onNodeWithTag("new-line-problem").assertTextEquals("hydro is already a line in Utilities")
+        compose.onNodeWithTag("new-line-problem").assertTextEquals("hydro is already an item in Utilities")
 
         compose.onNodeWithTag("new-line-name").performTextInput("2")
         compose.onNodeWithTag("new-line-problem").assertDoesNotExist()
@@ -528,7 +528,7 @@ class BudgetPlanContentTest {
         assertTrue(edits.isEmpty())
         val renameText = compose.onNodeWithTag("rename-line-input").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         assertEquals("Hydro", renameText)
-        compose.onNodeWithTag("rename-line-problem").assertTextEquals("Hydro is already a line in Utilities")
+        compose.onNodeWithTag("rename-line-problem").assertTextEquals("Hydro is already an item in Utilities")
     }
 
     @Test

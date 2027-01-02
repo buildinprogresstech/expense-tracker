@@ -201,7 +201,7 @@ class BudgetLinesTest {
     @Test
     fun `Split refusals for already lined and too few ids`() {
         val lined = listOf(line("a", "Utilities", "Hydro", 10.0))
-        assertEquals("Utilities already has lines", error(lined, LineEdit.Split("utilities", listOf("x"))))
+        assertEquals("Utilities is already broken down", error(lined, LineEdit.Split("utilities", listOf("x"))))
         assertTrue(edit(emptyList(), LineEdit.Split("Utilities", listOf("x1", "x2"))).isFailure)
         assertTrue(edit(emptyList(), LineEdit.Split("Utilities", listOf("x1", "x1", "x2", "x3", "x4"))).isFailure)
     }
@@ -240,7 +240,7 @@ class BudgetLinesTest {
         assertTrue(rt.lines.isEmpty())
         assertEquals(BudgetPlan(4160.0, BudgetPeriod.YEARLY), rt.plans["Travel"])
 
-        assertEquals("Utilities has no lines", error(emptyList(), LineEdit.UseOneAmount("Utilities")))
+        assertEquals("Utilities isn't broken down into items", error(emptyList(), LineEdit.UseOneAmount("Utilities")))
     }
 
     @Test
@@ -256,14 +256,14 @@ class BudgetLinesTest {
         assertEquals(BudgetPeriod.MONTHLY, r.lines[1].period)
         assertEquals(90.0, r.plans["Utilities"]!!.amount)
 
-        assertEquals("hydro is already a line in Utilities", error(base, LineEdit.Add("Utilities", "n1", "hydro", "5", BudgetPeriod.MONTHLY)))
+        assertEquals("hydro is already an item in Utilities", error(base, LineEdit.Add("Utilities", "n1", "hydro", "5", BudgetPeriod.MONTHLY)))
         assertEquals("Adjustment is used by the budget review", error(base, LineEdit.Add("Utilities", "n1", "adjustment", "5", BudgetPeriod.MONTHLY)))
         assertEquals("Utilities · Extra: not a number", error(base, LineEdit.Add("Utilities", "n1", "Extra", "abc", BudgetPeriod.MONTHLY)))
-        assertEquals("Utilities has no lines", error(emptyList(), LineEdit.Add("Utilities", "n1", "Extra", "5", BudgetPeriod.MONTHLY)))
+        assertEquals("Utilities isn't broken down into items", error(emptyList(), LineEdit.Add("Utilities", "n1", "Extra", "5", BudgetPeriod.MONTHLY)))
 
         val twenty = (1..20).map { line("l$it", "Utilities", "Line $it", 10.0, position = it - 1) }
         val twentyPlusAdj = twenty + line("adj", "Utilities", ADJUSTMENT_NAME, -5.0, kind = LineKind.ADJUSTMENT, position = 20)
-        assertEquals("At most 20 lines in Utilities", error(twentyPlusAdj, LineEdit.Add("Utilities", "n21", "Extra", "5", BudgetPeriod.MONTHLY)))
+        assertEquals("At most 20 items in Utilities", error(twentyPlusAdj, LineEdit.Add("Utilities", "n21", "Extra", "5", BudgetPeriod.MONTHLY)))
         assertTrue(edit(twenty, LineEdit.Add("Utilities", "l1", "Unique", "5", BudgetPeriod.MONTHLY)).isFailure) // duplicate id
     }
 
@@ -288,9 +288,9 @@ class BudgetLinesTest {
         val caseOnly = edit(lines, LineEdit.Rename("a", "hydro")).getOrThrow()
         assertEquals("hydro", caseOnly.lines.first { it.id == "a" }.name)
 
-        assertEquals("hydro is already a line in Utilities", error(lines, LineEdit.Rename("b", "hydro")))
+        assertEquals("hydro is already an item in Utilities", error(lines, LineEdit.Rename("b", "hydro")))
         assertEquals("The adjustment can't be renamed; remove it instead", error(lines, LineEdit.Rename("adj", "Fix")))
-        assertEquals("That line no longer exists", error(lines, LineEdit.Rename("missing", "Fix")))
+        assertEquals("That item no longer exists", error(lines, LineEdit.Rename("missing", "Fix")))
     }
 
     @Test
@@ -339,10 +339,10 @@ class BudgetLinesTest {
         assertEquals("Nope isn't a category", error(lines, LineEdit.MoveTo("h", "Nope", "x")))
 
         val targetWithDup = lines + line("h2", "Other", "hydro", 10.0)
-        assertEquals("Hydro is already a line in Other", error(targetWithDup, LineEdit.MoveTo("h", "Other", "x")))
+        assertEquals("Hydro is already an item in Other", error(targetWithDup, LineEdit.MoveTo("h", "Other", "x")))
 
         val twentyTarget = lines + (1..20).map { line("t$it", "Other", "Other $it", 10.0, position = it - 1) }
-        assertEquals("At most 20 lines in Other", error(twentyTarget, LineEdit.MoveTo("h", "Other", "x")))
+        assertEquals("At most 20 items in Other", error(twentyTarget, LineEdit.MoveTo("h", "Other", "x")))
     }
 
     @Test
@@ -416,12 +416,12 @@ class BudgetLinesTest {
         assertTrue(linesOf("Health", r.lines).all { it.removedFrom == "" })
 
         val colliding = unassigned + line("h3", "Health", "prescriptions", 10.0)
-        assertEquals("Prescriptions is already a line in Health", error(colliding, LineEdit.AssignRemoved("Health", "Health", "x")))
+        assertEquals("Prescriptions is already an item in Health", error(colliding, LineEdit.AssignRemoved("Health", "Health", "x")))
 
         val full = unassigned + (1..19).map { line("o$it", "Other", "O$it", 1.0, position = it - 1) }
-        assertEquals("At most 20 lines in Other", error(full, LineEdit.AssignRemoved("Health", "Other", "x")))
+        assertEquals("At most 20 items in Other", error(full, LineEdit.AssignRemoved("Health", "Other", "x")))
 
-        assertEquals("That line no longer exists", error(unassigned, LineEdit.AssignRemoved("Travel", "Other", "x")))
+        assertEquals("That item no longer exists", error(unassigned, LineEdit.AssignRemoved("Travel", "Other", "x")))
     }
 
     @Test
@@ -433,7 +433,7 @@ class BudgetLinesTest {
         )
         val r = edit(lines, LineEdit.DeleteRemoved("health")).getOrThrow()
         assertEquals(listOf("p1", "u1"), r.lines.map { it.id })
-        assertEquals("That line no longer exists", error(r.lines, LineEdit.DeleteRemoved("Health")))
+        assertEquals("That item no longer exists", error(r.lines, LineEdit.DeleteRemoved("Health")))
     }
 
     @Test
@@ -445,8 +445,8 @@ class BudgetLinesTest {
         val r = edit(lines, LineEdit.RemoveAdjustment("utilities")).getOrThrow()
         assertEquals(listOf("u1"), r.lines.map { it.id })
         assertEquals(120.0, r.plans["Utilities"]!!.amount)
-        assertEquals("Utilities has no lines", error(emptyList(), LineEdit.RemoveAdjustment("Utilities")))
-        assertEquals("That line no longer exists", error(listOf(lines[0]), LineEdit.RemoveAdjustment("Utilities")))
+        assertEquals("Utilities isn't broken down into items", error(emptyList(), LineEdit.RemoveAdjustment("Utilities")))
+        assertEquals("That item no longer exists", error(listOf(lines[0]), LineEdit.RemoveAdjustment("Utilities")))
     }
 
     // ---------- Part 3 ----------
@@ -487,7 +487,7 @@ class BudgetLinesTest {
             listOf(
                 "Utilities · Water: not a number",
                 "Utilities · Phone & internet: can't be negative",
-                "That line no longer exists",
+                "That item no longer exists",
             ),
             msg.lines(),
         )
@@ -499,7 +499,7 @@ class BudgetLinesTest {
         val lines = listOf(line("u", "Utilities", "Hydro", 100.0), adj)
         val res = editLineAmounts(cats, emptyMap(), lines, mapOf("adj" to "10", "missing" to "5"), emptyMap(), "CAD")
         assertEquals(
-            "Adjustment is used by the budget review\nThat line no longer exists",
+            "Adjustment is used by the budget review\nThat item no longer exists",
             res.exceptionOrNull()!!.message,
         )
 
@@ -594,11 +594,11 @@ class BudgetLinesTest {
 
         data class AddRefusal(val message: String, val category: String, val name: String, val amount: String)
         val addRefusals = listOf(
-            AddRefusal("Type a name for the line", "Utilities", "  ", "10"),
-            AddRefusal("hydro is already a line in Utilities", "Utilities", "hydro", "10"),
+            AddRefusal("Type a name for the item", "Utilities", "  ", "10"),
+            AddRefusal("hydro is already an item in Utilities", "Utilities", "hydro", "10"),
             AddRefusal("Adjustment is used by the budget review", "Utilities", "Adjustment", "10"),
-            AddRefusal("Line names can be at most 40 characters", "Utilities", "x".repeat(41), "10"),
-            AddRefusal("At most 20 lines in Transport", "Transport", "Gas", "10"),
+            AddRefusal("Item names can be at most 40 characters", "Utilities", "x".repeat(41), "10"),
+            AddRefusal("At most 20 items in Transport", "Transport", "Gas", "10"),
             AddRefusal("Utilities · Gas: not a number", "Utilities", "Gas", "abc"),
             AddRefusal("Nope isn't a category", "Nope", "Gas", "10"),
         )
@@ -609,9 +609,9 @@ class BudgetLinesTest {
         assertNull(addLineProblem(cats, lines, "Utilities", "Gas", "50", "CAD"))
 
         val renameRefusals = listOf(
-            Triple("u2", "Hydro", "Hydro is already a line in Utilities"),
+            Triple("u2", "Hydro", "Hydro is already an item in Utilities"),
             Triple("uadj", "Heating", "The adjustment can't be renamed; remove it instead"),
-            Triple("missing", "Heating", "That line no longer exists"),
+            Triple("missing", "Heating", "That item no longer exists"),
         )
         for ((id, name, message) in renameRefusals) {
             assertEquals(message, renameLineProblem(cats, lines, id, name))
