@@ -137,9 +137,9 @@ when a committed schema file changes, which means the database changed without a
 14. ~~Budget review: over-budget suggestions, rebalancing, threshold, planner nudge (ADR 0029)~~
 15. ~~Budget lines: split a category into lines (ADR 0030)~~
 16. ~~Bottom bar and a shorter Settings (ADR 0032, ADR 0033)~~
-17. Backup file: save and restore without Google Drive (ADR 0034)
+17. ~~Backup file: save and restore without Google Drive (ADR 0034)~~
 
-The detailed plans are in Project Knowledge → Plans ("Roadmap" and one per step). Keep this list and that plan in step: tick a step in both when it's done.
+The detailed plans are in Project Knowledge → Plans (one per step).
 
 ## Maestro flows
 
