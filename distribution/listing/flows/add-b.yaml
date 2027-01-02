@@ -1,9 +1,0 @@
-appId: io.github.buildinprogresstech.expenses
----
-- hideKeyboard
-- tapOn: "Save"
-- extendedWaitUntil:
-    visible: "Added"
-    timeout: 10000
-- tapOn: "OK"
-- waitForAnimationToEnd

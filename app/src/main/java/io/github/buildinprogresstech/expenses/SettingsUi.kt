@@ -91,10 +91,12 @@ import io.github.buildinprogresstech.expenses.core.pastedKey
 import io.github.buildinprogresstech.expenses.core.parseFxRate
 import io.github.buildinprogresstech.expenses.core.TaxRegion
 import io.github.buildinprogresstech.expenses.core.TaxRegions
+import io.github.buildinprogresstech.expenses.core.backupSaveName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -147,7 +149,7 @@ fun SettingsPageScreen(app: ExpenseApp, page: SettingsPage, onBack: () -> Unit) 
                 Section("Currency") { CurrencyEditor(app) }
                 Section("Exchange rates") { FxEditor(app) }
             }
-            SettingsPage.BACKUPS -> Section("Backups (Google Drive)") { BackupEditor(app) }
+            SettingsPage.BACKUPS -> BackupEditor(app)
             SettingsPage.APPEARANCE -> Section("Appearance") { ThemeEditor(app) }
             SettingsPage.ABOUT -> Section("About") { About(app) }
         }
@@ -215,7 +217,7 @@ fun settingsSummary(
     categories = if (categoryCount == 1) "1 category" else "$categoryCount categories",
     taxRegion = "${settings.region.name} · ${rateSummary(settings.region)}",
     currency = settings.currency + " · " + if (settings.fxAuto) "rates fetched automatically" else "typed rates only",
-    backups = if (driveConnected) "Google Drive · connected" else "Not connected",
+    backups = if (driveConnected) "Google Drive · connected" else "Google Drive or a file",
     appearance = theme.label,
     about = if (version.isBlank()) APP_NAME else "$APP_NAME $version",
     timeZone = "Dates use this phone's time zone ($timeZone).",
@@ -418,7 +420,7 @@ fun SetupContent(
                         geminiKey()
                     }
                     Section("New phone? Restore your backup") {
-                        Text("Connect Google Drive to bring back your expenses from the latest backup.", fontSize = 13.sp, color = Muted)
+                        Text("Bring back your expenses from Google Drive, or from a backup file you saved.", fontSize = 13.sp, color = Muted)
                         restore()
                     }
                 }
@@ -1006,8 +1008,8 @@ fun EmojiPickerSheet(selected: String, name: String, onPick: (String) -> Unit, o
 private val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm").withZone(ZoneId.systemDefault())
 
 /**
- * Connect Google Drive (daily backup, the 7 newest kept), back up now, or restore the newest backup, which replaces
- * everything on this phone after a confirmation.
+ * Back up to and restore from Google Drive (daily backup, the 7 newest kept) or a backup file saved on this phone or
+ * elsewhere, which replaces everything on this phone after a confirmation (ADR 0034).
  */
 @Composable
 fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> Unit = {}) {
@@ -1018,6 +1020,9 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
     var busy by remember { mutableStateOf(false) }
     var signInNeeded by remember { mutableStateOf(false) }
     var restore by remember { mutableStateOf<Pair<String, io.github.buildinprogresstech.expenses.core.BackupSummary>?>(null) }
+    var fileStatus by remember { mutableStateOf<String?>(null) }
+    var fileSaved by remember { mutableStateOf(false) }
+    var pendingFile by remember { mutableStateOf<PickedBackup?>(null) }
 
     suspend fun refreshLast() {
         val s = withContext(Dispatchers.IO) { app.backups.status() }
@@ -1083,10 +1088,41 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
         }
     }
 
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        app.scope.launch {
+            busy = true; fileSaved = false; fileStatus = "Saving…"
+            fileStatus = runCatching { app.saveBackupFile(uri) }.fold(
+                { (name, s) -> fileSaved = true; "✓ Saved $name (${s.expenses} expenses)" },
+                { if (it.message == BackupRunner.NOTHING_TO_SAVE) it.message!! else "✗ Couldn't save the file: ${it.message ?: it.javaClass.simpleName}" },
+            )
+            busy = false
+        }
+    }
+
+    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        app.scope.launch {
+            busy = true; fileStatus = "Reading the file…"; fileSaved = false
+            runCatching { app.readBackupFile(uri) }.fold(
+                { fileStatus = null; pendingFile = it },
+                { fileStatus = "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
+            )
+            busy = false
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(connected) { if (connected) refreshLast() }
 
     BackupEditorContent(
-        BackupUi(connected, status, last, busy, signInNeeded, restore?.second),
+        BackupUi(
+            connected, status, last, busy, signInNeeded,
+            restore = restore?.second ?: pendingFile?.summary,
+            firstRun = firstRun,
+            fileStatus = fileStatus,
+            fileSaved = fileSaved,
+            restoreFile = pendingFile?.name,
+        ),
         BackupActions(
             onConnect = { signIn() },
             onReconnect = { signIn() },
@@ -1109,25 +1145,39 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
                     busy = false
                 }
             },
+            onSaveFile = { saveLauncher.launch(backupSaveName(LocalDate.now())) },
+            onRestoreFile = { openLauncher.launch(arrayOf("*/*")) },
             onReplace = {
-                val name = restore?.first
-                if (name != null) {
-                    restore = null; busy = true; status = "Restoring…"
+                val p = pendingFile
+                if (p != null) {
+                    pendingFile = null; busy = true; fileStatus = "Restoring…"
                     app.scope.launch {
-                        status = runCatching { app.restoreBackup(name, keepSetup = firstRun) }.fold(
-                            { if (firstRun) onRestored(); "✓ Restored ${it.expenses} expenses" },
-                            { if (it.needsSignIn) signInNeeded = true; "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
+                        fileStatus = runCatching { app.restoreBackupFile(p.backup, keepSetup = firstRun) }.fold(
+                            { if (firstRun) onRestored(); "✓ Restored ${it.expenses} expenses from ${p.name}" },
+                            { "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
                         )
-                        refreshLast(); busy = false
+                        busy = false
+                    }
+                } else {
+                    val name = restore?.first
+                    if (name != null) {
+                        restore = null; busy = true; status = "Restoring…"
+                        app.scope.launch {
+                            status = runCatching { app.restoreBackup(name, keepSetup = firstRun) }.fold(
+                                { if (firstRun) onRestored(); "✓ Restored ${it.expenses} expenses" },
+                                { if (it.needsSignIn) signInNeeded = true; "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
+                            )
+                            refreshLast(); busy = false
+                        }
                     }
                 }
             },
-            onCancelRestore = { restore = null },
+            onCancelRestore = { restore = null; pendingFile = null },
         ),
     )
 }
 
-/** What the Backups section shows. [restore] is the backup waiting for the user's yes or no. */
+/** What the Backups sections show. [restore] is the backup waiting for the user's yes or no; [restoreFile] names a picked file. */
 data class BackupUi(
     val connected: Boolean,
     val status: String? = null,
@@ -1135,6 +1185,10 @@ data class BackupUi(
     val busy: Boolean = false,
     val signInNeeded: Boolean = false,
     val restore: io.github.buildinprogresstech.expenses.core.BackupSummary? = null,
+    val firstRun: Boolean = false,
+    val fileStatus: String? = null,
+    val fileSaved: Boolean = false,
+    val restoreFile: String? = null,
 )
 
 class BackupActions(
@@ -1143,12 +1197,55 @@ class BackupActions(
     val onBackUp: () -> Unit = {},
     val onRestore: () -> Unit = {},
     val onDisconnect: () -> Unit = {},
+    val onSaveFile: () -> Unit = {},
+    val onRestoreFile: () -> Unit = {},
     val onReplace: () -> Unit = {},
     val onCancelRestore: () -> Unit = {},
 )
 
 @Composable
 fun BackupEditorContent(ui: BackupUi, on: BackupActions) {
+    if (!ui.firstRun) {
+        Section("Google Drive") {
+            DriveBackupContent(ui, on)
+            Status(ui.status)
+        }
+        Section("Backup file") {
+            Text("Save your expenses, budgets and categories as one file, to keep where you like or move to another phone. Receipt photos and your Gemini key aren't in it.", fontSize = 13.sp, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = on.onSaveFile, modifier = Modifier.testTag("backup-save-file")) { Text("Save to a file…") }
+                OutlinedButton(enabled = !ui.busy, onClick = on.onRestoreFile, modifier = Modifier.testTag("backup-restore-file")) { Text("Restore from a file…") }
+            }
+            Status(ui.fileStatus)
+            if (ui.fileSaved) Text("This file isn't encrypted: keep it somewhere private.", fontSize = 12.sp, color = Muted)
+        }
+    } else {
+        DriveBackupContent(ui, on)
+        Status(ui.status)
+        OutlinedButton(enabled = !ui.busy, onClick = on.onRestoreFile, modifier = Modifier.testTag("backup-restore-file")) { Text("Restore from a file…") }
+        Status(ui.fileStatus)
+    }
+
+    ui.restore?.let { s ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = on.onCancelRestore,
+            title = { Text(if (ui.restoreFile != null) "Restore this file?" else "Restore this backup?") },
+            text = {
+                Text(
+                    (if (ui.restoreFile != null) "${ui.restoreFile}\n" else "") +
+                        "Made ${WHEN.format(s.createdAt)}: ${s.expenses} expenses" +
+                        (if (s.oldest != null && s.newest != null) ", ${s.oldest} to ${s.newest}" else "") +
+                        ".\n\nThis replaces everything on this phone (expenses, budgets, categories and settings in the backup).",
+                )
+            },
+            confirmButton = { TextButton(onClick = on.onReplace) { Text("Replace", color = Red) } },
+            dismissButton = { TextButton(onClick = on.onCancelRestore) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun DriveBackupContent(ui: BackupUi, on: BackupActions) {
     if (!ui.connected) {
         Text("Keeps a daily copy of your expenses, budgets and categories in a folder of your Google Drive. The app can only see that folder. Receipt photos aren't backed up.", fontSize = 13.sp, color = Muted)
         Button(enabled = !ui.busy, colors = ButtonDefaults.buttonColors(containerColor = Indigo), onClick = on.onConnect) { Text("Connect Google Drive") }
@@ -1163,22 +1260,5 @@ fun BackupEditorContent(ui: BackupUi, on: BackupActions) {
             OutlinedButton(enabled = !ui.busy, onClick = on.onRestore) { Text("Restore…") }
         }
         TextButton(enabled = !ui.busy, onClick = on.onDisconnect) { Text("Disconnect", color = Red) }
-    }
-    Status(ui.status)
-
-    ui.restore?.let { s ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = on.onCancelRestore,
-            title = { Text("Restore this backup?") },
-            text = {
-                Text(
-                    "Made ${WHEN.format(s.createdAt)}: ${s.expenses} expenses" +
-                        (if (s.oldest != null && s.newest != null) ", ${s.oldest} to ${s.newest}" else "") +
-                        ".\n\nThis replaces everything on this phone (expenses, budgets, categories and settings in the backup).",
-                )
-            },
-            confirmButton = { TextButton(onClick = on.onReplace) { Text("Replace", color = Red) } },
-            dismissButton = { TextButton(onClick = on.onCancelRestore) { Text("Cancel") } },
-        )
     }
 }

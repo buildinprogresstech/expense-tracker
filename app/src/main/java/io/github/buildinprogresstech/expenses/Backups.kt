@@ -61,6 +61,9 @@ data class BackupStatus(
     val needsSignIn: Boolean = false,
 )
 
+/** A backup file the user picked and that read correctly, waiting for the user's yes: its display name, contents and summary. */
+data class PickedBackup(val name: String, val backup: Backup, val summary: BackupSummary)
+
 /**
  * Makes and restores backups: a snapshot of the database ([ExpenseRepo.snapshot]) in :core's file format, uploaded to
  * [target], keeping the [BACKUPS_KEPT] newest. [target] is null until the user connects Drive.
@@ -89,6 +92,23 @@ class BackupRunner(
             val failed = old.filter { n -> runCatching { t.delete(n) }.isFailure }
             BackupOutcome.Done(name, old - failed.toSet(), failed)
         }
+    }
+
+    /** A backup for a file the user picks (ADR 0034): the same bytes Drive gets. Never touches Drive's status (meta backup.*). */
+    suspend fun fileBackup(): Pair<ByteArray, BackupSummary> = runLock.withLock {
+        if (!shouldBackUp(repo.isSetUp())) throw IOException(NOTHING_TO_SAVE)
+        val now = clock()
+        val bytes = encodeBackup(repo.snapshot(now))
+        // Never hand the user a file that couldn't be restored.
+        val b = decodeBackup(bytes).getOrElse { throw IllegalStateException("The backup made on this phone doesn't read back: ${it.message}") }
+        bytes to b.summary()
+    }
+
+    /** Replaces everything on this phone with a backup the user picked and [decodeBackup] already checked; one transaction ([ExpenseRepo.restore]). */
+    suspend fun restoreFrom(b: Backup): BackupSummary = runLock.withLock {
+        looked = null
+        repo.restore(b)
+        b.summary()
     }
 
     /** The newest backup in [target] and what it holds, to show before restoring; null when there is none. */
@@ -164,6 +184,7 @@ class BackupRunner(
         const val LAST_ERROR = "${BACKUP_META_PREFIX}last_error"
         const val LAST_ERROR_AT = "${BACKUP_META_PREFIX}last_error_at"
         const val NEEDS_SIGN_IN_AT = "${BACKUP_META_PREFIX}needs_sign_in_at"
+        const val NOTHING_TO_SAVE = "Nothing to save yet: this phone isn't set up. Restore a backup, or finish setup first."
     }
 }
 

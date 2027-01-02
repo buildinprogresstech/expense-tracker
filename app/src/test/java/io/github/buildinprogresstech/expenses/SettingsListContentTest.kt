@@ -66,7 +66,7 @@ class SettingsListContentTest {
             "CAD · typed rates only",
             settingsSummary(AppSettings().copy(fxAuto = false), true, 9, true, ThemeMode.SYSTEM, "1", "UTC").currency,
         )
-        assertEquals("Not connected", settingsSummary(AppSettings(), true, 9, false, ThemeMode.SYSTEM, "1", "UTC").backups)
+        assertEquals("Google Drive or a file", settingsSummary(AppSettings(), true, 9, false, ThemeMode.SYSTEM, "1", "UTC").backups)
         assertEquals("Sumslip", settingsSummary(AppSettings(), true, 9, true, ThemeMode.SYSTEM, "", "UTC").about)
     }
 }

@@ -4,7 +4,8 @@ Made-up data only (Rule 5): no real receipts, no Gemini key. See ADR 0025, ADR 0
 
 | File | Makes |
 | --- | --- |
-| `make-listing.sh` | `screenshot-1..5.png` (1080×2100) by driving a running **emulator** with the Maestro flows in `flows/`, using the made-up expenses in `expenses.txt` |
+| `make-listing.sh` | `screenshot-1..5.png` (1080×2100) by driving a running **emulator** with the Maestro flows in `flows/`, after restoring a backup of the made-up expenses in `expenses.txt` and their budgets made by `make_seed.py` (ADR 0034) |
+| `make_seed.py` | the seed backup (`sumslip-backup-listing.json.gz`, v5, last month's dates) that `make-listing.sh` restores; also the test fixture `core/src/test/resources/backup-v5-seed.json.gz` with `--today 2027-01-15` |
 | `icon.py` | `icon-512.png` from the launcher foreground |
 | `feature.py` | `feature-1024x500.png` (reads "Sumslip") |
 

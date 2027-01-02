@@ -41,6 +41,10 @@ fi
 
 timeout 300 adb install "$apk" || exit 1
 
+# The fixture restored by .maestro/restore-from-file.yaml (ADR 0034).
+adb push core/src/test/resources/backup-v5-seed.json.gz /sdcard/Download/sumslip-backup-test.json.gz || exit 1
+adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/sumslip-backup-test.json.gz >/dev/null || true
+
 failed_runs=0
 declare -a rcs
 for i in $(seq 1 "$repeats"); do

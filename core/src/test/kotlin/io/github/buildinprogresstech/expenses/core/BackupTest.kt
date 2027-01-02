@@ -1,8 +1,11 @@
 package io.github.buildinprogresstech.expenses.core
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -49,6 +52,45 @@ class BackupTest {
         assertEquals(0.1 + 0.2, back.budgets[1].amount)
         assertNull(back.receipts[0].items[1].tax)
         assertNull(back.receipts[1].total)
+    }
+
+    @Test
+    fun `readAtMost allows up to max and stops reading once over it`() {
+        assertEquals(2, readAtMost(ByteArrayInputStream(byteArrayOf(1, 2)), 5)?.size)          // under
+        assertEquals(listOf<Byte>(1, 2), readAtMost(ByteArrayInputStream(byteArrayOf(1, 2)), 2)?.toList()) // exactly at
+        assertNull(readAtMost(ByteArrayInputStream(byteArrayOf(1, 2, 3)), 2))                    // over
+        var reads = 0
+        val endless = object : InputStream() {
+            override fun read(): Int = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                reads++
+                return len
+            }
+        }
+        assertNull(readAtMost(endless, 100 * 1024))
+        assertTrue(reads <= 3, "stopped after $reads chunk reads")
+    }
+
+    @Test
+    fun `a backup larger than maxJson is refused as too large, not damaged`() {
+        val bytes = encodeBackup(sample)
+        val uncompressed = GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }.size
+        assertTrue(uncompressed > 100)
+        assertEquals(BACKUP_TOO_LARGE, decodeBackup(bytes, maxJson = 100).exceptionOrNull()?.message)
+        assertEquals(sample, decodeBackup(bytes).getOrThrow())
+        assertEquals(sample, decodeBackup(bytes, maxJson = uncompressed).getOrThrow())
+        assertEquals(BACKUP_TOO_LARGE, decodeBackup(bytes, maxJson = uncompressed - 1).exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `the listing seed backup fixture decodes with its sample expenses and budgets`() {
+        val bytes = javaClass.getResourceAsStream("/backup-v5-seed.json.gz")!!.readBytes()
+        val b = decodeBackup(bytes).getOrThrow()
+        assertEquals(12, b.expenses.size)
+        assertEquals(5, b.budgets.size)
+        assertEquals(BackupBudget("Home Improvement", 1200.0, "yearly"), b.budgets.single { it.category == "Home Improvement" })
+        assertEquals("5200.0", b.meta["budget.income"])
+        assertTrue(!b.meta["setup_done_at"].isNullOrBlank())
     }
 
     @Test
@@ -177,6 +219,13 @@ class BackupTest {
         assertNull(backupTime("expenses-backup-2026-12-04T031509Z.json"))
         assertNull(backupTime("notes.txt"))
         assertNull(backupTime("expenses-backup-2026-13-04T031509Z.json.gz"))
+    }
+
+    @Test
+    fun `save to file names use the date and are not Drive backup names`() {
+        val name = backupSaveName(LocalDate.of(2027, 1, 1))
+        assertEquals("sumslip-backup-2027-01-01.json.gz", name)
+        assertNull(backupTime(name))
     }
 
     private fun day(d: Int) = backupFileName(Instant.parse("2026-12-%02dT03:00:00Z".format(d)))
