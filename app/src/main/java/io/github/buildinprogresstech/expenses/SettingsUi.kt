@@ -1109,7 +1109,7 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
             val result = runCatching { app.readBackupFile(uri) }
             result.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) { busy = false; fileStatus = null; throw it } }
             result.fold(
-                { fileStatus = null; pendingFile = it },
+                { fileStatus = null; restore = null; pendingFile = it },
                 { fileStatus = "✗ ${it.message ?: it.javaClass.simpleName}. Nothing was changed." },
             )
             busy = false
@@ -1135,7 +1135,7 @@ fun BackupEditor(app: ExpenseApp, firstRun: Boolean = false, onRestored: () -> U
                 busy = true; status = "Looking for a backup…"
                 scope.launch {
                     runCatching { withContext(Dispatchers.IO) { app.backups.newest() } }.fold(
-                        { n -> if (n == null) status = "No backup found in Google Drive yet." else { status = null; restore = n } },
+                        { n -> if (n == null) status = "No backup found in Google Drive yet." else { status = null; pendingFile = null; restore = n } },
                         { if (it.needsSignIn) signInNeeded = true; status = "✗ ${it.message ?: it.javaClass.simpleName}" },
                     )
                     busy = false

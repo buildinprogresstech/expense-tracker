@@ -1,16 +1,26 @@
 package io.github.buildinprogresstech.expenses
 
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 
 /** The Backups section of Settings, driven through the real screen with an in-memory Drive. */
@@ -18,6 +28,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class BackupEditorTest {
     @get:Rule val compose = createComposeRule()
+
+    @Before
+    fun serveBackupFiles() {
+        TestBackupProvider.reset()
+        Robolectric.setupContentProvider(TestBackupProvider::class.java, "test.backupfile")
+    }
+
+    private fun pickerReturning(uri: Uri): ActivityResultRegistryOwner = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                @Suppress("UNCHECKED_CAST")
+                dispatchResult(requestCode, uri as O)
+            }
+        }
+    }
 
     private fun connectedApp(target: FakeTarget, setUp: Boolean = true): ExpenseApp {
         val app = ApplicationProvider.getApplicationContext<ExpenseApp>()
@@ -178,5 +203,53 @@ class BackupEditorTest {
 
         assertEquals(listOf("Old Phone Shop"), kotlinx.coroutines.runBlocking { app.expenses.data.first() }.expenses.map { it.merchant })
         assertEquals(false, app.setUp.value == true)     // setup stays open until the Gemini key step is done
+    }
+
+    @Test
+    fun aPickedFileReplacesAWaitingDriveRestore() {
+        val target = FakeTarget()
+        val app = connectedApp(target)
+        kotlinx.coroutines.runBlocking {
+            app.expenses.addRead(exp("kept-1", "Backed Up Shop"))
+            app.backups.backUp()
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickerReturning(Uri.parse("content://test.backupfile/seed"))) {
+                BackupEditor(app)
+            }
+        }
+
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertExists() }
+        compose.onNodeWithTag("backup-restore-file").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this file?").assertExists() }
+        compose.onNodeWithText("12 expenses", substring = true).assertExists()
+        compose.onNodeWithText("Replace").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✓ Restored 12 expenses from ${TestBackupProvider.NAME}").assertExists() }
+    }
+
+    @Test
+    fun aDriveRestoreReplacesAWaitingFile() {
+        val target = FakeTarget()
+        val app = connectedApp(target)
+        kotlinx.coroutines.runBlocking {
+            app.expenses.addRead(exp("kept-1", "Backed Up Shop"))
+            app.backups.backUp()
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickerReturning(Uri.parse("content://test.backupfile/seed"))) {
+                BackupEditor(app)
+            }
+        }
+
+        compose.onNodeWithTag("backup-restore-file").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this file?").assertExists() }
+        compose.onNodeWithText("Restore…").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("Restore this backup?").assertExists() }
+        compose.onNodeWithText("Replace").performSemanticsAction(SemanticsActions.OnClick)
+        eventually { compose.onNodeWithText("✓ Restored 1 expenses").assertExists() }
+
+        val shops = kotlinx.coroutines.runBlocking { app.expenses.data.first() }.expenses.map { it.merchant }
+        assertEquals(listOf("Backed Up Shop"), shops)
     }
 }
