@@ -116,9 +116,9 @@ fun lastMonthSpend(
     }
 }
 
-private fun cents(x: Double): Long = Math.round(x * 100)
+internal fun cents(x: Double): Long = Math.round(x * 100)
 
-private fun planFor(plans: Map<String, BudgetPlan>, c: String): BudgetPlan? =
+internal fun planFor(plans: Map<String, BudgetPlan>, c: String): BudgetPlan? =
     plans.entries.firstOrNull { it.key.equals(c, ignoreCase = true) }?.value
 
 private fun overLimit(spent: Double, budget: Double, t: Int): Boolean =
