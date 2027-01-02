@@ -68,6 +68,11 @@ class MakeSeedTest(unittest.TestCase):
                 "paymentMethod", "description", "sourceFile", "source", "hasReceipt",
             })
 
+    def test_an_expense_on_the_first_so_the_planner_shows_bars(self):
+        # A month counts only when some expense is dated on or before its first day (hasHistory in core/BudgetReview.kt).
+        _, backup = self.run_seed("2027-01-15")
+        self.assertIn("2026-12-01", [e["date"] for e in backup["expenses"]])
+
     def test_previous_month_across_year_boundary_and_march(self):
         _, backup = self.run_seed("2027-03-31")
         expenses = backup["expenses"]
