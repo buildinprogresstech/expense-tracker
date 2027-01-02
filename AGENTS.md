@@ -78,6 +78,20 @@ export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"   # adb,
 ./gradlew verifyRoborazziDebug    # compares the screens with app/src/test/screenshots/ (references are recorded on CI, not on a Mac)
 ```
 
+On Windows (PowerShell), `JAVA_HOME` and `ANDROID_HOME` are user environment variables and the wrapper is `.\gradlew.bat`:
+
+```powershell
+.\gradlew.bat :core:test
+.\gradlew.bat test assembleDebug --continue    # --continue: still runs everything after the failures below
+```
+
+- Every test in `MigrationTest` fails on Windows: Room's `MigrationTestHelper` compares the database name with
+  the full Windows path and stops before it tests anything. Any other failure is real. Don't change, skip or work around
+  these tests (Rule 3); CI runs them on Linux, so for a database change wait for `test-and-build` before calling it done.
+- Leave the Maestro flows to CI when no emulator is set up.
+- Put commands the user should run in a `shell` block, not `powershell` (OpenChamber shows its Run button only on
+  `bash`, `sh`, `shell` and `zsh`), and write them so they work in PowerShell and Command Prompt.
+
 ## UI
 
 The theme is `ExpenseTheme` (`Theme.kt`). New or changed screens are a stateless `XContent(state, callbacks)`
@@ -113,7 +127,7 @@ when a committed schema file changes, which means the database changed without a
 8. **Region-specific values are settings, not constants**: tax rates (`TaxRegion`), currency, time zone (the
    phone's), categories. Pass them in as parameters in `core/`. Ontario's items prompt must stay word for word
    the n8n one (`items-prompt-ontario.txt`).
-9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`). Work on a branch and merge through a pull request once CI's `test-and-build` passes; pushes to `main` are refused.
+9. Keep changes small and the build green: `./gradlew test assembleDebug` before committing (`test` includes `:core:test`; on Windows only `MigrationTest` may fail, see Commands). Work on a branch and merge through a pull request once CI's `test-and-build` passes; pushes to `main` are refused.
 10. **Decisions have ADRs.** A new lasting decision gets an ADR in `docs/adr/` and a line in Lasting decisions, in the same commit. A change that goes against one needs a new ADR that supersedes it, agreed with the user first; never edit an accepted ADR except to mark it superseded.
 11. **The pipeline has a map.** A change under `.github/workflows/`, `.github/actions/` or `.github/scripts/` updates `docs/pipeline.md` (diagrams, job table, secrets, manual steps) in the same PR; if nothing there changes, say "docs/pipeline.md: no change needed" in the PR description.
 
