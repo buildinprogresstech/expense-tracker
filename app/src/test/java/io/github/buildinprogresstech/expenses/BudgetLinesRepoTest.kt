@@ -84,13 +84,13 @@ class BudgetLinesRepoTest {
 
         val e1 = runCatching { repo.saveBudgetPlans(mapOf("Utilities" to "500"), emptyMap()) }.exceptionOrNull()
         assertTrue(e1 is IOException)
-        assertEquals("Utilities has lines: change them instead", e1!!.message)
+        assertEquals("Utilities is broken down into items: change them instead", e1!!.message)
 
         val e2 = runCatching {
             repo.saveBudgetPlans(emptyMap(), mapOf("utilities" to BudgetPeriod.YEARLY))
         }.exceptionOrNull()
         assertTrue(e2 is IOException)
-        assertEquals("Utilities has lines: change them instead", e2!!.message)
+        assertEquals("Utilities is broken down into items: change them instead", e2!!.message)
 
         val after = repo.data.first()
         assertEquals(before.budgetLines, after.budgetLines)
