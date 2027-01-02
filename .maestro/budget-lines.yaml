@@ -2,6 +2,8 @@
 # refused with the line's name; "Use one amount" removes the split. Run on an emulator (clearState wipes the app).
 # Tagged fields are matched by resource id (testTags are exposed as resource ids in MainActivity).
 appId: io.github.buildinprogresstech.expenses
+tags:
+  - smoke-2
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
 - retry:

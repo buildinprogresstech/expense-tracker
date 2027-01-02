@@ -20,6 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # release-smoke runs .maestro in 2 shards picked by each flow's tag; an untagged flow would never run.
+      - name: Every Maestro flow is in a smoke shard
+        run: bash .github/scripts/check-smoke-shards.sh 2
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -65,9 +69,16 @@ jobs:
   # The R8 release APK, signed with a throwaway key, installed on an emulator and driven by the Maestro flows.
   # It catches a keep rule that builds but breaks at runtime (Room, serialization, WorkManager). No secrets
   # here, so Gemini, Drive and rate calls are not exercised.
+  # Two shards on separate runners (flows picked by their smoke-N tag, checked by check-smoke-shards.sh);
+  # keep the shard count the same in both places.
   release-smoke:
+    name: release-smoke (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [smoke-1, smoke-2]
     env:
       MAESTRO_CLI_NO_ANALYTICS: 1
     steps:
@@ -85,14 +96,14 @@ jobs:
           # Same 1080x2400 screen the flows were written on; a smaller one hides fields behind the keyboard.
           profile: pixel_6
           disable-animations: true
-          script: bash .github/scripts/maestro-repeat.sh 1 "$RUNNER_TEMP/maestro"
+          script: bash .github/scripts/maestro-repeat.sh 1 "$RUNNER_TEMP/maestro" .maestro "${{ matrix.shard }}"
 
       - name: Maestro output
         if: always()
         uses: actions/upload-artifact@v5
         with:
           if-no-files-found: ignore
-          name: maestro-output
+          name: maestro-output-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/maestro
             ~/.maestro/tests/

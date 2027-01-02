@@ -1,6 +1,8 @@
 # Settings: pick Other region, name it, save; the button shows the name and rate; switching to Ontario and back
 # keeps the values; a reduced rate above the tax rate is refused. Run on an emulator (clearState wipes the app).
 appId: io.github.buildinprogresstech.expenses
+tags:
+  - smoke-1
 ---
 # Android can kill the new process while it removes the cleared task, so retry the launch.
 - retry:

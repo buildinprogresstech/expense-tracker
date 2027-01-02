@@ -5,12 +5,13 @@
 # exits 1 if any run failed. CI never retries a failed flow.
 # android-emulator-runner runs each `script:` line as its own `sh -c`, so the loop has to live in a file
 # and be called in one line.
-# Usage: maestro-repeat.sh <repeats 1-20> <out-dir> [flows-path under .maestro, default .maestro]
+# Usage: maestro-repeat.sh <repeats 1-20> <out-dir> [flows-path under .maestro, default .maestro] [shard tag smoke-N, default all flows]
 set -uo pipefail
 
 repeats="${1:-}"
 out="${2:-}"
 flows="${3:-.maestro}"
+tag="${4:-}"
 
 if ! [[ "$repeats" =~ ^[0-9]+$ ]] || ((10#$repeats < 1 || 10#$repeats > 20)); then
   echo "repeats must be an integer from 1 to 20" >&2
@@ -22,6 +23,10 @@ if [[ -z "$out" ]]; then
 fi
 if ! [[ "$flows" =~ ^\.maestro(/[A-Za-z0-9._-]+)*$ ]] || [[ "$flows" == *..* ]]; then
   echo "flows must be a path under .maestro" >&2
+  exit 2
+fi
+if [[ -n "$tag" ]] && ! [[ "$tag" =~ ^smoke-[0-9]+$ ]]; then
+  echo "tag must be smoke-N" >&2
   exit 2
 fi
 repeats=$((10#$repeats))
@@ -47,9 +52,13 @@ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:
 
 failed_runs=0
 declare -a rcs
+tag_args=()
+if [[ -n "$tag" ]]; then
+  tag_args=(--include-tags "$tag")
+fi
 for i in $(seq 1 "$repeats"); do
   echo "=== Maestro run $i of $repeats ==="
-  maestro test --format junit --output "$out/junit-$i.xml" --test-output-dir "$out/run-$i" "$flows"
+  maestro test ${tag_args[@]+"${tag_args[@]}"} --format junit --output "$out/junit-$i.xml" --test-output-dir "$out/run-$i" "$flows"
   rc=$?
   rcs[i]=$rc
   if [[ $rc -ne 0 ]]; then
@@ -67,7 +76,7 @@ rm -f "$missing_file"
 reports=0
 for i in $(seq 1 "$repeats"); do [[ -s "$out/junit-$i.xml" ]] && reports=$((reports + 1)); done
 {
-  echo "### Maestro: $repeats run(s) of \`$flows\`"
+  echo "### Maestro: $repeats run(s) of \`$flows\`${tag:+ (tag \`$tag\`)}"
   echo
   echo "| Flow | Runs | Missing | Failures | First failure |"
   echo "|---|---|---|---|---|"
