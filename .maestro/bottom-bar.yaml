@@ -1,5 +1,5 @@
-# Bottom bar: switch to the Planner tab, Back returns to Home, a typed income is kept across a tab switch, and the
-# Add sheet opens with its Scan row opening the camera. Run on an emulator (clearState wipes the app).
+# Bottom bar: switch to the Planner tab, Back returns to Home, a typed group name is kept across a tab switch, and
+# the Add sheet opens with its Scan row opening the camera. Run on an emulator (clearState wipes the app).
 appId: io.github.buildinprogresstech.expenses
 tags:
   - smoke-2
@@ -29,15 +29,25 @@ tags:
 - assertVisible: "Spent this month"
 - tapOn:
     id: "tab-planner"
-- tapOn: "Monthly take-home income"
-- inputText: "1234"
+- scrollUntilVisible:
+    element:
+      id: "new-group"
+    centerElement: true
+    timeout: 30000
+- tapOn:
+    id: "new-group"
+- inputText: "Holiday"
 - hideKeyboard
 - waitForAnimationToEnd
 - tapOn:
     id: "tab-home"
 - tapOn:
     id: "tab-planner"
-- assertVisible: "1234"
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element: "Holiday"
+    timeout: 15000
+- assertVisible: "Holiday"
 - tapOn:
     id: "tab-add"
 - extendedWaitUntil:

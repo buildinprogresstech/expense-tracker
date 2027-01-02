@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.work.Configuration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,9 +99,12 @@ class ExpenseApp : Application(), Configuration.Provider {
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings
 
-    /** Whether first-run setup is done; null until the database has answered. */
+    /** Whether first-run setup is done; null until the saved data has loaded and the database has answered. */
     private val _setUp = MutableStateFlow<Boolean?>(null)
     val setUp: StateFlow<Boolean?> = _setUp
+
+    /** Completes once the database's first [ExpenseData] emission has reached [_data]. */
+    private val dataLoaded = CompletableDeferred<Unit>()
 
     /** Phone-only preferences (not in the database, so not in Drive backups: ADR 0019). */
     private val uiPrefs by lazy { getSharedPreferences("ui", MODE_PRIVATE) }
@@ -186,7 +190,7 @@ class ExpenseApp : Application(), Configuration.Provider {
         reader = ReceiptReader(expenses, gemini, store)
         backups = BackupRunner(expenses, { backupTarget })
         if (driveConnected) connectBackups(DriveBackupTarget(driveTokens))
-        scope.launch { expenses.data.collect { _data.value = it } }
+        scope.launch { expenses.data.collect { _data.value = it; dataLoaded.complete(Unit) } }
         scope.launch {
             var auto: Boolean? = null
             expenses.settings.collect {
@@ -212,7 +216,10 @@ class ExpenseApp : Application(), Configuration.Provider {
             moveOldReceiptsToGallery()
             refreshPhotos()
         }
-        scope.launch { _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() } }
+        scope.launch {
+            dataLoaded.await()
+            _setUp.value = withContext(Dispatchers.IO) { expenses.isSetUp() }
+        }
         scope.launch(Dispatchers.IO) { removeOldBackendFiles() }
         scope.launch(Dispatchers.IO) { runCatching { expenses.pruneUsage() } }
         // A receipt left "reading" by a killed process is just waiting again.

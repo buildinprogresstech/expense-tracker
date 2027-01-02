@@ -1,6 +1,6 @@
 # 0032. Bottom bar: Home and Planner tabs with a raised Add
 
-- Status: Accepted
+- Status: Accepted; superseded in part by 0036
 - Date: 2027-01-01
 - Supersedes in part: 0024 (where the Budget plan opens from)
 

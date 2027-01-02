@@ -21,6 +21,8 @@ import io.github.buildinprogresstech.expenses.core.budgetReview
 import io.github.buildinprogresstech.expenses.core.lastMonthSpend
 import io.github.buildinprogresstech.expenses.core.paceOverrun
 import io.github.buildinprogresstech.expenses.core.missingStarters
+import io.github.buildinprogresstech.expenses.core.planProgress
+import io.github.buildinprogresstech.expenses.core.starterLines
 import io.github.buildinprogresstech.expenses.core.groupTotals as coreGroupTotals
 import java.time.Instant
 import java.time.LocalDate
@@ -67,21 +69,50 @@ object SampleData {
 
     val categories = listOf("Groceries", "Dining", "Transport", "Home Improvement", "Shopping", "Other")
 
+    val planToday = LocalDate.of(2026, 12, 10)
+
+    val planExpenses: List<io.github.buildinprogresstech.expenses.core.Expense> = buildList {
+        // Before the Dec 2025–Nov 2026 yearly window, so it never counts in the window's sums.
+        add(reviewRow("p-0", LocalDate.of(2025, 11, 20), "Corner Cafe", "Dining", 25.0))
+        add(reviewRow("p-g1", LocalDate.of(2026, 11, 7), "Maple Market", "Groceries", 402.0))
+        add(reviewRow("p-g2", LocalDate.of(2026, 11, 21), "Harvest Foods", "Groceries", 300.0))
+        add(reviewRow("p-d1", LocalDate.of(2026, 11, 12), "Corner Cafe", "Dining", 72.0))
+        add(reviewRow("p-t1", LocalDate.of(2026, 11, 9), "Metro Transit", "Transport", 64.0))
+        add(reviewRow("p-u1", LocalDate.of(2026, 11, 15), "City Hydro", "Utilities", 395.0))
+        add(reviewRow("p-s1", LocalDate.of(2026, 11, 18), "Northern Outfitters", "Shopping", 84.0))
+        // Insurance: $192.50 a month for 12 months = $2,310.00 across Dec 2025–Nov 2026.
+        val months = listOf(
+            YearMonth.of(2025, 12), YearMonth.of(2026, 1), YearMonth.of(2026, 2), YearMonth.of(2026, 3),
+            YearMonth.of(2026, 4), YearMonth.of(2026, 5), YearMonth.of(2026, 6), YearMonth.of(2026, 7),
+            YearMonth.of(2026, 8), YearMonth.of(2026, 9), YearMonth.of(2026, 10), YearMonth.of(2026, 11),
+        )
+        months.forEachIndexed { i, ym ->
+            add(reviewRow("p-i$i", ym.atDay(5), "Northern Insurance", "Insurance", 192.50))
+        }
+        add(reviewRow("p-tr1", LocalDate.of(2026, 3, 14), "Coastal Airlines", "Travel", 2310.0))
+        add(reviewRow("p-tr2", LocalDate.of(2026, 8, 16), "Harbour Hotel", "Travel", 2110.0))
+    }
+
     private val planCategories = categories + "Insurance"
+    private val planBudgets = mapOf(
+        "Groceries" to BudgetPlan(400.0),
+        "Dining" to BudgetPlan(100.0),
+        "Transport" to BudgetPlan(80.0),
+        "Home Improvement" to BudgetPlan(150.0),
+        "Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY),
+    )
     val budgetPlan = BudgetPlanState(
         categories = planCategories,
         groups = DEFAULT_BUDGET_GROUPS,
         categoryGroups = categoryGroups(planCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
-        plans = mapOf(
-            "Groceries" to BudgetPlan(400.0),
-            "Dining" to BudgetPlan(100.0),
-            "Transport" to BudgetPlan(80.0),
-            "Home Improvement" to BudgetPlan(150.0),
-            "Insurance" to BudgetPlan(2400.0, BudgetPeriod.YEARLY),
-        ),
+        plans = planBudgets,
         income = 5200.0,
         currency = "CAD",
         starters = missingStarters(planCategories),
+        progress = planProgress(planCategories, planBudgets, planExpenses, "CAD", planToday),
+        lastMonth = lastMonthSpend(planExpenses, planCategories, "CAD", planToday),
+        lastMonthLabel = "Nov",
+        itemExamples = planCategories.associateWith { c -> starterLines(c, TaxRegions.ONTARIO).map { it.first }.take(2) },
     )
     val budgetPlanBelowTarget = budgetPlan.copy(income = 950.0)
     val budgetPlanRefused = budgetPlan.copy(status = "⚠ Dining: not a number\nShopping: can't be negative")
@@ -98,13 +129,53 @@ object SampleData {
         BudgetLine("g-1", "Groceries", "Costco run", 100.0, position = 1),
         BudgetLine("g-2", "Groceries", "Adjustment", -50.0, kind = LineKind.ADJUSTMENT, position = 2),
     )
+    private val linePlans = plansWithLines(lineCategories, planBudgets, splitLines)
     val budgetPlanLines = budgetPlan.copy(
         categories = lineCategories,
         categoryGroups = categoryGroups(lineCategories, emptyMap(), DEFAULT_BUDGET_GROUPS),
-        plans = plansWithLines(lineCategories, budgetPlan.plans, splitLines),
+        plans = linePlans,
         starters = missingStarters(lineCategories),
         lines = splitLines,
+        progress = planProgress(lineCategories, linePlans, planExpenses, "CAD", planToday),
+        lastMonth = lastMonthSpend(planExpenses, lineCategories, "CAD", planToday),
+        lastMonthLabel = "Nov",
+        itemExamples = lineCategories.associateWith { c -> starterLines(c, TaxRegions.ONTARIO).map { it.first }.take(2) },
     )
+    val categorySheetPlain = CategorySheetState(
+        category = "Transport",
+        group = "Needs",
+        groups = DEFAULT_BUDGET_GROUPS,
+        plan = BudgetPlan(80.0),
+        lines = emptyList(),
+        spending = progressLine(budgetPlan.progress["Transport"], budgetPlan.lastMonth["Transport"], budgetPlan.lastMonthLabel),
+        examples = listOf("Gas", "Transit"),
+        currency = "CAD",
+        status = null,
+        busy = false,
+        typed = null,
+        period = null,
+        lineTyped = emptyMap(),
+        linePeriods = emptyMap(),
+    )
+    val categorySheetItems = CategorySheetState(
+        category = "Groceries",
+        group = "Needs",
+        groups = DEFAULT_BUDGET_GROUPS,
+        plan = budgetPlanLines.plans["Groceries"],
+        lines = splitLines.filter { it.category == "Groceries" },
+        spending = progressLine(
+            budgetPlanLines.progress["Groceries"], budgetPlanLines.lastMonth["Groceries"], budgetPlanLines.lastMonthLabel,
+        ),
+        examples = budgetPlanLines.itemExamples["Groceries"].orEmpty(),
+        currency = "CAD",
+        status = null,
+        busy = false,
+        typed = null,
+        period = null,
+        lineTyped = emptyMap(),
+        linePeriods = emptyMap(),
+    )
+    val categorySheetRefused = categorySheetPlain.copy(typed = "abc", status = "⚠ Transport: not a number")
     private val removedHealthLines = listOf(
         BudgetLine("h-0", "", "Prescriptions", 40.0, position = 0, removedFrom = "Health"),
         BudgetLine("h-1", "", "Dental", 30.0, position = 1, removedFrom = "Health"),
